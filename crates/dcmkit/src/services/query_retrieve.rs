@@ -3,7 +3,7 @@
 //! SCP, and C-GET, which asks it to send them back on the same association, for the Patient Root
 //! and Study Root Information Models (PS3.4 §C.6.1, §C.6.2).
 //!
-//! The queries are those of `dcmkit-query`: a [`Query`](crate::query::Query) is a [`Model`], a
+//! The queries are those of `dcmkit::query`: a [`Query`](crate::query::Query) is a [`Model`], a
 //! [`Level`](crate::query::Level) and typed keys, written into the Identifier of a C-FIND request
 //! with [`Query::to_identifier`](crate::query::Query::to_identifier) and read from it with
 //! [`Query::from_identifier`](crate::query::Query::from_identifier), which checks the
@@ -15,12 +15,12 @@
 //! decoded, until the final response; [`FindRun::cancel`] sends a C-CANCEL-FIND request (PS3.4
 //! §C.4.1.2.1, PS3.7 §9.3.2.3).
 //!
-//! As SCP, [`Find`] is the [`Service`](crate::services::scp::Service) of an [`Scp`](crate::services::scp::Scp)
-//! that serves the Patient Root and Study Root Query/Retrieve Information Model - FIND SOP
-//! Classes, and gives each query to a [`FindHandler`], an `async fn` of the application, which
-//! sends each match through [`Matches`] as it finds it, and returns its end: Success, or a
-//! [`FindFailure`] with a status of PS3.4 Table C.4-1. [`Records`], the default handler, matches
-//! a list of data sets held in memory.
+//! As SCP, [`Find`] is the [`Service`](crate::services::scp::Service) of an
+//! [`Scp`](crate::services::scp::Scp) that serves the Patient Root and Study Root Query/Retrieve
+//! Information Model - FIND SOP Classes, and gives each query to a [`FindHandler`], an `async fn`
+//! of the application, which sends each match through [`Matches`] as it finds it, and returns its
+//! end: Success, or a [`FindFailure`] with a status of PS3.4 Table C.4-1. [`Records`], the default
+//! handler, matches a list of data sets held in memory.
 //!
 //! - Each match is sent as soon as the handler gives it, and the handler waits until it is out: a
 //!   peer that reads slowly slows the handler down, and at most one match waits in memory.
@@ -40,16 +40,16 @@
 //! SOP Instances that were not stored; [`MoveRun::cancel`] sends a C-CANCEL-MOVE request (PS3.4
 //! §C.4.2.2.1, PS3.7 §9.3.4.3).
 //!
-//! As SCP, [`Move`] is the [`Service`](crate::services::scp::Service) that serves the MOVE SOP Classes of
-//! both models. It asks its [`Destinations`] where the Move Destination is ([`AeRegistry`], a
-//! map, by default; an unknown one is refused with A801H), its [`RetrieveHandler`] for the
-//! instances the query selects ([`Records`] by default), and sends them there by C-STORE through
-//! a [`StoreScu`](crate::services::storage::StoreScu), over associations of its own, as they are stored,
-//! with a Pending response after each: the baseline behavior of PS3.4 §C.4.2.3.1. The final
-//! status follows from the counts: Success if all succeeded, Failure if all failed, Warning
-//! otherwise; a C-CANCEL-MOVE lets the C-STORE in flight end, and answers Cancel with the counts.
-//! The handler and the request it is given, [`RetrieveRequest`], are not bound to C-MOVE: C-GET
-//! shares them.
+//! As SCP, [`Move`] is the [`Service`](crate::services::scp::Service) that serves the MOVE SOP
+//! Classes of both models. It asks its [`Destinations`] where the Move Destination is
+//! ([`AeRegistry`], a map, by default; an unknown one is refused with A801H), its
+//! [`RetrieveHandler`] for the instances the query selects ([`Records`] by default), and sends them
+//! there by C-STORE through a [`StoreScu`](crate::services::storage::StoreScu), over associations
+//! of its own, as they are stored, with a Pending response after each: the baseline behavior of
+//! PS3.4 §C.4.2.3.1. The final status follows from the counts: Success if all succeeded, Failure if
+//! all failed, Warning otherwise; a C-CANCEL-MOVE lets the C-STORE in flight end, and answers
+//! Cancel with the counts. The handler and the request it is given, [`RetrieveRequest`], are not
+//! bound to C-MOVE: C-GET shares them.
 //!
 //! # C-GET
 //!
@@ -66,10 +66,10 @@
 //! in its transfer syntax. The caller replaces the list or adds contexts, one in Implicit VR
 //! Little Endian alone, or for a compressed transfer syntax, for example.
 //! [`get`] sends a query, and gives a [`GetRun`], whose [`next`](GetRun::next) gives each C-STORE
-//! request that comes to a [`StoreHandler`](crate::services::storage::StoreHandler), the same trait as the
-//! Storage SCP's, [`Directory`](crate::services::storage::Directory) included, answers it with the handler's
-//! response, and yields the numbers of sub-operations of each Pending response, until the final
-//! response, which [`GetRun::response`] has with its status and numbers, and
+//! request that comes to a [`StoreHandler`](crate::services::storage::StoreHandler), the same trait
+//! as the Storage SCP's, [`Directory`](crate::services::storage::Directory) included, answers it
+//! with the handler's response, and yields the numbers of sub-operations of each Pending response,
+//! until the final response, which [`GetRun::response`] has with its status and numbers, and
 //! [`GetRun::failed_instances`] the SOP Instances that were not stored. On the SCU the peer, the
 //! Storage SCU of the sub-operations, is the called AE:
 //! [`Received::peer_ae_title`](crate::services::storage::Received::peer_ae_title) says so.
@@ -77,22 +77,22 @@
 //! the final response. The request is sent even where the peer refused some or all of the SCP
 //! roles: [`GetRun::refused_storage_sop_classes`] names those SOP Classes.
 //!
-//! As SCP, [`Get`] is the [`Service`](crate::services::scp::Service) that serves the GET SOP Classes of both
-//! models. It asks its [`RetrieveHandler`] for the instances the query selects ([`Records`] by
-//! default), and sends each as it is stored on the first context for its SOP Class in exactly its
-//! transfer syntax on which the peer is SCP, with a Pending response after each: the baseline
-//! behavior of PS3.4 §C.4.3.3.1. Where there is none, an instance stored in Explicit or Implicit
-//! VR Little Endian goes converted into the other on a context accepted in that one, unless
-//! [`Get::with_conversion`] says [`Conversion::AsStored`]; the
-//! [`Outcome`](crate::services::storage::Outcome) of each sub-operation says the transfer syntax it was
-//! sent in. An instance without a context it can go on fails, and no C-STORE is attempted for
-//! it. It names its Storage SOP Classes, every one of the registry by default, to
-//! the [`Scp`](crate::services::scp::Scp) as those it invokes
-//! ([`Service::invoked_sop_classes`](crate::services::scp::Service::invoked_sop_classes)), which accepts
-//! their contexts with the requestor's SCP role. The final status follows from the counts as for
-//! C-MOVE (PS3.4 Table C.4-3): Success if all succeeded, Failure if all failed, A702H if the
-//! association has no context to store on at all, else C000H, and Warning otherwise; a
-//! C-CANCEL-GET lets the C-STORE in flight end, and answers Cancel with the counts.
+//! As SCP, [`Get`] is the [`Service`](crate::services::scp::Service) that serves the GET SOP
+//! Classes of both models. It asks its [`RetrieveHandler`] for the instances the query selects
+//! ([`Records`] by default), and sends each as it is stored on the first context for its SOP Class
+//! in exactly its transfer syntax on which the peer is SCP, with a Pending response after each: the
+//! baseline behavior of PS3.4 §C.4.3.3.1. Where there is none, an instance stored in Explicit or
+//! Implicit VR Little Endian goes converted into the other on a context accepted in that one,
+//! unless [`Get::with_conversion`] says [`Conversion::AsStored`]; the
+//! [`Outcome`](crate::services::storage::Outcome) of each sub-operation says the transfer syntax it
+//! was sent in. An instance without a context it can go on fails, and no C-STORE is attempted for
+//! it. It names its Storage SOP Classes, every one of the registry by default, to the
+//! [`Scp`](crate::services::scp::Scp) as those it invokes
+//! ([`Service::invoked_sop_classes`](crate::services::scp::Service::invoked_sop_classes)), which
+//! accepts their contexts with the requestor's SCP role. The final status follows from the counts
+//! as for C-MOVE (PS3.4 Table C.4-3): Success if all succeeded, Failure if all failed, A702H if the
+//! association has no context to store on at all, else C000H, and Warning otherwise; a C-CANCEL-GET
+//! lets the C-STORE in flight end, and answers Cancel with the counts.
 //!
 //! # Examples
 //!

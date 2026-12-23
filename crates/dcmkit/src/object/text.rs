@@ -75,10 +75,10 @@ pub enum TextError {
 /// Character Set, whose code extensions reset at the delimiter (PS3.5 §6.1.2.5.3).
 ///
 /// It does not know the character set: every byte 05/12 is a delimiter. Under ISO 2022 code
-/// extensions (a [`CodeExtensions`](crate::object::CodeExtensions) Specific Character Set) a multi-byte
-/// set in G0, such as JIS X 0208, can have that byte inside a character, which is no delimiter
-/// (PS3.5 §6.1.2.3); [`DataElement::strings_in`](crate::object::DataElement::strings_in) and the other
-/// accessors that take the character set split such a field right.
+/// extensions (a [`CodeExtensions`](crate::object::CodeExtensions) Specific Character Set) a
+/// multi-byte set in G0, such as JIS X 0208, can have that byte inside a character, which is no
+/// delimiter (PS3.5 §6.1.2.3); [`DataElement::strings_in`](crate::object::DataElement::strings_in)
+/// and the other accessors that take the character set split such a field right.
 ///
 /// # Examples
 /// ```

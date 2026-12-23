@@ -1,7 +1,4 @@
-//! DICOM service classes (PS3.4) over the associations of `dcmkit-net`.
-//!
-//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::services` with its feature `tokio`.
+//! DICOM service classes (PS3.4) over the associations of `dcmkit::net`.
 //!
 //! Each service class has a module, with both roles: the SCU as functions on an
 //! [`Association`](crate::net::association::Association), the SCP as a
@@ -24,7 +21,8 @@
 //!   received on the same association given to the Storage SCP's handler, and as SCP, those an
 //!   asynchronous handler names sent back on it.
 //!
-//! The services run on tokio, as `dcmkit-net`'s associations do.
+//! The services run on tokio, as `dcmkit::net`'s associations do: this module needs the feature
+//! `tokio`, which is off by default.
 //!
 //! # Examples
 //!

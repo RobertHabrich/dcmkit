@@ -7,7 +7,7 @@
 
 // Under Miri, which runs code many times slower, the real timers of these tests would run out
 // before what they wait for, and it cannot open sockets or run the blocking pool of tokio::fs;
-// the crate has no `unsafe` for it to check.
+// the library has no `unsafe` for it to check.
 #![cfg(not(miri))]
 
 use std::future::Future;

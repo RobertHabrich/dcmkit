@@ -45,8 +45,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Incoming<S> {
     /// A request that is understood and asks for what DICOM does not have, such as another
     /// protocol version or application context, is rejected by the service-provider, and is a
     /// [`ProtocolError::Negotiation`] here: its
-    /// [`reply`](crate::net::negotiation::NegotiationError::reply) is what was sent. The connection is
-    /// closed then.
+    /// [`reply`](crate::net::negotiation::NegotiationError::reply) is what was sent. The connection
+    /// is closed then.
     pub async fn receive(stream: S, options: &AssociationOptions) -> Result<Self, AssociateError> {
         check_options(options)?;
         // The limit for P-DATA-TF PDUs is ours once we have answered. Before that, none may come.

@@ -411,7 +411,7 @@ fn the_key_tables_end_with_any_other_attribute() {
     assert_eq!(ending.len(), 4, "{ending:?}");
 }
 
-/// None of the rows this crate now represents, or skips as subheadings, is left in
+/// None of the rows `dcmkit::iod` now represents, or skips as subheadings, is left in
 /// `UNPARSED.md`.
 #[test]
 fn unparsed_lists_none_of_them() {

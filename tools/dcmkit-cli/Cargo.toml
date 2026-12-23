@@ -8,10 +8,10 @@ repository.workspace = true
 authors.workspace = true
 description = "The dcmkit command: prints the elements of a DICOM file (dump), converts one between the uncompressed transfer syntaxes or writes one from the DICOM JSON Model (conv), validates files against the IOD of their SOP Class (validate), verifies that a DICOM application entity answers a C-ECHO (echo), answers C-ECHO requests as a Verification SCP and stores the instances it receives as a Storage SCP (listen), tells which presentation contexts and negotiation items a DICOM application entity accepts (probe), sends files to one by C-STORE (store), queries one by C-FIND (find), and retrieves from one by C-MOVE (move) and C-GET (get)."
 
-# Argument handling and I/O only: the listing is `dcmkit_object::listing`, the JSON
-# `dcmkit_object::json`, the conversion `dcmkit_parser::transcode`, the validation
-# `dcmkit_validate`, the associations `dcmkit_net`, the C-ECHO, C-STORE, C-FIND, C-MOVE and C-GET
-# `dcmkit_services`, and the queries `dcmkit_query`.
+# Argument handling and I/O only: the listing is `dcmkit::object::listing`, the JSON
+# `dcmkit::object::json`, the conversion `dcmkit::parser::transcode`, the validation
+# `dcmkit::validate`, the associations `dcmkit::net`, the C-ECHO, C-STORE, C-FIND, C-MOVE and C-GET
+# `dcmkit::services`, and the queries `dcmkit::query`.
 [[bin]]
 name = "dcmkit"
 path = "src/main.rs"

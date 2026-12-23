@@ -1,9 +1,6 @@
 //! De-identification of DICOM data sets by the Basic Application Level Confidentiality Profile
 //! and its options, PS3.15 Annex E.
 //!
-//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::deid`.
-//!
 //! A [`Deidentifier`] applies a [`Profile`] (the Basic Profile with a set of the options of §E.3
 //! that act on attributes) to data sets, nested sequence items and private elements included,
 //! and records what it did (PS3.15 §E.1.1, PS3.16 CID 7050). Inside a sequence that is `D`, such
@@ -15,7 +12,7 @@
 //! Sequence, an Acquisition Context Sequence and a Specimen Preparation Sequence are cleaned
 //! Content Item by Content Item, by the concept names of Table E.3.4-1 (§E.3.4). A DICOMDIR is
 //! refused, to be rebuilt from the de-identified files. Through the minimal-change edit of
-//! `dcmkit-parser` ([`Deidentifier::deidentify_bytes`]), a file is de-identified in place of
+//! `dcmkit::parser` ([`Deidentifier::deidentify_bytes`]), a file is de-identified in place of
 //! being rewritten: only the attributes the profile changes change, and every departure from the
 //! encoding rules elsewhere is kept byte for byte (of a deflated data set, in the inflated
 //! stream: the compressed bytes are the compressor's), while an input whose rest reading cannot
@@ -46,9 +43,9 @@
 //! ```
 //!
 //! The profile's tables are **generated** from the vendored `DocBook` XML of the pinned edition
-//! of the standard ([`crate::dictionary::EDITION`]) by `cargo xtask codegen`; nothing in them is
+//! of the standard ([`dictionary::EDITION`]) by `cargo xtask codegen`; nothing in them is
 //! hand-maintained. The rows the generator could not read cleanly, and those that differ from
-//! the dictionary, are listed with the reason in `src/generated/UNPARSED.md` of this crate.
+//! the dictionary, are listed with the reason in `src/deid/generated/UNPARSED.md`.
 //!
 //! The model of the tables follows PS3.15 §E.1.1:
 //! - every row of Table E.1-1 is a [`Rule`]: the attributes it applies to (a [`Target`]: one
@@ -111,6 +108,8 @@
 //! // Another creator's element at the same tag is not listed.
 //! assert!(safe_private_tag("ACME 1.1", Tag::new(0x7053, 0x1100)).is_none());
 //! ```
+//!
+//! [`dictionary::EDITION`]: crate::dictionary::EDITION
 
 mod action;
 mod content;

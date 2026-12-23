@@ -149,7 +149,8 @@ impl StoreScu {
 }
 
 /// What became of one instance of a [`StoreRun`], or of a C-STORE sub-operation of a C-MOVE or
-/// C-GET SCP ([`RetrieveHandler::sub_operation`](crate::services::query_retrieve::RetrieveHandler::sub_operation)).
+/// C-GET SCP
+/// ([`RetrieveHandler::sub_operation`](crate::services::query_retrieve::RetrieveHandler::sub_operation)).
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct Outcome {
@@ -164,9 +165,10 @@ pub struct Outcome {
     /// The transfer syntax the data set was sent in: that of the presentation context the
     /// C-STORE request went on, whether or not a response came. It is the instance's own
     /// ([`Instance::transfer_syntax`]), but where a C-GET SCP converted the data set into another
-    /// ([`Conversion`](crate::services::query_retrieve::Conversion)). `None` where no request was sent: no
-    /// context was accepted for it, its data set could not be opened or converted, or it was
-    /// never reached ([`NotSent::Associate`], [`NotSent::AssociationLost`], [`NotSent::Stopped`]).
+    /// ([`Conversion`](crate::services::query_retrieve::Conversion)). `None` where no request was
+    /// sent: no context was accepted for it, its data set could not be opened or converted, or it
+    /// was never reached ([`NotSent::Associate`], [`NotSent::AssociationLost`],
+    /// [`NotSent::Stopped`]).
     pub transfer_syntax: Option<Uid>,
     /// Why the Affected SOP Instance UID (0000,1000) the C-STORE request was sent with is
     /// malformed (PS3.5 §9.1), where it is: the instance's, a file's Media Storage SOP Instance

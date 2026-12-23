@@ -11,7 +11,7 @@
 //! - the peer as the SCU: DCMTK's `storescu`, `findscu`, `movescu` and `getscu`, Orthanc driven by
 //!   its REST API (`/modalities/{id}/store`, `query`, `move`, `get`), and pynetdicom's C-GET SCU
 //!   (`net_peer.py get`). `dcmkit listen --output-dir` is the Storage SCP, and the example of
-//!   `dcmkit-services`, `query_retrieve_scp`, the Query/Retrieve SCP: it serves a directory of
+//!   `dcmkit`, `query_retrieve_scp`, the Query/Retrieve SCP: it serves a directory of
 //!   files by C-FIND, C-MOVE and C-GET on the query model's in-memory matcher.
 //!
 //! The files are corpus files ([`AS_STORED`], [`ARCHIVE`]), read from the corpus cache: a run
@@ -435,7 +435,7 @@ impl Orthanc {
     }
 }
 
-/// The name of the example SCP of `dcmkit-services`.
+/// The name of the example SCP of `dcmkit`.
 const EXAMPLE: &str = "query_retrieve_scp";
 
 /// The example SCP: `$DCMKIT_QR_SCP`, else built with Cargo into the target directory and

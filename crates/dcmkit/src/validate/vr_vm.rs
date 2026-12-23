@@ -18,15 +18,15 @@
 //! describes its private data elements itself, in a Private Data Element Characteristics
 //! Sequence (0008,0300) at its top level (PS3.3 §C.12.1.1.7), which is read as an
 //! [`InBandPrivateDictionary`] unless
-//! [`in_band_private_dictionary`](crate::validate::ValidateOptions::in_band_private_dictionary) is off. The
-//! given dictionary wins: an element is looked up in the data set's own only where the given one
-//! has no entry, and a whole entry comes from one of them. The definitions of (0008,0300) the
-//! standard does not allow are reported first, as [`Rule::UnusablePrivateDefinition`], and not
+//! [`in_band_private_dictionary`](crate::validate::ValidateOptions::in_band_private_dictionary) is
+//! off. The given dictionary wins: an element is looked up in the data set's own only where the
+//! given one has no entry, and a whole entry comes from one of them. The definitions of (0008,0300)
+//! the standard does not allow are reported first, as [`Rule::UnusablePrivateDefinition`], and not
 //! used; so is a Private Data Element Number of Items (0008,030B) that is wrong, which leaves the
-//! rest of its definition in use, but for one present in a definition of a VR other than SQ,
-//! which is a Type 1C attribute present where its condition is not met: the presence rules
-//! report that, as [`Rule::PresentConditionFalse`]. A dictionary entry without a VR (or without
-//! a VM) has that half skipped.
+//! rest of its definition in use, but for one present in a definition of a VR other than SQ, which
+//! is a Type 1C attribute present where its condition is not met: the presence rules report that,
+//! as [`Rule::PresentConditionFalse`]. A dictionary entry without a VR (or without a VM) has that
+//! half skipped.
 //!
 //! With a private dictionary, a private data element `(gggg,xxyy)` in a reservable block (PS3.5
 //! §7.8.1) is looked up by the value of the Private Creator `(gggg,00xx)` of the same data set or
@@ -37,13 +37,13 @@
 //! Creator is absent, has no text value, is empty or has more than one value, or which the
 //! dictionary does not know. An element encoded as UN is reported as [`Rule::KnownTagAsUn`] when
 //! its entry gives VRs (UN not among them) and the [transfer
-//! syntax](crate::validate::ValidateOptions::transfer_syntax) is known to be explicit VR (PS3.5 §7.1.2),
-//! and is not reported otherwise: in implicit VR (PS3.5 §7.1.3) the parser can give a private
-//! element no other VR, so UN says nothing about what the file's encoder wrote. The items of a
-//! sequence encoded as UN, and every item nested in them, are Implicit VR whatever the transfer
-//! syntax (PS3.5 §6.2.2: a UN value of undefined length remains in Implicit VR form), so a
-//! private UN in them is not reported either. Its values are counted all the same, as those of
-//! any known tag encoded as UN (below).
+//! syntax](crate::validate::ValidateOptions::transfer_syntax) is known to be explicit VR (PS3.5
+//! §7.1.2), and is not reported otherwise: in implicit VR (PS3.5 §7.1.3) the parser can give a
+//! private element no other VR, so UN says nothing about what the file's encoder wrote. The items
+//! of a sequence encoded as UN, and every item nested in them, are Implicit VR whatever the
+//! transfer syntax (PS3.5 §6.2.2: a UN value of undefined length remains in Implicit VR form), so a
+//! private UN in them is not reported either. Its values are counted all the same, as those of any
+//! known tag encoded as UN (below).
 //!
 //! The rules:
 //! - [`Rule::VrMismatch`]: the encoded VR is none of the entry's VRs; any of "US or SS", "OB or

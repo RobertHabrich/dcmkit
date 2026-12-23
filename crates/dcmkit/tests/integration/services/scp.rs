@@ -6,7 +6,7 @@
 //! socket.
 
 // Under Miri, which runs code many times slower, the real timers of these tests would run out
-// before what they wait for; the crate has no `unsafe` for it to check.
+// before what they wait for; the library has no `unsafe` for it to check.
 #![cfg(not(miri))]
 
 use std::future::Future;

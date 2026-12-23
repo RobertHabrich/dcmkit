@@ -1,4 +1,4 @@
-//! The JSON form of a [`Report`] (RFC 8259), written by hand: the crate takes no serialization
+//! The JSON form of a [`Report`] (RFC 8259), written by hand: the library takes no serialization
 //! dependency for a handful of fixed shapes.
 
 use std::fmt::Write as _;

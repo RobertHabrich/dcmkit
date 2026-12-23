@@ -1,8 +1,7 @@
-//! Associations over tokio, as requestor and acceptor: the protocol of this crate driven over a
-//! connection (PS3.8 §7, PS3.8 §9.2).
+//! Associations over tokio, as requestor and acceptor: the protocol of [`net`](crate::net) driven
+//! over a connection (PS3.8 §7, PS3.8 §9.2).
 //!
-//! Needs the feature `tokio`, which is on by default in `dcmkit-net`, and off by default in the
-//! `dcmkit` facade.
+//! Needs the feature `tokio`, which is off by default.
 //!
 //! An [`Association`] is one association over any connection `S` that tokio can read and write:
 //! a [`TcpStream`](tokio::net::TcpStream), a TLS stream, or an in-memory one for tests. The
@@ -12,8 +11,8 @@
 //! [`receive`](Association::receive), until [`release`](Association::release) or
 //! [`abort`](Association::abort) ends the association, or the peer does.
 //!
-//! Every step goes through the [state machine](crate::net::state) of PS3.8 Table 9-10. The PDUs, the
-//! negotiation, the command sets and the fragments are those of the other modules of this
+//! Every step goes through the [state machine](crate::net::state) of PS3.8 Table 9-10. The PDUs,
+//! the negotiation, the command sets and the fragments are those of the other modules of this
 //! crate.
 //!
 //! ```
@@ -653,9 +652,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
     }
 
     /// Aborts the association, as the service-user (PS3.8 §7.3), leaving the `Association` in
-    /// place: for a [server](crate::net::server)'s [`Handler::serve`](crate::net::server::Handler::serve),
-    /// which is given `&mut Association<S>` and cannot call [`abort`](Self::abort), and must
-    /// abort when the peer breaks the rules of a service, for example.
+    /// place: for a [server](crate::net::server)'s
+    /// [`Handler::serve`](crate::net::server::Handler::serve), which is given `&mut Association<S>`
+    /// and cannot call [`abort`](Self::abort), and must abort when the peer breaks the rules of a
+    /// service, for example.
     ///
     /// It sends an A-ABORT PDU with the source DICOM UL service-user, and no reason (AA-1 of
     /// PS3.8 Table 9-9), unless the association is aborted or closed already. Then it waits for
@@ -691,9 +691,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
     /// # Cancel safety
     ///
     /// Cancelled, the association is over all the same, but the A-ABORT PDU may not have gone
-    /// out yet. A [server](crate::net::server) gives it a tenth of a second to go out once the handler
-    /// returns, and then closes the connection, without waiting for the peer. Anywhere else,
-    /// dropping the association closes the connection, without the A-ABORT PDU if it was not
+    /// out yet. A [server](crate::net::server) gives it a tenth of a second to go out once the
+    /// handler returns, and then closes the connection, without waiting for the peer. Anywhere
+    /// else, dropping the association closes the connection, without the A-ABORT PDU if it was not
     /// out, which the peer takes for a provider abort.
     pub async fn abort_in_place(&mut self) -> Result<(), AssociationError> {
         if self.ended {

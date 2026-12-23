@@ -1,9 +1,9 @@
 //! A short pass through the validator's entry points, for Miri.
 //!
-//! The Miri job (`.github/workflows/hardening.yml`) runs no other integration test of this crate:
-//! validating a data set takes many minutes under Miri, and the whole suite would take hours. It
-//! is one test, so that what a process builds once (the parsed conditions, the tables' indexes)
-//! is built once, and it uses few, small data sets.
+//! The Miri job (`.github/workflows/hardening.yml`) runs no other integration test of the
+//! validator: validating a data set takes many minutes under Miri, and the whole suite would take
+//! hours. It is one test, so that what a process builds once (the parsed conditions, the tables'
+//! indexes) is built once, and it uses few, small data sets.
 
 use dcmkit::core::Vr;
 use dcmkit::dictionary::{tags, uids};

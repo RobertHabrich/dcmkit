@@ -1,11 +1,11 @@
 //! What the fuzz targets check, and the structured input of the `structured` target.
 //!
 //! [`check`] is the oracle of the reader's targets, `read_file` and `structured` (REQ-PARSE-0006).
-//! `crates/dcmkit-parser/tests/fuzz_inputs.rs` replays the committed seeds and regressions under
-//! the same checks on the stable toolchain; keep the two in step.
+//! `crates/dcmkit/tests/integration/parser/fuzz_inputs.rs` replays the committed seeds and
+//! regressions under the same checks on the stable toolchain; keep the two in step.
 //!
 //! [`net`] is the oracle of the `net` target (REQ-NET-0001 to REQ-NET-0005). Its file is shared
-//! rather than kept in step: `crates/dcmkit-net/tests/fuzz_inputs.rs` includes it.
+//! rather than kept in step: `crates/dcmkit/tests/integration/net/fuzz_inputs.rs` includes it.
 
 pub mod net;
 

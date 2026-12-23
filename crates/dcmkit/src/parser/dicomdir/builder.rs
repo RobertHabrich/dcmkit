@@ -630,15 +630,15 @@ impl<'a> DirectoryBuilder<'a> {
     /// Little Endian (PS3.10 §8.6), its records in depth-first pre-order and each offset the
     /// position of the record it names (see [what the builder writes](Self#what-the-builder-writes)).
     ///
-    /// `options` are those of [`write_file`](crate::parser::write_file): the implementation identity, the
-    /// sequence and item length forms, what is done with elements a stored data set shall not
-    /// hold in the keys. The writer leaves out, by default, and reports such elements in
+    /// `options` are those of [`write_file`](crate::parser::write_file): the implementation
+    /// identity, the sequence and item length forms, what is done with elements a stored data set
+    /// shall not hold in the keys. The writer leaves out, by default, and reports such elements in
     /// [`Written::warnings`].
     ///
     /// # Errors
-    /// What [`write_file`](crate::parser::write_file) refuses of the keys: values left unread, a data set
-    /// read in part, a value that cannot be encoded. [`WriteError::DirectoryOffset`] if a record
-    /// lands more than 4 GiB into the file, where an offset cannot name it.
+    /// What [`write_file`](crate::parser::write_file) refuses of the keys: values left unread, a
+    /// data set read in part, a value that cannot be encoded. [`WriteError::DirectoryOffset`] if a
+    /// record lands more than 4 GiB into the file, where an offset cannot name it.
     pub fn write(&self, options: WriteOptions) -> Result<Written, WriteError> {
         let (file, links) = self.to_file();
         write_file_with(

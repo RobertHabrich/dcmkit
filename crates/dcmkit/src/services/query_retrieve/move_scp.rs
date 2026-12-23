@@ -24,11 +24,12 @@ use crate::services::scp::{Operation, Service, SopClass};
 use crate::services::standard_uid;
 use crate::services::storage::{NotSent, StoreScu};
 
-/// The Query/Retrieve MOVE SOP Classes as SCP: the [`Service`] of an [`Scp`](crate::services::scp::Scp)
-/// that answers C-MOVEs of the Patient Root and Study Root Query/Retrieve Information Models
-/// (PS3.4 §C.6.1.3, §C.6.2.3). It asks its [`Destinations`] where the Move Destination is, its
-/// [`RetrieveHandler`] which instances the query selects, and sends them there by C-STORE, as
-/// the SCU of the Storage Service Class, over associations of its own (PS3.4 §C.4.2.3.1).
+/// The Query/Retrieve MOVE SOP Classes as SCP: the [`Service`] of an
+/// [`Scp`](crate::services::scp::Scp) that answers C-MOVEs of the Patient Root and Study Root
+/// Query/Retrieve Information Models (PS3.4 §C.6.1.3, §C.6.2.3). It asks its [`Destinations`] where
+/// the Move Destination is, its [`RetrieveHandler`] which instances the query selects, and sends
+/// them there by C-STORE, as the SCU of the Storage Service Class, over associations of its own
+/// (PS3.4 §C.4.2.3.1).
 ///
 /// It serves both SOP Classes in Explicit VR Little Endian, then Implicit VR Little Endian, by
 /// default; [`with_transfer_syntaxes`](Self::with_transfer_syntaxes) changes that. Only the
@@ -89,14 +90,14 @@ use crate::services::storage::{NotSent, StoreScu};
 /// A900H.
 ///
 /// While the sub-operations run, the C-MOVE's SCU sends nothing, and the SCP only listens for a
-/// C-CANCEL, which does not count as idle ([`Operation::cancelled`](crate::services::scp::Operation::cancelled)):
-/// a sub-operation, or the run of the handler's [`instances`](RetrieveHandler::instances) and of
-/// the [`Destinations`], may take longer than the C-MOVE association's
-/// [idle timeout](crate::net::association::AssociationOptions::idle_timeout). The Storage
-/// associations have timeouts of their own, from
-/// [`with_association_options`](Self::with_association_options): their idle timeout bounds the
-/// wait for each C-STORE response. The SCU's idle timeout must exceed the longest time between
-/// two responses (see [`MoveRun::next`](super::MoveRun::next)).
+/// C-CANCEL, which does not count as idle
+/// ([`Operation::cancelled`](crate::services::scp::Operation::cancelled)): a sub-operation, or the
+/// run of the handler's [`instances`](RetrieveHandler::instances) and of the [`Destinations`], may
+/// take longer than the C-MOVE association's [idle
+/// timeout](crate::net::association::AssociationOptions::idle_timeout). The Storage associations
+/// have timeouts of their own, from [`with_association_options`](Self::with_association_options):
+/// their idle timeout bounds the wait for each C-STORE response. The SCU's idle timeout must exceed
+/// the longest time between two responses (see [`MoveRun::next`](super::MoveRun::next)).
 ///
 /// ```
 /// use dcmkit::services::query_retrieve::{AeRegistry, Move, Records};
@@ -179,7 +180,8 @@ impl<H, D> Move<H, D> {
 
     /// This service, announcing `identity` on the Storage associations (PS3.7 Annex D.3.3.2).
     /// By default they announce the implementation the C-MOVE's association was accepted with,
-    /// the [`Scp`](crate::services::scp::Scp)'s, or [`Implementation::LIBRARY`] where that is malformed.
+    /// the [`Scp`](crate::services::scp::Scp)'s, or [`Implementation::LIBRARY`] where that is
+    /// malformed.
     #[must_use]
     pub const fn with_identity(mut self, identity: Implementation) -> Self {
         self.identity = Some(identity);

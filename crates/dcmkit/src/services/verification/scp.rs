@@ -78,7 +78,8 @@ impl EchoHandler for Success {
 /// syntax (PS3.5 §10.1), or Explicit VR Little Endian, with the requestor as SCU, and performs
 /// C-ECHO requests: each is answered with the status of its [`EchoHandler`], [`Success`] unless
 /// [`with_handler`](Self::with_handler) gives another. [`Scp::new`](crate::services::scp::Scp::new)
-/// registers one with [`Success`]; [`with_service`](crate::services::scp::Scp::with_service) replaces it.
+/// registers one with [`Success`]; [`with_service`](crate::services::scp::Scp::with_service)
+/// replaces it.
 ///
 /// ```
 /// use dcmkit::parser::Implementation;

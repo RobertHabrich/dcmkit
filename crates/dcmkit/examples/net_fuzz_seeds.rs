@@ -4,8 +4,8 @@
 //! output, so committing them vendors nothing (docs/decisions/0001-conformance-corpus.md). Each is
 //! checked as the target checks it before it is written.
 //!
-//! Usage: `cargo run -p dcmkit-net --example net_fuzz_seeds -- <dir>`. Not named `fuzz_seeds`
-//! as `dcmkit-parser`'s is: examples of one workspace build into one directory.
+//! Usage: `cargo run -p dcmkit --example net_fuzz_seeds -- <dir>`. The reader's seeds have an
+//! example of their own, `fuzz_seeds`.
 
 use std::num::NonZeroU32;
 use std::path::PathBuf;

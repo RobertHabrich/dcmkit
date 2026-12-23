@@ -29,34 +29,37 @@ use crate::encoding::TransferSyntax;
 #[non_exhaustive]
 pub struct ValidateOptions<'a> {
     /// How many findings a report holds at most. When one more is found, the report ends with a
-    /// [`Rule::Truncated`](crate::validate::Rule::Truncated) finding instead, and the validation stops:
-    /// a data set crafted to breach a rule in every one of many items cannot make the report
-    /// take memory without bound. The findings kept are the first found; a finding that replaces
-    /// a weaker one about the same attribute does not count again. Default: 10 000.
+    /// [`Rule::Truncated`](crate::validate::Rule::Truncated) finding instead, and the validation
+    /// stops: a data set crafted to breach a rule in every one of many items cannot make the report
+    /// take memory without bound. The findings kept are the first found; a finding that replaces a
+    /// weaker one about the same attribute does not count again. Default: 10 000.
     pub max_findings: usize,
     /// The dictionary of private data elements to check their VR and VM against (REQ-VAL-0004;
     /// PS3.5 §7.8.1), or `None` (the default) to leave private elements unchecked. Each private
     /// element is resolved through the Private Creator of its block, in the same data set or
     /// item. A mismatch against its entries is a
-    /// [`Rule::PrivateDictionaryMismatch`](crate::validate::Rule::PrivateDictionaryMismatch), a warning:
-    /// the dictionary is no part of the standard.
+    /// [`Rule::PrivateDictionaryMismatch`](crate::validate::Rule::PrivateDictionaryMismatch), a
+    /// warning: the dictionary is no part of the standard.
     pub private_dictionary: Option<&'a dyn PrivateDictionary>,
     /// Whether to check private data elements also against the description the data set gives
     /// of them, its Private Data Element Characteristics Sequence (0008,0300) (PS3.3
-    /// §C.12.1.1.7), read as a [`crate::object::InBandPrivateDictionary`]. Default: `true`.
+    /// §C.12.1.1.7), read as a [`object::InBandPrivateDictionary`]. Default: `true`.
     ///
     /// The [private dictionary](Self::private_dictionary) given wins: a private element is
     /// looked up there first, and in the data set's description only if it has no entry for it,
     /// a whole entry coming from one of the two. The definitions are read from the top-level
     /// (0008,0300), where the SOP Common Module puts it, and apply to private elements at any
     /// depth. A definition the standard does not allow is reported as
-    /// [`Rule::UnusablePrivateDefinition`](crate::validate::Rule::UnusablePrivateDefinition) and not used.
-    /// The number of items of a private sequence is checked against the Private Data Element
-    /// Number of Items (0008,030B) of its definition here, as
-    /// [`Rule::ItemCountMismatch`](crate::validate::Rule::ItemCountMismatch); with this off, not at all.
-    /// A Private Data Element Number of Items in a definition of a VR other than SQ is reported
-    /// whatever this says, by the presence checks of the SOP Common Module, as
-    /// [`Rule::PresentConditionFalse`](crate::validate::Rule::PresentConditionFalse) (PS3.3 Table C.12-1).
+    /// [`Rule::UnusablePrivateDefinition`](crate::validate::Rule::UnusablePrivateDefinition) and
+    /// not used. The number of items of a private sequence is checked against the Private Data
+    /// Element Number of Items (0008,030B) of its definition here, as
+    /// [`Rule::ItemCountMismatch`](crate::validate::Rule::ItemCountMismatch); with this off, not at
+    /// all. A Private Data Element Number of Items in a definition of a VR other than SQ is
+    /// reported whatever this says, by the presence checks of the SOP Common Module, as
+    /// [`Rule::PresentConditionFalse`](crate::validate::Rule::PresentConditionFalse) (PS3.3 Table
+    /// C.12-1).
+    ///
+    /// [`object::InBandPrivateDictionary`]: crate::object::InBandPrivateDictionary
     pub in_band_private_dictionary: bool,
     /// The transfer syntax the data set was encoded in, or `None` (the default) when it is not
     /// known. Only whether it is explicit VR matters: under Implicit VR (PS3.5 §7.1.3) the
@@ -68,10 +71,10 @@ pub struct ValidateOptions<'a> {
     /// nested in them, which remain in Implicit VR whatever the transfer syntax (PS3.5 §6.2.2).
     /// Its values are counted either way. So, only under an explicit-VR syntax, and outside such
     /// items, is a VR the standard selects by another attribute checked
-    /// ([`Rule::VrNotSelected`](crate::validate::Rule::VrNotSelected)): under Implicit VR the parser gives
-    /// every standard element one VR of its dictionary entry, whatever the encoder meant.
-    /// [`validate_file_with`](crate::validate::validate_file_with) takes it from the Transfer Syntax UID
-    /// (0002,0010) of the File Meta Information when it is `None` here.
+    /// ([`Rule::VrNotSelected`](crate::validate::Rule::VrNotSelected)): under Implicit VR the
+    /// parser gives every standard element one VR of its dictionary entry, whatever the encoder
+    /// meant. [`validate_file_with`](crate::validate::validate_file_with) takes it from the
+    /// Transfer Syntax UID (0002,0010) of the File Meta Information when it is `None` here.
     pub transfer_syntax: Option<TransferSyntax>,
     /// The tag the reading of the data set stopped before, for a data set that does not say so
     /// itself, or `None` (the default).
@@ -86,17 +89,17 @@ pub struct ValidateOptions<'a> {
     /// before it whole. So an attribute at the top level of the data
     /// set at or after this tag is unread, not absent: absent there, it is not reported as absent
     /// whatever its type (no [`Rule::TypeOneAbsent`](crate::validate::Rule::TypeOneAbsent) or
-    /// [`Rule::TypeTwoAbsent`](crate::validate::Rule::TypeTwoAbsent)), and a condition that tests it is not
-    /// known: an absent attribute or module whose condition it is, is reported as
+    /// [`Rule::TypeTwoAbsent`](crate::validate::Rule::TypeTwoAbsent)), and a condition that tests
+    /// it is not known: an absent attribute or module whose condition it is, is reported as
     /// [`Rule::UnverifiedCondition`](crate::validate::Rule::UnverifiedCondition) or
-    /// [`Rule::UnverifiedModuleCondition`](crate::validate::Rule::UnverifiedModuleCondition). Nor is a
-    /// Conditional or User Option module that may hold such an attribute of its own known to be
-    /// absent, nor does an attribute that would select a VR
-    /// ([`Rule::VrNotSelected`](crate::validate::Rule::VrNotSelected)), such as Pixel Representation
-    /// (0028,0103) or Float Pixel Data (7FE0,0008), select one where it may be so unread, by its
-    /// value or by its absence. An element the data set does hold at or after this tag is checked
-    /// as any other.
-    /// A header read, up to Pixel Data (7FE0,0010), is `with_stopped_before(tags::PIXEL_DATA)`.
+    /// [`Rule::UnverifiedModuleCondition`](crate::validate::Rule::UnverifiedModuleCondition). Nor
+    /// is a Conditional or User Option module that may hold such an attribute of its own known to
+    /// be absent, nor does an attribute that would select a VR
+    /// ([`Rule::VrNotSelected`](crate::validate::Rule::VrNotSelected)), such as Pixel
+    /// Representation (0028,0103) or Float Pixel Data (7FE0,0008), select one where it may be so
+    /// unread, by its value or by its absence. An element the data set does hold at or after this
+    /// tag is checked as any other. A header read, up to Pixel Data (7FE0,0010), is
+    /// `with_stopped_before(tags::PIXEL_DATA)`.
     pub stopped_before: Option<Tag>,
 }
 
@@ -124,17 +127,17 @@ impl<'a> ValidateOptions<'a> {
     /// private data elements are then checked for VR and VM as standard ones are, against the
     /// entry `dictionary` has for their creator, group and offset. A VR or VM mismatch, and a
     /// value encoded as UN that is no whole number of values of the entry's VR, is reported as
-    /// [`Rule::PrivateDictionaryMismatch`](crate::validate::Rule::PrivateDictionaryMismatch) (V0209), a
-    /// warning, not as the error V0201 to V0203 would be: the dictionary is a third party's
-    /// description, no part of the standard (PS3.5 §7.8.1). A binary value of the encoded VR
-    /// that is no whole number of values stays
-    /// [`Rule::LengthNotMultiple`](crate::validate::Rule::LengthNotMultiple). An
-    /// element whose creator is absent or unreadable, or which the dictionary does not know, is
-    /// not checked; nor is the part (VR or VM) an entry leaves empty. An element encoded as UN
-    /// is reported as [`Rule::KnownTagAsUn`](crate::validate::Rule::KnownTagAsUn) only when the
-    /// [transfer syntax](Self::transfer_syntax) is known to be explicit VR, and not otherwise:
-    /// under Implicit VR every private element reads as UN. Its values are counted by the entry's
-    /// VR either way (PS3.5 §6.2.2).
+    /// [`Rule::PrivateDictionaryMismatch`](crate::validate::Rule::PrivateDictionaryMismatch)
+    /// (V0209), a warning, not as the error V0201 to V0203 would be: the dictionary is a third
+    /// party's description, no part of the standard (PS3.5 §7.8.1). A binary value of the encoded
+    /// VR that is no whole number of values stays
+    /// [`Rule::LengthNotMultiple`](crate::validate::Rule::LengthNotMultiple). An element whose
+    /// creator is absent or unreadable, or which the dictionary does not know, is not checked; nor
+    /// is the part (VR or VM) an entry leaves empty. An element encoded as UN is reported as
+    /// [`Rule::KnownTagAsUn`](crate::validate::Rule::KnownTagAsUn) only when the [transfer
+    /// syntax](Self::transfer_syntax) is known to be explicit VR, and not otherwise: under Implicit
+    /// VR every private element reads as UN. Its values are counted by the entry's VR either way
+    /// (PS3.5 §6.2.2).
     #[must_use]
     pub const fn with_private_dictionary(mut self, dictionary: &'a dyn PrivateDictionary) -> Self {
         self.private_dictionary = Some(dictionary);
@@ -161,8 +164,9 @@ impl<'a> ValidateOptions<'a> {
     }
 
     /// The options with [`transfer_syntax`](Self::transfer_syntax) set to `transfer_syntax`, the
-    /// one the data set was encoded in. For [`validate_file_with`](crate::validate::validate_file_with),
-    /// it wins over the Transfer Syntax UID (0002,0010) of the File Meta Information.
+    /// one the data set was encoded in. For
+    /// [`validate_file_with`](crate::validate::validate_file_with), it wins over the Transfer
+    /// Syntax UID (0002,0010) of the File Meta Information.
     ///
     /// # Examples
     /// ```

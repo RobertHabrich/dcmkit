@@ -2,9 +2,9 @@
 //! A-ASSOCIATE-RQ and A-ASSOCIATE-AC PDUs (PS3.8 §9.3.2 and §9.3.3, PS3.7 Annex D.3.3).
 //!
 //! An [`AssociationRequest`] and an [`AssociationAccept`] are the typed forms of the
-//! [`AssociateRq`](crate::net::pdu::AssociateRq) and [`AssociateAc`](crate::net::pdu::AssociateAc) PDUs,
-//! whose items are raw. An [`Acceptor`] is a policy: what we support, as plain data. It turns a
-//! request into an answer, without a connection. [`AssociationRequest::accepted_contexts`]
+//! [`AssociateRq`](crate::net::pdu::AssociateRq) and [`AssociateAc`](crate::net::pdu::AssociateAc)
+//! PDUs, whose items are raw. An [`Acceptor`] is a policy: what we support, as plain data. It turns
+//! a request into an answer, without a connection. [`AssociationRequest::accepted_contexts`]
 //! compares the presentation contexts of the two, and gives those both sides can use.
 //!
 //! ```

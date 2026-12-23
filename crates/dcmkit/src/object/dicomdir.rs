@@ -95,7 +95,7 @@ pub enum DirectoryCode {
     OffsetsUnknown = 3,
 
     /// An offset that is Type 1 (PS3.3 Table F.3-3) is absent, is not one 4-byte UL value, or was
-    /// left unread (a deferred value, as `ReadOptions::with_defer_values_above` of `dcmkit-parser`
+    /// left unread (a deferred value, as `ReadOptions::with_defer_values_above` of `dcmkit::parser`
     /// below 4 leaves it): the link is dropped.
     InvalidOffset = 101,
     /// An offset at or past the end of the file, in a file read to its end: the link is dropped.
@@ -220,7 +220,7 @@ struct Node<'d, 'a> {
 /// reports such a file as it finds it.
 ///
 /// # Examples
-/// The offsets of a file read by `dcmkit-parser` are where its items are; here they are set by
+/// The offsets of a file read by `dcmkit::parser` are where its items are; here they are set by
 /// hand.
 /// ```
 /// use dcmkit::dictionary::tags;
@@ -272,7 +272,7 @@ impl<'d, 'a> Directory<'d, 'a> {
     ///
     /// `file_len` is the length of the input the file was read from, which decides whether an
     /// offset is outside the file ([`DirectoryCode::OffsetOutsideFile`]). `stopped_at` is where a
-    /// recovering read stopped (`RecoveredFile::stopped_at` of `dcmkit-parser`): an offset past it
+    /// recovering read stopped (`RecoveredFile::stopped_at` of `dcmkit::parser`): an offset past it
     /// is [`DirectoryCode::OffsetBeyondReadData`] rather than at no record. For a bare data set
     /// read without the File Preamble the offsets are compared with positions in the input all
     /// the same; one that names no item there is [`DirectoryCode::OffsetNotAtRecord`].

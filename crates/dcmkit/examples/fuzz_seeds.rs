@@ -3,7 +3,7 @@
 //! structure the reader handles. They are the library's own output, so committing them vendors
 //! nothing (docs/decisions/0001-conformance-corpus.md).
 //!
-//! Usage: `cargo run -p dcmkit-parser --example fuzz_seeds -- <dir>`.
+//! Usage: `cargo run -p dcmkit --example fuzz_seeds -- <dir>`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;

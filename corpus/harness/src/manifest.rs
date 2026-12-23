@@ -479,7 +479,7 @@ fn validate_problems<'r>(key: &'r str, rules: &'r [String]) -> impl Iterator<Ite
     let unknown = rules
         .iter()
         .filter(|rule| parse_rule(rule).is_none())
-        .map(move |rule| format!("{key}: {rule:?} is no rule of dcmkit-validate"));
+        .map(move |rule| format!("{key}: {rule:?} is no rule of dcmkit::validate"));
     empty.into_iter().chain(unsorted).chain(unknown)
 }
 

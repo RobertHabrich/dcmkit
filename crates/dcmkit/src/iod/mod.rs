@@ -5,14 +5,12 @@
 //! Table B.6-1 ([`replacement_sop_class`]); and, in [`query`], the levels of the Query/Retrieve
 //! Information Models and the keys of each level (PS3.4 §C.6).
 //!
-//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::iod`. These are the tables a validator checks a data set against; checking is not
-//! done here.
+//! These are the tables a validator checks a data set against; checking is not done here.
 //!
 //! The tables are **generated** from the vendored `DocBook` XML of the pinned edition of the
-//! standard ([`crate::dictionary::EDITION`]) by `cargo xtask codegen`; nothing in them is
+//! standard ([`dictionary::EDITION`]) by `cargo xtask codegen`; nothing in them is
 //! hand-maintained. The standard's tables are irregular: the rows and tables the generator could
-//! not read cleanly are listed, with the reason, in `src/generated/UNPARSED.md` of this crate,
+//! not read cleanly are listed, with the reason, in `src/iod/generated/UNPARSED.md`,
 //! never silently dropped.
 //!
 //! The model follows the standard's:
@@ -50,7 +48,7 @@
 //!
 //! Conditions, of modules, functional groups, inclusions and attributes, and the notes of
 //! Mandatory and User Option usages ([`ModuleUse::note`], [`FunctionalGroupUse::note`]) are the
-//! standard's text; evaluating them is not part of this crate.
+//! standard's text; evaluating them is not part of this module.
 //!
 //! # Examples
 //! ```
@@ -87,6 +85,8 @@
 //! assert_eq!(frame_content.placement, Placement::PerFrame);
 //! assert!(ct.functional_groups.is_empty());
 //! ```
+//!
+//! [`dictionary::EDITION`]: crate::dictionary::EDITION
 
 mod generated;
 pub mod query;
@@ -499,7 +499,7 @@ impl Attribute {
     /// Whether `tag` is this attribute's: its own [`tag`](Attribute::tag), or, for a
     /// repeating-group attribute (its tag the lowest tag of a repeating-group entry of the
     /// dictionary, such as Overlay Data `(60xx,3000)`), a tag of any group of the range the
-    /// dictionary matches that entry over ([`crate::dictionary::get`]): the even groups `6000`
+    /// dictionary matches that entry over ([`dictionary::get`]): the even groups `6000`
     /// to `601E` for the overlays (PS3.5 §7.6). A private tag never matches a repeating group
     /// (PS3.5 §7.8).
     ///
@@ -516,6 +516,8 @@ impl Attribute {
     /// assert!(!rows.matches(Tag::new(0x6003, 0x0010)), "a private tag");
     /// assert!(!rows.matches(tags::ROWS));
     /// ```
+    ///
+    /// [`dictionary::get`]: crate::dictionary::get
     #[must_use]
     pub fn matches(&self, tag: Tag) -> bool {
         if tag == self.tag {

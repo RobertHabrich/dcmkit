@@ -57,9 +57,10 @@ pub struct UserInformationRq {
     /// The longest P-DATA-TF PDU the requestor receives, as its PDU-length counts (PS3.8 Annex
     /// D.1). `None` is sent as 0, and means that there is no maximum.
     ///
-    /// Default: [`PduLimits::DEFAULT_MAX_DATA_LEN`](crate::net::pdu::PduLimits::DEFAULT_MAX_DATA_LEN).
-    /// Received PDUs are measured with [`PduLimits::max_data_len`](crate::net::pdu::PduLimits), which
-    /// should not be less than what is announced here.
+    /// Default:
+    /// [`PduLimits::DEFAULT_MAX_DATA_LEN`](crate::net::pdu::PduLimits::DEFAULT_MAX_DATA_LEN).
+    /// Received PDUs are measured with [`PduLimits::max_data_len`](crate::net::pdu::PduLimits),
+    /// which should not be less than what is announced here.
     pub maximum_length: Option<NonZeroU32>,
     /// The implementation that makes the request.
     pub implementation: ImplementationIdentity,

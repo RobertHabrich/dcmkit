@@ -20,9 +20,9 @@ mod mutate;
 /// [`get_path`](Self::get_path) reach into them.
 ///
 /// Values borrow from the buffer the data set was read from where they can (see
-/// [`Value`](crate::object::Value)); the lifetime `'a` is that buffer's. A `Dataset<'static>` owns all its
-/// values — [`into_owned`](Self::into_owned) produces one, and so does building a data set from
-/// owned values.
+/// [`Value`](crate::object::Value)); the lifetime `'a` is that buffer's. A `Dataset<'static>` owns
+/// all its values — [`into_owned`](Self::into_owned) produces one, and so does building a data set
+/// from owned values.
 ///
 /// A data set knows its [`character_set`](Self::character_set): its own Specific Character Set
 /// (0008,0005), or, for a sequence item without one, the enclosing data set's
@@ -111,9 +111,9 @@ impl<'a> Dataset<'a> {
     ///
     /// For a Part-10 file this is the position in the file, counted from the first byte of the
     /// File Preamble: what the offsets of a DICOMDIR name (PS3.3 §F.3.2.2), which
-    /// [`Directory`](crate::object::dicomdir::Directory) follows. For a bare data set it is the position
-    /// in the input; for an item of a deflated data set (PS3.5 Annex A.5), the position in the
-    /// inflated stream. Only where the item was read: a writer puts it wherever its options
+    /// [`Directory`](crate::object::dicomdir::Directory) follows. For a bare data set it is the
+    /// position in the input; for an item of a deflated data set (PS3.5 Annex A.5), the position in
+    /// the inflated stream. Only where the item was read: a writer puts it wherever its options
     /// place it.
     #[must_use]
     pub fn item_offset(&self) -> Option<u64> {
@@ -184,7 +184,8 @@ impl<'a> Dataset<'a> {
     /// read cut short ([`unread_from`](Self::unread_from)).
     ///
     /// For a caller who wants what was read written as it is, shortened, or who has completed it.
-    /// [`DicomFile::clear_unread`](crate::object::DicomFile::clear_unread) does so for a whole file.
+    /// [`DicomFile::clear_unread`](crate::object::DicomFile::clear_unread) does so for a whole
+    /// file.
     ///
     /// # Examples
     /// ```

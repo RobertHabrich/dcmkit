@@ -65,7 +65,7 @@ the data set as the DICOM JSON Model (PS3.18 Annex F).
                  cannot carry as its VR's type (such as a DS that is no number)
   --raw          show text as stored, its bytes read as UTF-8 (U+FFFD for what is not),
                  instead of decoded under the Specific Character Set (text listing only)
-  --lossless     write a value the model cannot carry (see `Json::lossless` in the dcmkit-object
+  --lossless     write a value the model cannot carry (see `Json::lossless` in the dcmkit
                  API docs for which) as InlineBinary under its own VR rather than under UN or
                  trimmed, so that it reads back byte for byte, though PS3.18 F.2.2 allows
                  InlineBinary for OB, OD, OF, OL, OV, OW and UN only; --strict takes precedence

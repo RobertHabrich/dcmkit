@@ -1,9 +1,10 @@
-//! Golden-file tests of the data-set listing (`dcmkit::object::listing`, as `dcmkit dump` prints it)
-//! of files the reader read: one synthetic fixture per feature, written and read back, whose
-//! listing must equal `tests/golden/<name>.txt`.
+//! Golden-file tests of the data-set listing (`dcmkit::object::listing`, as `dcmkit dump` prints
+//! it) of files the reader read: one synthetic fixture per feature, written and read back, whose
+//! listing must equal `golden/<name>.txt`.
 //!
 //! After an intended change of the listing, regenerate the files with
-//! `LISTING_BLESS=1 cargo test -p dcmkit-parser --test listing`, and review the diff.
+//! `LISTING_BLESS=1 cargo test -p dcmkit --test integration -- parser::listing`, and review the
+//! diff.
 
 use std::path::PathBuf;
 

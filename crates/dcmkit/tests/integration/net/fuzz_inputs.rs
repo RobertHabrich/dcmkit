@@ -4,7 +4,7 @@
 //! without a nightly toolchain or libFuzzer.
 //!
 //! The checks are not copied: this test includes the fuzz workspace's `fuzz/src/net.rs` itself,
-//! which depends on nothing but this crate and the crates it depends on.
+//! which depends on nothing but this library and the crates it depends on.
 
 use std::path::{Path, PathBuf};
 

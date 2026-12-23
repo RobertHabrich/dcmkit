@@ -1,12 +1,12 @@
 //! Enumerated Values and Defined Terms (REQ-VAL-0006; PS3.5 §6.3), as the module and macro
 //! tables of PS3.3 give them ([`ValueSet`]).
 //!
-//! The presence walk ([`presence`](crate::validate::presence)) calls [`breaches`] for each attribute of a
-//! checked module that is in the data set and has value lists in its row; nothing is checked
-//! without an IOD. Each value of a multi-valued element is compared with the lists for its
+//! The presence walk ([`presence`](crate::validate::presence)) calls [`breaches`] for each
+//! attribute of a checked module that is in the data set and has value lists in its row; nothing is
+//! checked without an IOD. Each value of a multi-valued element is compared with the lists for its
 //! position ([`ValueSet::applies_to`]): a value none of the Enumerated Values of a list is
-//! [`Rule::NotEnumeratedValue`], an error; one none of the Defined Terms,
-//! [`Rule::NotDefinedTerm`], a warning, since implementers may extend Defined Terms.
+//! [`Rule::NotEnumeratedValue`], an error; one none of the Defined Terms, [`Rule::NotDefinedTerm`],
+//! a warning, since implementers may extend Defined Terms.
 //!
 //! How a value is compared with the terms, by the VR it is encoded with:
 //! - a character string exactly, case and all, without its padding (PS3.5 §6.3): trailing

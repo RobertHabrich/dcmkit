@@ -7,10 +7,11 @@
 //! for tracked false findings, and counted apart. A finding of severity info is not counted: an
 //! unverified condition is no violation.
 //!
-//! Each file is read as `dcmkit-validate`'s corpus test reads it (`tests/corpus.rs`), whatever
-//! its `read` mode: by `read_file_recovering_from`, a bare data set accepted, long values left
-//! unread. A file the read refuses has no category, and neither key; one whose strict
-//! read fails may well have one, since the recovering read keeps what it read up to the defect.
+//! Each file is read as `dcmkit::validate`'s corpus test reads it
+//! (`tests/integration/validate/corpus.rs`), whatever its `read` mode: by
+//! `read_file_recovering_from`, a bare data set accepted, long values left unread. A file the read
+//! refuses has no category, and neither key; one whose strict read fails may well have one, since
+//! the recovering read keeps what it read up to the defect.
 //!
 //! The lists of that test (`corpus-vr-vm.tsv`, `corpus-values.tsv`, `corpus-enums.tsv`) vouch
 //! for each VR, VM, value-format and enumerated-value finding, element by element, with a
@@ -153,7 +154,7 @@ fn fold(rule: &str, part: Part, path: &TagPath, module: Option<&str>) -> String 
     text
 }
 
-/// How `dcmkit-validate`'s corpus test reads a file: a bare data set accepted, long values left
+/// How `dcmkit::validate`'s corpus test reads a file: a bare data set accepted, long values left
 /// unread.
 pub fn options() -> ReadOptions {
     ReadOptions::new()
@@ -161,7 +162,7 @@ pub fn options() -> ReadOptions {
         .with_defer_values_above(64 * 1024)
 }
 
-/// Validates `bytes` as `dcmkit-validate`'s corpus test does.
+/// Validates `bytes` as `dcmkit::validate`'s corpus test does.
 pub fn run(bytes: &[u8]) -> Outcome {
     // Covers: REQ-VAL-0003, REQ-VAL-0004, REQ-VAL-0005, REQ-VAL-0006, REQ-VAL-0007
     let read = match read_file_recovering_from(&mut Cursor::new(bytes), options()) {

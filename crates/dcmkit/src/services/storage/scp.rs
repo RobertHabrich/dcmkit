@@ -139,9 +139,9 @@ impl From<SafePathError> for StoreResponse {
 /// A C-STORE request as the Storage SCP receives it: the instance, as its data set arrives, and
 /// the facts of its association. What a [`StoreHandler`] is given.
 ///
-/// The Storage SCP is the [`Storage`] service of an [`Scp`](crate::services::scp::Scp), which accepted the
-/// association, or the SCU of a C-GET, which requested it and receives the instances it
-/// retrieves on it (PS3.4 §C.4.3.2.1): [`peer_ae_title`](Self::peer_ae_title) and
+/// The Storage SCP is the [`Storage`] service of an [`Scp`](crate::services::scp::Scp), which
+/// accepted the association, or the SCU of a C-GET, which requested it and receives the instances
+/// it retrieves on it (PS3.4 §C.4.3.2.1): [`peer_ae_title`](Self::peer_ae_title) and
 /// [`own_ae_title`](Self::own_ae_title) name the peer, the Storage SCU, and this side for both,
 /// where [`calling_ae_title`](Self::calling_ae_title) and
 /// [`called_ae_title`](Self::called_ae_title) are the association's titles as they are.
@@ -284,8 +284,9 @@ impl<'a> Received<'a> {
 
     /// This side's implementation, the writer of a file of the instance (PS3.10 §7.1): as the
     /// acceptance of the association announced it, the identity of the
-    /// [`Scp`](crate::services::scp::Scp) unless its [`AcceptancePolicy`](crate::services::scp::AcceptancePolicy)
-    /// changed it; on the SCU of a C-GET, as its association request did.
+    /// [`Scp`](crate::services::scp::Scp) unless its
+    /// [`AcceptancePolicy`](crate::services::scp::AcceptancePolicy) changed it; on the SCU of a
+    /// C-GET, as its association request did.
     #[must_use]
     pub const fn own_implementation(&self) -> &ImplementationIdentity {
         &self.facts.own_implementation
@@ -510,22 +511,23 @@ impl<H: StoreHandler> StoreHandler for Arc<H> {
     }
 }
 
-/// The Storage SOP Classes as SCP: the [`Service`] of an [`Scp`](crate::services::scp::Scp) that receives
-/// C-STOREs, and gives each instance to its [`StoreHandler`].
+/// The Storage SOP Classes as SCP: the [`Service`] of an [`Scp`](crate::services::scp::Scp) that
+/// receives C-STOREs, and gives each instance to its [`StoreHandler`].
 ///
 /// By default it serves every Storage SOP Class of the dictionary's registry, retired ones
 /// included, as old modalities still send them, each in every transfer syntax of the registry,
 /// retired and compressed ones included, as the data set is given as it arrives: Explicit VR
 /// Little Endian first, then Implicit VR Little Endian, then the others in the order of their
-/// UIDs. The default [`ContextSelector`](crate::services::scp::ContextSelector) accepts a context with the
-/// first of these that it proposes. The builder narrows or extends the set:
+/// UIDs. The default [`ContextSelector`](crate::services::scp::ContextSelector) accepts a context
+/// with the first of these that it proposes. The builder narrows or extends the set:
 /// [`with_sop_classes`](Self::with_sop_classes), [`with_sop_class`](Self::with_sop_class) (a
 /// private SOP Class, for example), [`without_sop_class`](Self::without_sop_class) and
 /// [`with_transfer_syntaxes`](Self::with_transfer_syntaxes).
 ///
 /// The response to each C-STORE request is the handler's [`StoreResponse`], with the request's
 /// Affected SOP Class and Instance UIDs where they are well-formed. The requests the frame refuses
-/// before, such as one with a faulty field, never reach the handler: see the [frame](crate::services::scp).
+/// before, such as one with a faulty field, never reach the handler: see the
+/// [frame](crate::services::scp).
 ///
 /// A Storage SCP that writes each instance into a directory, with a naming policy of its own: the
 /// calling AE title, then the SOP Instance UID. The values come from the peer, and the

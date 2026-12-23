@@ -2,16 +2,16 @@
 //! (PS3.4 Annex C), on the query model's in-memory matcher.
 //!
 //! Each Part-10 file of the directory (not of its subdirectories) is read once, up to its Pixel
-//! Data, as a record for the matcher of `dcmkit-query`: [`Records`] answers C-FIND with it, and the
-//! retrieve handler, [`Archive`], selects the files whose record matches the query of a C-MOVE or
-//! a C-GET. A file goes out as it is stored, its data set the bytes of the file after its File
+//! Data, as a record for the matcher of `dcmkit::query`: [`Records`] answers C-FIND with it, and
+//! the retrieve handler, [`Archive`], selects the files whose record matches the query of a C-MOVE
+//! or a C-GET. A file goes out as it is stored, its data set the bytes of the file after its File
 //! Meta Information; C-GET converts one stored in Explicit or Implicit VR Little Endian into the
 //! other where the peer accepted only that one, unless `--as-stored` is given.
 //!
 //! Usage:
 //!
 //! ```text
-//! cargo run -p dcmkit-services --example query_retrieve_scp -- \
+//! cargo run -p dcmkit --features tokio --example query_retrieve_scp -- \
 //!     [--listen ADDR:PORT] [--destination AE=HOST:PORT]... [--as-stored] <dir>
 //! ```
 //!

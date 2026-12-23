@@ -361,8 +361,9 @@ where
     ///
     /// A C-STORE request is given to the handler as a [`Received`], whose
     /// [`peer_ae_title`](Received::peer_ae_title) is the SCP's, the Called AE Title of the
-    /// association, and answered with the handler's [`StoreResponse`](crate::services::storage::StoreResponse)
-    /// as the [`Storage`](crate::services::storage::Storage) service answers it. One on a presentation
+    /// association, and answered with the handler's
+    /// [`StoreResponse`](crate::services::storage::StoreResponse) as the
+    /// [`Storage`](crate::services::storage::Storage) service answers it. One on a presentation
     /// context on which this side does not have the SCP role, or for another SOP Class than the
     /// context's, is refused with Refused: SOP Class not supported, 0122H (PS3.7 §C.5.6), and one
     /// with a faulty field with Processing failure, 0110H (PS3.7 §C.5.21), as an

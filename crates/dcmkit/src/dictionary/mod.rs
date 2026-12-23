@@ -6,8 +6,7 @@
 //! uses; and, in [`sr`], the Value Types of the Content Items of structured content (PS3.3
 //! §C.17.3.2.1).
 //!
-//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::dictionary`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
+//! The [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
 //!
 //! The tables are **generated** from the vendored `DocBook` XML of a single, pinned edition of the
 //! standard (see [`EDITION`]) by `cargo xtask codegen`; nothing in them is hand-maintained.

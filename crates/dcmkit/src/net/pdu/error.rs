@@ -28,8 +28,8 @@ pub enum PduError {
     },
 
     /// An A-ASSOCIATE-RQ or A-ASSOCIATE-AC PDU has more items and sub-items than
-    /// [`PduLimits::max_associate_items`](crate::net::pdu::PduLimits::max_associate_items) allows. It
-    /// is found before anything of the PDU is copied.
+    /// [`PduLimits::max_associate_items`](crate::net::pdu::PduLimits::max_associate_items) allows.
+    /// It is found before anything of the PDU is copied.
     #[error(
         "{pdu_type} PDU with more than {max} items and sub-items, \
          the item at byte offset {offset} goes over the limit"
@@ -111,8 +111,8 @@ impl PduError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum EncodeError {
-    /// The value of a [`RawItem`](crate::net::pdu::RawItem) is longer than its 16-bit Item-length can
-    /// say.
+    /// The value of a [`RawItem`](crate::net::pdu::RawItem) is longer than its 16-bit Item-length
+    /// can say.
     #[error("value of item {item_type:#04X} is {length} bytes long, at most 65535 can be sent")]
     ItemTooLong {
         /// The type of the item.

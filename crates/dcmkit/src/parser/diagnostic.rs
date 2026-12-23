@@ -332,9 +332,9 @@ fn innermost(path: &TagPath) -> String {
     }
 }
 
-/// A defect met by [`read_file_recovering`](crate::parser::read_file_recovering): what it is, where in
-/// the input, and what was being decoded. A failure of the source itself
-/// ([`ErrorCode::Io`]) is reported the same way.
+/// A defect met by [`read_file_recovering`](crate::parser::read_file_recovering): what it is, where
+/// in the input, and what was being decoded. A failure of the source itself ([`ErrorCode::Io`]) is
+/// reported the same way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Diagnostic {
@@ -433,8 +433,8 @@ impl fmt::Display for Diagnostic {
     }
 }
 
-/// What [`read_file_recovering`](crate::parser::read_file_recovering) read: the file as far as it is
-/// readable, and what is wrong with it.
+/// What [`read_file_recovering`](crate::parser::read_file_recovering) read: the file as far as it
+/// is readable, and what is wrong with it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RecoveredFile<'a> {
@@ -451,12 +451,14 @@ pub struct RecoveredFile<'a> {
     /// the element at fault, if its header decoded to one the data dictionary names that follows
     /// the last element read; or else the tag after that last one. It is the lowest tag there is,
     /// (0000,0000), where nothing was read, or the elements read are not in ascending order. The
-    /// writer refuses such a file with [`WriteError::PartlyRead`](crate::parser::WriteError::PartlyRead)
-    /// until [`DicomFile::clear_unread`] takes it for whole.
+    /// writer refuses such a file with
+    /// [`WriteError::PartlyRead`](crate::parser::WriteError::PartlyRead) until
+    /// [`DicomFile::clear_unread`] takes it for whole.
     pub file: DicomFile<'a>,
     /// The defects met, in the order met, which is input order: each one read past, then, if
     /// reading stopped, the one it stopped at. Empty when the input reads without a defect, as
-    /// it does with [`read_file_with`](crate::parser::read_file_with), which then returns the same file.
+    /// it does with [`read_file_with`](crate::parser::read_file_with), which then returns the same
+    /// file.
     pub diagnostics: Vec<Diagnostic>,
     /// Where reading stopped, if it did: the byte offset of the first input not decoded into
     /// [`file`](Self::file) — of the element, item or delimiter at fault, or where the input

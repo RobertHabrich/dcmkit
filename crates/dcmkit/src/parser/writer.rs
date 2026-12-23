@@ -381,8 +381,8 @@ impl Written {
 /// [`IllegalElements::Keep`] ([`WriteOptions::pass_through`]) it is written as it is. Either way
 /// each one is reported in [`Written::warnings`], with its path in `file.dataset`. The Group Length
 /// (gggg,0000) of any other group is not one of them. A Group Length of the data set is written
-/// as it is ([`transcode`](crate::parser::transcode) recomputes it): what is dropped is in groups of its
-/// own, which no other group's Group Length counts.
+/// as it is ([`transcode`](crate::parser::transcode) recomputes it): what is dropped is in groups
+/// of its own, which no other group's Group Length counts.
 ///
 /// # A Media Storage Directory
 /// A DICOMDIR — a data set holding a Directory Record Sequence (0004,1220), or a `file.meta`
@@ -407,15 +407,16 @@ impl Written {
 /// - [`WriteError::DirectoryTransferSyntax`] for a Media Storage Directory and a
 ///   `transfer_syntax` other than Explicit VR Little Endian, before anything is encoded.
 /// - [`WriteError::DirectoryOffset`] for an offset of a Media Storage Directory the writer cannot
-///   carry into the file, with its [`DirectoryOffsetProblem`](crate::parser::DirectoryOffsetProblem).
-///   Before anything is encoded: [`NotOneUl`](crate::parser::DirectoryOffsetProblem::NotOneUl), not one
-///   4-byte UL value; [`NamesNoRecord`](crate::parser::DirectoryOffsetProblem::NamesNoRecord), no record
-///   was read where it points — broken in the input, or the record replaced by one built in
-///   memory, which has no position; and
-///   [`NamesSeveralRecords`](crate::parser::DirectoryOffsetProblem::NamesSeveralRecords), copies of one
-///   record read, made in memory, all say they were read there. After encoding:
-///   [`BeyondFourGib`](crate::parser::DirectoryOffsetProblem::BeyondFourGib), the record it names is
-///   written past what a 4-byte offset can hold.
+///   carry into the file, with its
+///   [`DirectoryOffsetProblem`](crate::parser::DirectoryOffsetProblem). Before anything is encoded:
+///   [`NotOneUl`](crate::parser::DirectoryOffsetProblem::NotOneUl), not one 4-byte UL value;
+///   [`NamesNoRecord`](crate::parser::DirectoryOffsetProblem::NamesNoRecord), no record was read
+///   where it points — broken in the input, or the record replaced by one built in memory, which
+///   has no position; and
+///   [`NamesSeveralRecords`](crate::parser::DirectoryOffsetProblem::NamesSeveralRecords), copies of
+///   one record read, made in memory, all say they were read there. After encoding:
+///   [`BeyondFourGib`](crate::parser::DirectoryOffsetProblem::BeyondFourGib), the record it names
+///   is written past what a 4-byte offset can hold.
 /// - [`WriteError::Encode`] for anything [`encode_dataset`] rejects. Of these,
 ///   [`EncodeError::ValueUnderSequenceTag`] is found before anything is encoded: a value of bytes
 ///   under a tag the dictionary gives SQ, in an Implicit VR frame, that is not a UN or SQ whose
@@ -714,11 +715,11 @@ fn check_parts(parts: &[&Dataset<'_>], transfer_syntax: TransferSyntax) -> Resul
 }
 
 /// `dataset`, read from the transfer syntax `transcoding` names, written bare in `transfer_syntax`
-/// as [`transcode`](crate::parser::transcode) writes the data set of a file: with `options.encoding`, the
-/// elements a stored data set shall not hold as `options.illegal_elements` says, and deflated at
-/// `options.deflate_level` for a deflated `transfer_syntax`, padded to an even length (PS3.5
-/// Annex A.5). No File Preamble, no File Meta Information, and the offsets of a Media Storage
-/// Directory written as they are.
+/// as [`transcode`](crate::parser::transcode) writes the data set of a file: with
+/// `options.encoding`, the elements a stored data set shall not hold as `options.illegal_elements`
+/// says, and deflated at `options.deflate_level` for a deflated `transfer_syntax`, padded to an
+/// even length (PS3.5 Annex A.5). No File Preamble, no File Meta Information, and the offsets of a
+/// Media Storage Directory written as they are.
 pub(in crate::parser) fn write_dataset_with(
     dataset: &Dataset<'_>,
     transfer_syntax: TransferSyntax,
@@ -788,12 +789,12 @@ pub(in crate::parser) fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Opti
 /// §7.5). A value of bytes under such a tag is written there only if it reads back as it is: its
 /// VR is UN, or SQ, and its bytes are zero or more items in Implicit VR Little Endian, the form
 /// PS3.5 §6.2.2 lets a reader that knows the VR assume, filling exactly its length, readable
-/// within [`TokenReader::MAX_DEPTH`](crate::parser::TokenReader::MAX_DEPTH) frames counted, as the reader
-/// counts them, from the root of `dataset`: each enclosing sequence and item, the element's own
-/// sequence, and those its bytes open. It then reads back as that sequence, where `dataset` is
+/// within [`TokenReader::MAX_DEPTH`](crate::parser::TokenReader::MAX_DEPTH) frames counted, as the
+/// reader counts them, from the root of `dataset`: each enclosing sequence and item, the element's
+/// own sequence, and those its bytes open. It then reads back as that sequence, where `dataset` is
 /// read from the root of a stream. A value of any other VR, such as OB or LO, contradicts the
-/// dictionary (PS3.6) and cannot be carried without its VR, so it is refused, as are bytes that
-/// are not such items. An Explicit VR frame carries the VR, and writes any of them as it is.
+/// dictionary (PS3.6) and cannot be carried without its VR, so it is refused, as are bytes that are
+/// not such items. An Explicit VR frame carries the VR, and writes any of them as it is.
 ///
 /// # Errors
 /// Anything [`encode_element`] rejects — a value too long for its length field, or an odd-length

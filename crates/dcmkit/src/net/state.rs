@@ -68,7 +68,7 @@
 //! [`State::Sta1`] and [`State::Sta4`], there is no PDU to pass on: see
 //! [`Effect::CloseTransport`].
 //!
-//! The enums here are exhaustive, unlike the error enums of this crate. They are the closed sets
+//! The enums here are exhaustive, unlike the error enums of this module. They are the closed sets
 //! of PS3.8 §9.2, and a caller that overlooks an effect is wrong, so one that a new edition adds
 //! should not compile unnoticed.
 

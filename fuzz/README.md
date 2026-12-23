@@ -1,8 +1,8 @@
 # Fuzzing the reader and the network protocol
 
-Coverage-guided fuzzing with [cargo-fuzz] and libFuzzer of `dcmkit_parser::read_file_with`, for
+Coverage-guided fuzzing with [cargo-fuzz] and libFuzzer of `dcmkit::parser::read_file_with`, for
 REQ-PARSE-0006: whatever the input, reading returns a data set or a typed error with its byte
-offset, and never panics, hangs or allocates without bound; and of what `dcmkit-net` does with
+offset, and never panics, hangs or allocates without bound; and of what `dcmkit::net` does with
 the bytes a peer sends, for REQ-NET-0001 to REQ-NET-0005.
 
 This is a workspace of its own: the targets need a nightly toolchain and libFuzzer, which the
@@ -132,10 +132,11 @@ its documented worst case is about 24 times an input of at most 64 KiB.
   `net-<short description>.bin`. For a `structured` finding, that is the rendered file, not
   libFuzzer's artifact.
 
-The reader's are replayed by `crates/dcmkit-parser/tests/fuzz_inputs.rs` under the same checks on
-the stable toolchain, so a finding stays fixed in every `cargo test`; those of `net` by
-`crates/dcmkit-net/tests/fuzz_inputs.rs`, which includes `src/net.rs` itself. To land a finding:
-fix it, add its reproducer to `regressions/`, and keep `check` and the parser's test in step.
+The reader's are replayed by `crates/dcmkit/tests/integration/parser/fuzz_inputs.rs` under the same
+checks on the stable toolchain, so a finding stays fixed in every `cargo test`; those of `net` by
+`crates/dcmkit/tests/integration/net/fuzz_inputs.rs`, which includes `src/net.rs` itself. To land a
+finding: fix it, add its reproducer to `regressions/`, and keep `check` and the parser's test in
+step.
 
 [cargo-fuzz]: https://github.com/rust-fuzz/cargo-fuzz
 [`arbitrary`]: https://docs.rs/arbitrary

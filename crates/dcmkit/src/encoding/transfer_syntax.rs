@@ -16,7 +16,7 @@ pub const PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA: &str = "1.
 
 /// The encapsulated transfer syntaxes (PS3.5 Annex A.4): Explicit VR Little Endian data elements
 /// with the Pixel Data encapsulated as fragments of an encoded bit stream. Which encoding the
-/// fragments hold is the transfer syntax's identity; none is decoded by this crate.
+/// fragments hold is the transfer syntax's identity; none is decoded by this library.
 ///
 /// Every entry is an [`ENCAPSULATED`] transfer syntax of Annex A.4 — the JPEG family (A.4.1),
 /// RLE (A.4.2), JPEG-LS (A.4.3), JPEG 2000 (A.4.4), MPEG-2 / MPEG-4 / HEVC video (A.4.5–A.4.9),
@@ -77,7 +77,7 @@ pub const ENCAPSULATED: &[&str] = &[
 
 /// A supported DICOM transfer syntax (PS3.5 §10, Annex A).
 ///
-/// The UIDs come from the dictionary's UID registry (PS3.6 Table A-1, [`crate::dictionary::uids`]);
+/// The UIDs come from the dictionary's UID registry (PS3.6 Table A-1, [`dictionary::uids`]);
 /// this enum names the subset the library can decode: the four uncompressed syntaxes by name,
 /// and the encapsulated family of Annex A.4 as [`Encapsulated`](Self::Encapsulated). One private
 /// transfer syntax (PS3.5 §10) is supported besides them, as legacy files have it:
@@ -85,6 +85,8 @@ pub const ENCAPSULATED: &[&str] = &[
 /// readable, and rejected by [`from_uid`](Self::from_uid): the JPIP referenced syntaxes (Annex
 /// A.6, pixel data fetched from a provider URL), the SMPTE ST 2110 real-time video syntaxes
 /// (PS3.22, not a file encoding), and the retired MIME, XML and Papyrus 3 encodings.
+///
+/// [`dictionary::uids`]: crate::dictionary::uids
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum TransferSyntax {

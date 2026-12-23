@@ -334,8 +334,8 @@ impl<'a> DataElement<'a> {
     /// [`character_set`](Dataset::character_set) — when the VR is one Specific Character Set
     /// applies to (PS3.5 §6.1.2.3); for any other VR `charset` is ignored and the default
     /// repertoire applies. Borrows when the bytes already are the text. Under
-    /// [`CodeExtensions`](crate::object::CodeExtensions) each value of a multi-valued VR starts in value
-    /// 1's character set again, as PS3.5 §6.1.2.5.3 has it.
+    /// [`CodeExtensions`](crate::object::CodeExtensions) each value of a multi-valued VR starts in
+    /// value 1's character set again, as PS3.5 §6.1.2.5.3 has it.
     pub fn text_in(&self, charset: SpecificCharacterSet) -> Result<Cow<'_, str>, ValueError> {
         self.check_loaded()?;
         let bytes = self
@@ -374,9 +374,9 @@ impl<'a> DataElement<'a> {
 
     /// [`strings`](Self::strings) decoded under `charset` for the charset-sensitive VRs, as
     /// [`text_in`](Self::text_in) describes. Each value is decoded on its own, as the standard's
-    /// code-extension rules require (PS3.5 §6.1.2.5.3); under [`CodeExtensions`](crate::object::CodeExtensions)
-    /// the field is split only at a 05/12 of a single-byte set in G0, not at one inside a two-byte
-    /// character (PS3.5 §6.1.2.3).
+    /// code-extension rules require (PS3.5 §6.1.2.5.3); under
+    /// [`CodeExtensions`](crate::object::CodeExtensions) the field is split only at a 05/12 of a
+    /// single-byte set in G0, not at one inside a two-byte character (PS3.5 §6.1.2.3).
     ///
     /// # Examples
     /// ```

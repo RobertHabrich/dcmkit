@@ -355,9 +355,10 @@ impl<H: FindHandler> FindHandler for Arc<H> {
     }
 }
 
-/// The Query/Retrieve FIND SOP Classes as SCP: the [`Service`] of an [`Scp`](crate::services::scp::Scp)
-/// that answers C-FINDs of the Patient Root and Study Root Query/Retrieve Information Models
-/// (PS3.4 §C.6.1.3, §C.6.2.3), and gives each query to its [`FindHandler`].
+/// The Query/Retrieve FIND SOP Classes as SCP: the [`Service`] of an
+/// [`Scp`](crate::services::scp::Scp) that answers C-FINDs of the Patient Root and Study Root
+/// Query/Retrieve Information Models (PS3.4 §C.6.1.3, §C.6.2.3), and gives each query to its
+/// [`FindHandler`].
 ///
 /// It serves both SOP Classes in Explicit VR Little Endian, then Implicit VR Little Endian, by
 /// default; [`with_transfer_syntaxes`](Self::with_transfer_syntaxes) changes that. Only the
