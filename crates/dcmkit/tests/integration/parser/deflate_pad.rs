@@ -182,7 +182,7 @@ fn code_of(kind: WarningKind) -> ErrorCode {
         WarningKind::OddLength { .. } => ErrorCode::OddLength,
         WarningKind::MissingDeflatePad => ErrorCode::MissingDeflatePad,
         WarningKind::DataAfterDeflateStream { .. } => ErrorCode::DataAfterDeflateStream,
-        _ => ErrorCode::NonConformant,
+        other => panic!("{other:?} is not of a deflated data set"),
     }
 }
 

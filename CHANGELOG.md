@@ -52,6 +52,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
   | `DicomFile::with_origin`, `DicomFile::with_warnings` | the fields `origin` and `warnings` |
   | `CodeExtensions::undeclared_escape` | no direct replacement: `validate::validate` reports such a value, but gives the offset of the escape sequence only in the text of its finding |
   | `DS_MAX_LEN`, `IS_MAX_LEN` | 16 and 12, the lengths of PS3.5 Table 6.2-1 |
+- **parser:** the codes `ErrorCode::Decode` (P0199) and `ErrorCode::NonConformant` (P0399) are
+  gone. They stood for an error without a code of its own, and every error has one, so nothing
+  reported them. Their numbers stay retired (#816).
 - **services:** `storage::Instance::data_len` returns `Option<u64>`: `Some` with the length of
   the encoded data set for an instance made with `open`, `from_dataset` or `from_encoded`, and
   `None` for one made with the new `from_file`, whose data set is found only when it is sent.
