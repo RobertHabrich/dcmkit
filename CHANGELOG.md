@@ -160,8 +160,8 @@ Each release names the edition of the DICOM standard its tables are generated fr
   on its conversion between Explicit and Implicit VR Little Endian), with sub-operation counts,
   the Failed SOP Instance UID List, and C-CANCEL as for C-MOVE; an instance without a
   presentation context fails without a C-STORE, and if the association has no context to store
-  on at all, every sub-operation failing is A702H. Also `query_retrieve::get_sop_class` and `get_model`, and the
-  variant `RetrieveCommand::Get` (#544).
+  on at all, every sub-operation failing is A702H. Also `query_retrieve::get_sop_class`,
+  and the variant `RetrieveCommand::Get` (#544).
 - **services:** the C-GET SCP, `query_retrieve::Get`, converts an instance stored in Explicit VR
   Little Endian or Implicit VR Little Endian into the other where the peer accepted no context
   for its SOP Class in its own but one in the other, as a peer proposing one context per SOP
@@ -366,8 +366,8 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **services:** C-MOVE of the Query/Retrieve Service Class for the Patient Root and Study Root
   models, as SCU and SCP (#543). As SCU, `query_retrieve::move_to` (or `move_to_with` and
   `MoveOptions`: priority, a bound on the final response's Identifier) sends a `Query` and a Move
-  Destination on the context of its model's MOVE SOP Class (`move_sop_class`, and `move_model`
-  back), or `MoveError::NotAccepted` without sending anything, and gives a `MoveRun`: `next()`
+  Destination on the context of its model's MOVE SOP Class (`move_sop_class`),
+  or `MoveError::NotAccepted` without sending anything, and gives a `MoveRun`: `next()`
   yields the numbers of sub-operations of each Pending response (`SubOperations`), then `None`, with
   the final response in `response()` and the Failed SOP Instance UID List (0008,0058) in
   `failed_instances()`; `cancel()` sends a C-CANCEL-MOVE-RQ. As SCP, `Move::new(handler,
