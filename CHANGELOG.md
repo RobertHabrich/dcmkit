@@ -1,16 +1,35 @@
 # Changelog
 
 What changed for users of the library and the `dcmkit` tool, per release. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Every crate carries the same version,
-and before 1.0 a release may break the public API ([roadmap](docs/roadmap.md)); each break is
-listed under **Breaking**. Nothing is published to crates.io yet, so a release is its git tag.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The library and the tool carry the same
+version, and before 1.0 a release may break the public API ([roadmap](docs/roadmap.md)); each break
+is listed under **Breaking**. Nothing is published to crates.io yet, so a release is its git tag.
 
 Each release names the edition of the DICOM standard its tables are generated from
-(`EDITION` of the dictionary crate, [ADR 0004](docs/decisions/0004-standard-editions.md)).
+(`dcmkit::dictionary::EDITION`, [ADR 0004](docs/decisions/0004-standard-editions.md)).
 
 ## [Unreleased]
 
 ### Breaking
+- **dcmkit:** the library is one crate, `dcmkit`
+  ([ADR 0009](docs/decisions/0009-one-library-crate.md)), and the crates `dcmkit-core`,
+  `dcmkit-dictionary`, `dcmkit-encoding`, `dcmkit-object`, `dcmkit-parser`, `dcmkit-iod`,
+  `dcmkit-query`, `dcmkit-validate`, `dcmkit-deid`, `dcmkit-fileset`, `dcmkit-net` and
+  `dcmkit-services` are gone. Who depended on `dcmkit` changes nothing: every `dcmkit::…` path and
+  both its features stay. Who depended on one of the others from git depends on `dcmkit` instead
+  and changes the paths, `dcmkit_<name>::…` to `dcmkit::<name>::…` (#815):
+
+  | Before | Now |
+  |--------|-----|
+  | `dcmkit-object = { git = "…" }`, `dcmkit-parser = { git = "…" }` | `dcmkit = { git = "…" }` |
+  | `use dcmkit_object::Dataset;` | `use dcmkit::object::Dataset;` |
+  | `use dcmkit_parser::read_file;` | `use dcmkit::parser::read_file;` |
+  | `dcmkit-net` (associations on by default), `dcmkit-services` | `dcmkit` with `features = ["tokio"]` |
+  | `dcmkit-net` with `default-features = false` | `dcmkit` |
+  | `dcmkit-object` with `features = ["jiff"]` | `dcmkit` with `features = ["jiff"]` |
+
+  `tokio` is a feature to switch on, as it always was in `dcmkit`; in `dcmkit-net` it was on by
+  default. No feature of `dcmkit` is.
 - **services:** `storage::Instance::data_len` returns `Option<u64>`: `Some` with the length of
   the encoded data set for an instance made with `open`, `from_dataset` or `from_encoded`, and
   `None` for one made with the new `from_file`, whose data set is found only when it is sent.
@@ -41,7 +60,7 @@ Each release names the edition of the DICOM standard its tables are generated fr
   C-STORE-RQ's Affected SOP Instance UID `1.2..34` sent padded as `1.2..34\0` decodes as
   `Name::Invalid("1.2..34")`, where it kept the NUL before. What is no UI text without it is still
   kept with it, as received (#652).
-- **services:** `storage::Instance::sop_instance` returns `&dcmkit_net::negotiation::Name` in
+- **services:** `storage::Instance::sop_instance` returns `&dcmkit::net::negotiation::Name` in
   place of `Uid`: `Instance::open` keeps a Media Storage SOP Instance UID (0002,0003) that is
   malformed (PS3.5 §9.1) but still UI text, digits and periods, 64 at most, as it is stored, and
   sends it so, where it refused it with `InstanceError::InvalidUid` before. `.uid()` gives the
@@ -181,7 +200,7 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **net:** `dimse::DimseService` and `Status::name(service)`, `StatusClass::name()`: the names of
   the statuses of C-ECHO, C-STORE, C-FIND, C-MOVE and C-GET (PS3.7 Annex C, PS3.4 Table B.2-1,
   Table C.4-1 to Table C.4-3), falling back to the name of the class.
-- **query:** a new crate, `dcmkit-query` (`dcmkit::query`), for queries of the Query/Retrieve
+- **query:** a new module, `dcmkit::query`, for queries of the Query/Retrieve
   Service Class without the network (#539). `Query::from_identifier` reads the Identifier of a
   C-FIND request of the Patient Root or Study Root model (`Model`) as its level (`Level`) and
   typed keys (`Key`), each with the matching it asks for (`Matching`): Universal, Single Value,
@@ -299,7 +318,7 @@ Each release names the edition of the DICOM standard its tables are generated fr
   peer sends.
 - **services:** `query_retrieve`, C-FIND of the Query/Retrieve Service Class for the Patient
   Root and Study Root models, as SCU and SCP (#542). As SCU, `find` (or `find_with` and
-  `FindOptions`: priority, a bound on a match's Identifier) sends a `dcmkit_query::Query` on the
+  `FindOptions`: priority, a bound on a match's Identifier) sends a `dcmkit::query::Query` on the
   context of its model's FIND SOP Class (`find_sop_class`), or `FindError::NotAccepted` without
   sending anything, and gives a `FindRun`: `next()` yields each Pending response as a `Match`, its
   Identifier decoded and whether every Optional Key was supported (FF00H or FF01H), then `None`,
@@ -399,7 +418,7 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **net:** `Association::data` takes up the data set of the message received last where its
   reader stopped, so that a response can be sent before the request's data set is read to its end
   (#538).
-- **fileset:** the new crate `dcmkit-fileset`, re-exported as `dcmkit::fileset`, fills the
+- **fileset:** the new module `dcmkit::fileset` fills the
   directory records of a DICOMDIR from instances (PS3.3 Annex F). `FileSetBuilder::add_file` and
   `add_path` (which reads only a file's header) file each instance under a PATIENT, STUDY and
   SERIES record by its Patient ID, Study Instance UID and Series Instance UID, and give it a record
@@ -426,7 +445,8 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **services:** the example `query_retrieve_scp`, a Query/Retrieve SCP that serves the DICOM
   files of a directory by C-FIND, C-MOVE and C-GET on the query model's in-memory matcher, with
   its Move Destinations (`--destination AE=HOST:PORT`) and the sending as stored of C-GET
-  (`--as-stored`): `cargo run -p dcmkit-services --example query_retrieve_scp -- <dir>` (#550).
+  (`--as-stored`): `cargo run -p dcmkit --features tokio --example query_retrieve_scp -- <dir>`
+  (#550).
 - **net:** `Association::receive_while_busy`: `receive` for a side that performs an operation
   and only listens for what the peer may send meanwhile, such as a C-CANCEL, whose wait for the
   peer to send does not count against the idle timeout (`AssociationOptions::idle_timeout`). What
