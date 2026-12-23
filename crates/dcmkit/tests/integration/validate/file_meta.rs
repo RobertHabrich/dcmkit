@@ -679,11 +679,12 @@ fn file_meta_vrs_and_vms_are_checked_against_the_dictionary() {
 fn raw(meta: FileMeta<'static>, meta_group: bool, declared: bool) -> DicomFile<'static> {
     let mut file = file(vec![]);
     file.meta = meta;
-    file.with_origin(Origin::Raw {
+    file.origin = Origin::Raw {
         inferred: TransferSyntax::ImplicitVrLittleEndian,
         meta_group,
         transfer_syntax_declared: declared,
-    })
+    };
+    file
 }
 
 #[test]

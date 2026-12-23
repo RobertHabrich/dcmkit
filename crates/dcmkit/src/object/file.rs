@@ -79,14 +79,14 @@ impl<'a> DicomFile<'a> {
 
     /// This file with `warnings` recording what reading accepted.
     #[must_use]
-    pub fn with_warnings(mut self, warnings: Vec<ConformanceWarning>) -> Self {
+    pub(crate) fn with_warnings(mut self, warnings: Vec<ConformanceWarning>) -> Self {
         self.warnings = warnings;
         self
     }
 
     /// This file with `origin` recording what it was read from.
     #[must_use]
-    pub fn with_origin(mut self, origin: Origin) -> Self {
+    pub(crate) fn with_origin(mut self, origin: Origin) -> Self {
         self.origin = origin;
         self
     }

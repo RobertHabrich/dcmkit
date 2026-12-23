@@ -1304,11 +1304,16 @@ fn an_offset_naming_a_record_built_in_memory_is_refused() {
     let read = read_file(&bytes).expect("reads");
     // The study record replaced by a copy made in memory, which was read nowhere.
     let mut replaced = read.clone();
-    replaced
+    let study = replaced
         .dataset
         .item_mut(tags::DIRECTORY_RECORD_SEQUENCE, 1)
-        .expect("item")
-        .set_item_offset(None);
+        .expect("item");
+    let mut copy = Dataset::new();
+    for element in &*study {
+        copy.insert(element.clone());
+    }
+    assert_eq!((&copy, copy.item_offset()), (&*study, None));
+    *study = copy;
     let named = u32::try_from(offsets[1]).expect("fits");
     assert_eq!(
         write_file(&replaced, EXPLICIT, WriteOptions::new()).map(|written| written.bytes),

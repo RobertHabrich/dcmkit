@@ -41,6 +41,17 @@ Each release names the edition of the DICOM standard its tables are generated fr
   | `inflate_measured`, `Inflated` | `inflate` for the bytes; where the deflate stream ends (`stream_len`) is no longer given |
   | `padding_for` | `core::Vr::padding` |
   | `swap_word_size`, `swap_words`, `TransferSyntax::value_swap_size` | `swap_value_bytes`, `TransferSyntax::value_byte_order`, or `parser::TokenReader::read_value_le` |
+- **object:** what only the reader and the other library crates called is private to the library
+  (#816). What to use instead:
+
+  | No longer public | Use |
+  |------------------|-----|
+  | `Dataset::inheriting` | `Dataset::push_item`, which returns the item with the character set it inherits |
+  | `Dataset::insert_as_read` | `Dataset::insert` |
+  | `Dataset::set_item_offset` | nothing: the reader records the offset, `Dataset::item_offset` gives it |
+  | `DicomFile::with_origin`, `DicomFile::with_warnings` | the fields `origin` and `warnings` |
+  | `CodeExtensions::undeclared_escape` | no direct replacement: `validate::validate` reports such a value, but gives the offset of the escape sequence only in the text of its finding |
+  | `DS_MAX_LEN`, `IS_MAX_LEN` | 16 and 12, the lengths of PS3.5 Table 6.2-1 |
 - **services:** `storage::Instance::data_len` returns `Option<u64>`: `Some` with the length of
   the encoded data set for an instance made with `open`, `from_dataset` or `from_encoded`, and
   `None` for one made with the new `from_file`, whose data set is found only when it is sent.
@@ -439,8 +450,6 @@ Each release names the edition of the DICOM standard its tables are generated fr
   contradicts one added before is refused with an `InstanceError`, adding nothing. `finish` gives
   the `DirectoryBuilder` that writes the DICOMDIR. `record_type_for_sop_class` and
   `record_type_for_iod` give the record type of a SOP Class or IOD (#547).
-- **parser:** `DirectoryBuilder::check_file_id` tells whether a File ID is free in the File-set,
-  as `set_file_id` would take it, without changing anything (#547).
 - **services:** `storage::Directory::write` writes an instance as the default Storage SCP handler
   does and gives where and how, as `storage::Stored`: the file's `path`, the numbered one under
   `Collision::Unique`, and its `placement`, a `storage::Placement`: `Written`, `Kept`, the file
