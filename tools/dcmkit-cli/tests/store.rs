@@ -12,13 +12,13 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use dcmkit_core::Tag;
-use dcmkit_dictionary::{tags, uids};
-use dcmkit_net::dimse::{ErrorComment, Status};
-use dcmkit_net::server::{Server, ServerOptions};
-use dcmkit_parser::{Implementation, ReadOptions, read_file_header_from};
-use dcmkit_services::scp::Scp;
-use dcmkit_services::storage::{Received, Storage, StoreHandler, StoreResponse};
+use dcmkit::core::Tag;
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::net::dimse::{ErrorComment, Status};
+use dcmkit::net::server::{Server, ServerOptions};
+use dcmkit::parser::{Implementation, ReadOptions, read_file_header_from};
+use dcmkit::services::scp::Scp;
+use dcmkit::services::storage::{Received, Storage, StoreHandler, StoreResponse};
 use serde_json::Value;
 
 /// How long a test waits for a line of `listen`.
@@ -932,7 +932,7 @@ fn a_malformed_sop_instance_uid_names_its_file_by_its_bytes_in_every_layout() {
         let file = output_dir.join(format!("{uid}.dcm"));
         assert_eq!(stored["status"], 0, "{uid}: {stored}");
         assert_eq!(stored["sop_instance"], *uid, "{stored}");
-        let why = dcmkit_core::Uid::new(uid)
+        let why = dcmkit::core::Uid::new(uid)
             .expect_err("malformed")
             .to_string();
         assert_eq!(stored["malformed_sop_instance"], why.as_str(), "{stored}");

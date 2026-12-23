@@ -36,10 +36,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use dcmkit_core::Vr;
-use dcmkit_dictionary::{tags, uids};
-use dcmkit_object::{DataElement, Dataset};
-use dcmkit_parser::{ReadOptions, read_file_header_from, read_file_with};
+use dcmkit::core::Vr;
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::object::{DataElement, Dataset};
+use dcmkit::parser::{ReadOptions, read_file_header_from, read_file_with};
 use serde_json::{Value, json};
 
 use super::{
@@ -64,7 +64,7 @@ pub enum Act {
     /// C-GET from the example SCP with `--as-stored` ([`Conversion::AsStored`]): the instances
     /// stored in a transfer syntax the peer accepted arrive, the others fail (#750).
     ///
-    /// [`Conversion::AsStored`]: https://roberthabrich.github.io/dcmkit/api/dcmkit_services/query_retrieve/enum.Conversion.html
+    /// [`Conversion::AsStored`]: https://roberthabrich.github.io/dcmkit/api/dcmkit::services/query_retrieve/enum.Conversion.html
     GetAsStored,
 }
 
@@ -225,7 +225,7 @@ struct Stored {
 }
 
 /// The first value of `tag` in `dataset`, its padding trimmed.
-fn first_string(dataset: &Dataset<'_>, tag: dcmkit_core::Tag) -> Option<String> {
+fn first_string(dataset: &Dataset<'_>, tag: dcmkit::core::Tag) -> Option<String> {
     let element = dataset.get(tag)?;
     let strings = element.strings().ok()?;
     strings.first().map(|value| value.trim().to_owned())
@@ -458,7 +458,8 @@ fn example() -> Result<PathBuf, String> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let status = Command::new(&cargo)
         .args(["build", "--quiet", "--profile", profile])
-        .args(["--package", "dcmkit-services", "--example", EXAMPLE])
+        .args(["--package", "dcmkit", "--features", "tokio"])
+        .args(["--example", EXAMPLE])
         .arg("--target-dir")
         .arg(target_dir)
         .status()
@@ -838,8 +839,8 @@ fn decoded(path: &Path) -> Result<Dataset<'static>, String> {
 /// element converts it (PS3.5 §6.2.2), or the dictionary gives the element more than one VR: the
 /// reader chose the first of `US or SS` for Smallest Image Pixel Value (0028,0106), say, where
 /// the sender that converted it chose by Pixel Representation.
-fn same_vr(tag: dcmkit_core::Tag, arrived: Vr, original: Vr, implicit: bool) -> bool {
-    let several = || dcmkit_dictionary::get(tag).is_some_and(|entry| entry.vrs.len() > 1);
+fn same_vr(tag: dcmkit::core::Tag, arrived: Vr, original: Vr, implicit: bool) -> bool {
+    let several = || dcmkit::dictionary::get(tag).is_some_and(|entry| entry.vrs.len() > 1);
     arrived == original || original == Vr::Un || (implicit && (arrived == Vr::Un || several()))
 }
 
@@ -2085,9 +2086,9 @@ mod tests {
 
     use std::path::{Path, PathBuf};
 
-    use dcmkit_core::{Tag, Vr};
-    use dcmkit_dictionary::{tags, uids};
-    use dcmkit_object::{DataElement, Dataset};
+    use dcmkit::core::{Tag, Vr};
+    use dcmkit::dictionary::{tags, uids};
+    use dcmkit::object::{DataElement, Dataset};
 
     use super::{
         ARCHIVE, AS_STORED, CASES, Case, LEFT_OUT, Stored, judge_arrived, judge_explicit, received,

@@ -2,18 +2,18 @@
 //! be read, `--max-findings`, `--private-dictionary`, `--no-in-band-private-dictionary`,
 //! `--header-only`, and usage errors.
 //!
-//! The reports themselves are the library's (`dcmkit_validate`, tested there); these tests check
+//! The reports themselves are the library's (`dcmkit::validate`, tested there); these tests check
 //! that the command prints them as it promises.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
-use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{tags, uids};
-use dcmkit_encoding::TransferSyntax;
-use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
-use dcmkit_parser::{WriteOptions, write_file};
+use dcmkit::core::{Tag, Vr};
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::encoding::TransferSyntax;
+use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
+use dcmkit::parser::{WriteOptions, write_file};
 use serde_json::Value;
 
 /// Runs the built `dcmkit validate` with `args`.
@@ -197,7 +197,7 @@ fn a_file_without_an_iod_says_so() {
     let finding = format!(
         "  V0002 warning (0008,0016): SOP Class UID (0008,0016) 1.2.826.0.1.3680043.9.9999.77 \
          is no SOP Class of the standard: no IOD of PS3.3 {} to validate against",
-        dcmkit_dictionary::EDITION
+        dcmkit::dictionary::EDITION
     );
     assert_eq!(
         stdout.lines().collect::<Vec<_>>(),
@@ -290,7 +290,7 @@ fn json_prints_one_array_with_an_entry_per_file() {
     assert_eq!(report["iod"]["name"], "CT Image IOD");
     assert!(severities(report).contains(&"error"), "{report}");
     // The report is the library's JSON, as it is.
-    let library = dcmkit_validate::validate(&bare_ct()).to_json();
+    let library = dcmkit::validate::validate(&bare_ct()).to_json();
     let library: Value = serde_json::from_str(&library).expect("JSON");
     assert_eq!(report, &library);
 }

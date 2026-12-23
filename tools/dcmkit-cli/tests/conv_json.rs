@@ -2,22 +2,22 @@
 //! Information built from group 0002, `BulkDataURI` resolution and where it may reach,
 //! encapsulated Pixel Data, and the errors.
 //!
-//! The data sets are built with the library and written by `dcmkit_parser::write_file`; the
-//! tool's output is compared with what `dcmkit_parser::transcode` makes of those files, the
+//! The data sets are built with the library and written by `dcmkit::parser::write_file`; the
+//! tool's output is compared with what `dcmkit::parser::transcode` makes of those files, the
 //! conversion the tool promises, and with their JSON.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{tags, uids};
-use dcmkit_encoding::{
+use dcmkit::core::{Tag, Vr};
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::encoding::{
     EncodeOptions, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA, SequenceLength,
     TransferSyntax,
 };
-use dcmkit_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Value};
-use dcmkit_parser::{Implementation, WriteOptions, read_file, transcode, write_file};
+use dcmkit::object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Value};
+use dcmkit::parser::{Implementation, WriteOptions, read_file, transcode, write_file};
 use serde_json::{Map, Value as Json};
 
 /// Runs the built `dcmkit` with `args`.
@@ -202,7 +202,7 @@ fn the_json_of_a_file_writes_back_the_same_dataset() {
 
     for target in TARGETS {
         let syntax = TransferSyntax::from_uid(target).unwrap_or_else(|| {
-            let entry = dcmkit_dictionary::transfer_syntaxes()
+            let entry = dcmkit::dictionary::transfer_syntaxes()
                 .find(|entry| entry.keyword == target)
                 .expect("a keyword");
             TransferSyntax::from_uid(entry.value).expect("supported")
@@ -694,7 +694,7 @@ fn the_deflate_level_applies_to_json_input() {
         assert!(output.status.success(), "{output:?}");
         let written = std::fs::read(&out).expect("written");
         let options = WriteOptions::new().with_deflate_level(
-            dcmkit_encoding::DeflateLevel::new(level.parse().expect("a level")).expect("0-9"),
+            dcmkit::encoding::DeflateLevel::new(level.parse().expect("a level")).expect("0-9"),
         );
         assert_eq!(
             written,

@@ -5,7 +5,7 @@
 //! `dcmkit dump` reads it: a Part-10 file as such, input without the Part-10 header as a bare
 //! data set whose encoding is inferred, leniently, with the departures from the encoding rules
 //! that reading accepted reported on stderr as warnings, each after the file's path. The file is
-//! then validated by `dcmkit_validate::validate_file_with`: its data set against the IOD its SOP
+//! then validated by `dcmkit::validate::validate_file_with`: its data set against the IOD its SOP
 //! Class UID (0008,0016) names (PS3.3 Annex A), or, when the data set has none, as a DICOMDIR
 //! has none, the Media Storage SOP Class UID (0002,0002) of its
 //! File Meta Information (PS3.10 §7.1), the two reported (`V0004`) when they differ: the presence
@@ -32,7 +32,7 @@
 //! `V0003` warning.
 //!
 //! `--private-dictionary FILE` reads a private dictionary in DCMTK's dictionary format (`.dic`,
-//! `dcmkit_dictionary::DicPrivateDictionary`), with which the VR and VM of the private data
+//! `dcmkit::dictionary::DicPrivateDictionary`), with which the VR and VM of the private data
 //! elements it describes are checked as those of standard ones are
 //! (`ValidateOptions::with_private_dictionary`; PS3.5 §7.8.1), a mismatch reported as a `V0209`
 //! warning: such a dictionary is no part of the standard. It may be given more than once:
@@ -75,9 +75,9 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
-use dcmkit_dictionary::{DicPrivateDictionary, tags};
-use dcmkit_parser::ReadOptions;
-use dcmkit_validate::{Report, Severity, ValidateOptions};
+use dcmkit::dictionary::{DicPrivateDictionary, tags};
+use dcmkit::parser::ReadOptions;
+use dcmkit::validate::{Report, Severity, ValidateOptions};
 
 use crate::args;
 use crate::json;
@@ -300,11 +300,11 @@ fn read_and_validate(
     options: ValidateOptions<'_>,
 ) -> Result<Report, String> {
     let bytes = std::fs::read(path).map_err(|err| format!("cannot read: {err}"))?;
-    let file = dcmkit_parser::read_file_with(&bytes, read).map_err(|err| err.to_string())?;
+    let file = dcmkit::parser::read_file_with(&bytes, read).map_err(|err| err.to_string())?;
     for warning in &file.warnings {
         eprintln!("{shown}: warning: {warning}");
     }
-    Ok(dcmkit_validate::validate_file_with(&file, &options))
+    Ok(dcmkit::validate::validate_file_with(&file, &options))
 }
 
 /// `count` and `noun`, in the plural unless `count` is 1.

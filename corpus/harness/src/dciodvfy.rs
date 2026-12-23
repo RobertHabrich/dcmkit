@@ -34,11 +34,11 @@ use std::io::Cursor;
 use std::path::Path;
 use std::process::Command;
 
-use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::tags;
-use dcmkit_object::{DataElement, Dataset, DicomFile, Value};
-use dcmkit_parser::{ErrorCode, read_file_recovering_from};
-use dcmkit_validate::{
+use dcmkit::core::{Tag, Vr};
+use dcmkit::dictionary::tags;
+use dcmkit::object::{DataElement, Dataset, DicomFile, Value};
+use dcmkit::parser::{ErrorCode, read_file_recovering_from};
+use dcmkit::validate::{
     Finding, Part, PathStep, Report, Rule, Severity, TagPath, validate, validate_file,
 };
 
@@ -705,7 +705,7 @@ pub const EXEMPTIONS: [&Exemption; 31] = [
                 context.resolve(disagreement.path),
                 Resolved::ThroughUn(element)
                     if !element.tag.is_private()
-                        && dcmkit_dictionary::get(element.tag)
+                        && dcmkit::dictionary::get(element.tag)
                             .is_some_and(|entry| entry.vrs.contains(&Vr::Sq))
             )
         },
@@ -1373,10 +1373,10 @@ impl Tally {
 
 #[cfg(test)]
 mod tests {
-    use dcmkit_core::{Tag, Vr};
-    use dcmkit_dictionary::tags;
-    use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
-    use dcmkit_validate::validate_file;
+    use dcmkit::core::{Tag, Vr};
+    use dcmkit::dictionary::tags;
+    use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
+    use dcmkit::validate::validate_file;
 
     use super::{Context, EXEMPTIONS, Kind, Line, Outcome, Output, Tally, compare};
 

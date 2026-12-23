@@ -27,11 +27,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use dcmkit_core::Vr;
-use dcmkit_dictionary::tags;
-use dcmkit_encoding::{DeflateLevel, EncodeOptions, Length, SequenceLength, TransferSyntax};
-use dcmkit_object::DicomFile;
-use dcmkit_parser::{Token, TokenReader, TranscodeError, WriteError, WriteOptions, transcode};
+use dcmkit::core::Vr;
+use dcmkit::dictionary::tags;
+use dcmkit::encoding::{DeflateLevel, EncodeOptions, Length, SequenceLength, TransferSyntax};
+use dcmkit::object::DicomFile;
+use dcmkit::parser::{Token, TokenReader, TranscodeError, WriteError, WriteOptions, transcode};
 
 use crate::manifest::{Class, Entry, ReadMode, RoundTripExpect};
 use crate::transcode::{UNCOMPRESSED, name};
@@ -250,7 +250,7 @@ pub fn in_conv_sample(entry: &Entry) -> bool {
         && entry.sha256.starts_with('0')
 }
 
-/// Writes `file` as `dcmkit conv` does (`dcmkit_parser::transcode` with `WriteOptions::new()`), if
+/// Writes `file` as `dcmkit conv` does (`dcmkit::parser::transcode` with `WriteOptions::new()`), if
 /// `entry` is in the sample and its transfer syntax is uncompressed: to Deflated Explicit VR Little
 /// Endian at each deflate level (`--deflate-level 0` to `9`), and to each uncompressed syntax with
 /// undefined sequence and item lengths (`--sequence-length undefined`). Returns what failed; a
@@ -1062,11 +1062,11 @@ mod tests {
         dcmftest_verdicts, exemption, is_list_name, is_output_name, named_tag, normalized,
         output_name, parallel, pydicom_verdicts, split, stale, transfer_syntax_uid,
     };
-    use dcmkit_core::{Tag, Vr};
-    use dcmkit_dictionary::tags;
-    use dcmkit_encoding::{EncodeOptions, SequenceLength, TransferSyntax};
-    use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
-    use dcmkit_parser::{WriteOptions, read_file, transcode, write_file};
+    use dcmkit::core::{Tag, Vr};
+    use dcmkit::dictionary::tags;
+    use dcmkit::encoding::{EncodeOptions, SequenceLength, TransferSyntax};
+    use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
+    use dcmkit::parser::{WriteOptions, read_file, transcode, write_file};
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|name| (*name).to_owned()).collect()

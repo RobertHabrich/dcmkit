@@ -1,5 +1,5 @@
 //! The validation categories (the exit criterion of roadmap 0.3): every file the recovering read
-//! takes is validated against the IOD of its SOP Class (`dcmkit_validate::validate_file`), and is
+//! takes is validated against the IOD of its SOP Class (`dcmkit::validate::validate_file`), and is
 //! either known-good — no finding of severity warning or error — or known-bad, the rules of its
 //! findings of those severities exactly the ones its entry's `expect.validate` lists, with those
 //! of `expect.validate_false`: rules whose findings on the file are false, a known fault of the
@@ -20,8 +20,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 
-use dcmkit_parser::{ReadOptions, read_file_recovering_from};
-use dcmkit_validate::{Finding, Part, Severity, TagPath, validate_file};
+use dcmkit::parser::{ReadOptions, read_file_recovering_from};
+use dcmkit::validate::{Finding, Part, Severity, TagPath, validate_file};
 
 use crate::manifest::{Entry, ValidateFalse};
 
@@ -145,7 +145,7 @@ fn fold(rule: &str, part: Part, path: &TagPath, module: Option<&str>) -> String 
         }
     }
     if last.item.is_none()
-        && let Some(entry) = dcmkit_dictionary::get(last.tag).filter(|e| !e.keyword.is_empty())
+        && let Some(entry) = dcmkit::dictionary::get(last.tag).filter(|e| !e.keyword.is_empty())
     {
         text.push(' ');
         text.push_str(entry.keyword);
@@ -450,9 +450,9 @@ mod tests {
 
     #[test]
     fn a_finding_folds_its_item_indices_and_names_its_element() {
-        use dcmkit_core::Tag;
-        use dcmkit_dictionary::tags;
-        use dcmkit_validate::{Part, PathStep, TagPath};
+        use dcmkit::core::Tag;
+        use dcmkit::dictionary::tags;
+        use dcmkit::validate::{Part, PathStep, TagPath};
 
         let nested = |item: usize| {
             TagPath::new(vec![
@@ -499,8 +499,8 @@ mod tests {
 
     #[test]
     fn a_finding_in_the_file_meta_folds_apart_from_the_data_set() {
-        use dcmkit_dictionary::tags;
-        use dcmkit_validate::{Part, TagPath};
+        use dcmkit::dictionary::tags;
+        use dcmkit::validate::{Part, TagPath};
 
         let path = TagPath::element(tags::TRANSFER_SYNTAX_UID);
         assert_eq!(

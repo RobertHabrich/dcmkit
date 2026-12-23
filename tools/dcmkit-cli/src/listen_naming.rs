@@ -1,5 +1,5 @@
 //! The layouts of `dcmkit listen --naming`: where under `--output-dir` a received instance is
-//! written, as a [`Naming`] policy of `dcmkit_services::storage::Directory`.
+//! written, as a [`Naming`] policy of `dcmkit::services::storage::Directory`.
 //!
 //! The values a layout names a directory from come from the peer and are untrusted. Every path
 //! is made with [`SafePath`], which refuses what would leave the directory. An AE title is
@@ -19,11 +19,11 @@
 
 use std::fmt::Write as _;
 
-use dcmkit_core::Tag;
-use dcmkit_dictionary::tags;
-use dcmkit_net::dimse::Status;
-use dcmkit_net::negotiation::AeTitle;
-use dcmkit_services::storage::{
+use dcmkit::core::Tag;
+use dcmkit::dictionary::tags;
+use dcmkit::net::dimse::Status;
+use dcmkit::net::negotiation::AeTitle;
+use dcmkit::services::storage::{
     Attributes, Naming, NamingInput, SafePath, SopInstanceUid, StoreResponse,
 };
 
@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn the_layouts_ask_for_the_attributes_they_name_from() {
-        use dcmkit_dictionary::tags;
+        use dcmkit::dictionary::tags;
         assert_eq!(Layout::Study.attributes(), [tags::STUDY_INSTANCE_UID]);
         assert_eq!(Layout::Patient.attributes(), [tags::PATIENT_NAME]);
         for layout in [

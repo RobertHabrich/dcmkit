@@ -6,33 +6,86 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Correctness-first DICOM library: the dcmkit-* crates in one dependency, one module each."
+# The tests use the unpublished helper crates and files outside this crate, as the example does
+# with fuzz/src/net.rs: the published crate could not compile them.
+exclude = ["tests", "examples/net_fuzz_seeds.rs"]
+description = "Correctness-first DICOM library: data sets, Part-10 files, validation, de-identification, and the network protocol with its service classes, each as a module."
 documentation = "https://roberthabrich.github.io/dcmkit/api/dcmkit/"
 
-# Re-exports only: every item lives in the crate its module re-exports, so that depending on
-# `dcmkit` and on a `dcmkit-*` crate directly gives the same types.
 [dependencies]
-dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
-dcmkit-deid = { path = "../dcmkit-deid", version = "0.0.0" }
-dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
-dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
-dcmkit-fileset = { path = "../dcmkit-fileset", version = "0.0.0" }
-dcmkit-iod = { path = "../dcmkit-iod", version = "0.0.0" }
-# Without the driver of associations, which needs tokio: the `tokio` feature below turns it on.
-dcmkit-net = { path = "../dcmkit-net", version = "0.0.0", default-features = false }
-dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
-dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
-dcmkit-query = { path = "../dcmkit-query", version = "0.0.0" }
-# The service classes, which run on tokio: only with the `tokio` feature below.
-dcmkit-services = { path = "../dcmkit-services", version = "0.0.0", optional = true }
-dcmkit-validate = { path = "../dcmkit-validate", version = "0.0.0" }
+# Safe `&[u8]` → `&[u16]`/`&[f64]`/… reinterpretation for zero-copy numeric values.
+bytemuck = "1"
+# The deflated transfer syntaxes (PS3.5 Annex A.5).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# The operating system's random number generator, for UID generation (PS3.5 Annex B).
+getrandom = { version = "0.4", features = ["std"] }
+# Conversions to and from jiff's civil and zoned types (feature `jiff`).
+jiff = { version = "1", optional = true, default-features = false, features = ["std"] }
+thiserror = "2"
+# The associations, the server and the service classes (feature `tokio`): sockets, reading and
+# writing, timers; a task per association (`rt`), and their limit and shutdown (`sync`);
+# `select!`, which waits for a message and for the shutdown at once (`macros`); the files the
+# Storage SCU sends, read off the runtime's threads (`fs`, `io-util`). 1.47 for
+# `task::coop::poll_proceed`, which yields to the runtime under a flood of PDUs.
+tokio = { version = "1.47", optional = true, features = [
+    "fs",
+    "io-util",
+    "macros",
+    "net",
+    "rt",
+    "sync",
+    "time",
+] }
 
+# A feature exists only where it switches a third-party dependency, and none is on by default
+# (docs/decisions/0009-one-library-crate.md, point 3).
 [features]
 # Conversions between `object::{Date, Time, DateTime}` and the `jiff` crate's types.
-jiff = ["dcmkit-object/jiff"]
+jiff = ["dep:jiff"]
 # Associations over tokio (`net::association`), a server of them (`net::server`), and the service
-# classes on them (`services`), with tokio as a dependency.
-tokio = ["dcmkit-net/tokio", "dep:dcmkit-services"]
+# classes on them (`services`). Without it, `net` has the protocol parts only, without any I/O.
+tokio = ["dep:tokio"]
+
+[dev-dependencies]
+# The benchmarks (`benches/`), without the plots and the parallel analysis of its defaults.
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+# The oracle of the minimal-change edit, shared with the corpus harness: unpublished, so path
+# only, which publishing strips (deny.toml allows it: allow-wildcard-paths). It depends on this
+# crate, so only the integration tests, which link the same build of it, can use it.
+dcmkit-edit-oracle = { path = "../dcmkit-edit-oracle" }
+# The case count of the property tests, which PROPTEST_CASES raises.
+dcmkit-test-support = { path = "../dcmkit-test-support" }
+proptest = "1"
+# Reads the vendored standard, to test the state machine against PS3.8 Table 9-10, and the status
+# codes and commands against PS3.7.
+roxmltree = "0.21"
+# Tests parse the DICOM JSON Model output and the JSON form of a validation report; the library
+# writes JSON itself.
+serde_json = "1"
+# The tests and examples on the network: a runtime, sockets, in-memory connections, timers, and a
+# clock that can be paused.
+tokio = { version = "1", features = [
+    "io-util",
+    "macros",
+    "net",
+    "rt",
+    "sync",
+    "test-util",
+    "time",
+] }
+
+[[example]]
+name = "query_retrieve_scp"
+required-features = ["tokio"]
+
+[[bench]]
+name = "json_decode"
+harness = false
+
+[[bench]]
+name = "operation"
+harness = false
+required-features = ["tokio"]
 
 [lints]
 workspace = true

@@ -13,16 +13,8 @@ description = "Conformance corpus harness: fetch the manifest's files, check par
 # code for. Like xtask, uses default clippy rather than the workspace pedantic set.
 
 [dependencies]
-dcmkit-core = { path = "../../crates/dcmkit-core", version = "0.0.0" }
-dcmkit-deid = { path = "../../crates/dcmkit-deid", version = "0.0.0" }
-dcmkit-dictionary = { path = "../../crates/dcmkit-dictionary", version = "0.0.0" }
+dcmkit = { path = "../../crates/dcmkit", version = "0.0.0" }
 dcmkit-edit-oracle = { path = "../../crates/dcmkit-edit-oracle", version = "0.0.0" }
-dcmkit-encoding = { path = "../../crates/dcmkit-encoding", version = "0.0.0" }
-# The File-sets of the corpus files (`fileset`).
-dcmkit-fileset = { path = "../../crates/dcmkit-fileset", version = "0.0.0" }
-dcmkit-object = { path = "../../crates/dcmkit-object", version = "0.0.0" }
-dcmkit-parser = { path = "../../crates/dcmkit-parser", version = "0.0.0" }
-dcmkit-validate = { path = "../../crates/dcmkit-validate", version = "0.0.0" }
 ruzstd = "0.9"
 serde = { version = "1", features = ["derive"] }
 # Parses dcm2json's output and ours, to compare them as JSON values (`json_parity`).

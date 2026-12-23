@@ -10,10 +10,10 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-use dcmkit_core::Tag;
-use dcmkit_encoding::{ByteOrder, TransferSyntax};
-use dcmkit_object::Origin;
-use dcmkit_parser::{
+use dcmkit::core::Tag;
+use dcmkit::encoding::{ByteOrder, TransferSyntax};
+use dcmkit::object::Origin;
+use dcmkit::parser::{
     EditOptions, IllegalReason, ParseError, PathStep, ReadOptions, TagPath, read_file_recovering,
 };
 
@@ -31,7 +31,7 @@ pub enum VrChanges {
     Kept,
     /// The VR read, or UI: de-identification writes every UID it replaces as UI, whatever VR it
     /// was encoded with, and the edit rewrites the header
-    /// ([`Edit::replace`](dcmkit_parser::Edit::replace)).
+    /// ([`Edit::replace`](dcmkit::parser::Edit::replace)).
     ToUi,
 }
 
@@ -121,7 +121,7 @@ fn parts(bytes: &[u8], read: &ReadOptions, options: &EditOptions) -> Result<Part
         meta_end = node.end.ok_or("a group-0002 element cut short")?;
     }
     let declared = leading
-        .get(dcmkit_dictionary::tags::TRANSFER_SYNTAX_UID)
+        .get(dcmkit::dictionary::tags::TRANSFER_SYNTAX_UID)
         .filter(|_| meta_end > 0)
         .and_then(|node| bytes.get(node.value_start..node.end?))
         .and_then(|value| std::str::from_utf8(value).ok())

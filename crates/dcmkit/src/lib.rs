@@ -63,28 +63,16 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-#[doc(inline)]
-pub use dcmkit_core as core;
-#[doc(inline)]
-pub use dcmkit_deid as deid;
-#[doc(inline)]
-pub use dcmkit_dictionary as dictionary;
-#[doc(inline)]
-pub use dcmkit_encoding as encoding;
-#[doc(inline)]
-pub use dcmkit_fileset as fileset;
-#[doc(inline)]
-pub use dcmkit_iod as iod;
-#[doc(inline)]
-pub use dcmkit_net as net;
-#[doc(inline)]
-pub use dcmkit_object as object;
-#[doc(inline)]
-pub use dcmkit_parser as parser;
-#[doc(inline)]
-pub use dcmkit_query as query;
-#[doc(inline)]
+pub mod core;
+pub mod deid;
+pub mod dictionary;
+pub mod encoding;
+pub mod fileset;
+pub mod iod;
+pub mod net;
+pub mod object;
+pub mod parser;
+pub mod query;
 #[cfg(feature = "tokio")]
-pub use dcmkit_services as services;
-#[doc(inline)]
-pub use dcmkit_validate as validate;
+pub mod services;
+pub mod validate;

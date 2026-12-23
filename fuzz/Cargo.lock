@@ -51,28 +51,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "dcmkit-core"
+name = "dcmkit"
 version = "0.0.0"
 dependencies = [
- "getrandom",
- "thiserror",
-]
-
-[[package]]
-name = "dcmkit-dictionary"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "thiserror",
-]
-
-[[package]]
-name = "dcmkit-encoding"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
+ "bytemuck",
  "flate2",
+ "getrandom",
  "thiserror",
 ]
 
@@ -81,45 +65,8 @@ name = "dcmkit-fuzz"
 version = "0.0.0"
 dependencies = [
  "arbitrary",
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-net",
- "dcmkit-parser",
+ "dcmkit",
  "libfuzzer-sys",
-]
-
-[[package]]
-name = "dcmkit-net"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-parser",
- "thiserror",
-]
-
-[[package]]
-name = "dcmkit-object"
-version = "0.0.0"
-dependencies = [
- "bytemuck",
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "thiserror",
-]
-
-[[package]]
-name = "dcmkit-parser"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-object",
- "thiserror",
 ]
 
 [[package]]

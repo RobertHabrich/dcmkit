@@ -7,10 +7,10 @@ use std::ffi::OsString;
 use std::io;
 use std::time::Duration;
 
-use dcmkit_core::Uid;
-use dcmkit_net::dimse::{DimseService, Priority, Status};
-use dcmkit_net::negotiation::{AeTitle, ContextResult, Name};
-use dcmkit_net::pdu::{
+use dcmkit::core::Uid;
+use dcmkit::net::dimse::{DimseService, Priority, Status};
+use dcmkit::net::negotiation::{AeTitle, ContextResult, Name};
+use dcmkit::net::pdu::{
     Abort, AbortReason, AcseRejectReason, AssociateRj, PresentationRejectReason, RejectResult,
     RejectSource, UserRejectReason,
 };
@@ -137,7 +137,7 @@ pub(crate) fn parse_uid(text: &str) -> Result<Uid, String> {
     if text.starts_with(|c: char| c.is_ascii_digit()) {
         return Uid::new(text).map_err(|error| format!("not a UID: {text:?}: {error}"));
     }
-    dcmkit_dictionary::uid_by_keyword(text)
+    dcmkit::dictionary::uid_by_keyword(text)
         .and_then(|entry| Uid::new(entry.value).ok())
         .ok_or_else(|| format!("neither a UID nor a keyword of the registry: {text:?}"))
 }
@@ -313,7 +313,7 @@ pub(crate) fn runtime() -> io::Result<tokio::runtime::Runtime> {
 /// alone, or the bytes of a malformed one.
 pub(crate) fn uid_text(name: &Name) -> String {
     match name.uid() {
-        Some(uid) => match dcmkit_dictionary::uid(uid.as_str()) {
+        Some(uid) => match dcmkit::dictionary::uid(uid.as_str()) {
             Some(entry) => format!("{} ({uid})", entry.name),
             None => uid.to_string(),
         },
@@ -487,13 +487,13 @@ pub(crate) fn abort_json(abort: Abort) -> String {
 mod tests {
     use std::time::Duration;
 
-    use dcmkit_net::dimse::Status;
-    use dcmkit_net::pdu::{
+    use dcmkit::net::dimse::Status;
+    use dcmkit::net::pdu::{
         Abort, AbortReason, AssociateRj, RejectResult, RejectSource, UserRejectReason,
     };
 
-    use dcmkit_core::Uid;
-    use dcmkit_dictionary::uids;
+    use dcmkit::core::Uid;
+    use dcmkit::dictionary::uids;
 
     use super::{
         abort_json, abort_text, parse_ae_title, parse_port, parse_timeout, parse_uid, parse_uids,

@@ -7,8 +7,8 @@
 use std::path::Path;
 use std::process::Command;
 
-use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::tags;
+use dcmkit::core::{Tag, Vr};
+use dcmkit::dictionary::tags;
 
 /// One fact both listings state about an element.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -311,7 +311,7 @@ fn equivalent(ours: &Record, theirs: &Record, corrections: Corrections, text: Te
     // Rule: DCMTK's internal "US, SS or OW" for LUT Data prints as LT. Only where the
     // dictionary does not list LT for the element, so a real LT is never matched this way.
     if theirs.vr == "LT"
-        && let Some(entry) = dcmkit_dictionary::get(ours.tag)
+        && let Some(entry) = dcmkit::dictionary::get(ours.tag)
         && !entry.vrs.contains(&Vr::Lt)
         && entry.vrs.iter().any(|vr| vr.code() == ours.vr)
     {
@@ -319,7 +319,7 @@ fn equivalent(ours: &Record, theirs: &Record, corrections: Corrections, text: Te
     }
     // Rule: an element the dictionary gives several VRs ("US or SS", "OB or OW") may resolve to
     // either under implicit VR; DCMTK decides from other elements, we take the first.
-    if let Some(entry) = dcmkit_dictionary::get(ours.tag) {
+    if let Some(entry) = dcmkit::dictionary::get(ours.tag) {
         let listed = |code: &str| entry.vrs.iter().any(|vr| vr.code() == code);
         if listed(&ours.vr) && listed(&theirs.vr) {
             return same_shape(&ours.body, &theirs.body, corrections);
@@ -858,10 +858,10 @@ mod tests {
 ";
 
     /// The file both listings above describe, as the library holds it.
-    fn file() -> dcmkit_object::DicomFile<'static> {
-        use dcmkit_core::Vr;
-        use dcmkit_dictionary::{tags, uids};
-        use dcmkit_object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta};
+    fn file() -> dcmkit::object::DicomFile<'static> {
+        use dcmkit::core::Vr;
+        use dcmkit::dictionary::{tags, uids};
+        use dcmkit::object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta};
         let mut meta = Dataset::new();
         let ts = format!("{}\0", uids::EXPLICIT_VR_LITTLE_ENDIAN);
         meta.insert(DataElement::bytes(
@@ -904,7 +904,7 @@ mod tests {
     fn the_listing_dcmkit_dump_prints_is_the_one_parsed_here() {
         // The dialect parsed as ours is `dcmkit dump`'s own: a change to its listing fails here
         // first.
-        let listing = dcmkit_object::listing::Listing::file(&file()).to_string();
+        let listing = dcmkit::object::listing::Listing::file(&file()).to_string();
         assert_eq!(listing, OURS);
         compare(&listing, DCMTK, Corrections::None, Text::Undecoded).expect("parity");
     }
@@ -1012,10 +1012,10 @@ Two
 ";
 
     /// The file `DCMTK_UTF8` lists, as the library holds it.
-    fn latin1_file() -> dcmkit_object::DicomFile<'static> {
-        use dcmkit_core::Vr;
-        use dcmkit_dictionary::{tags, uids};
-        use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
+    fn latin1_file() -> dcmkit::object::DicomFile<'static> {
+        use dcmkit::core::Vr;
+        use dcmkit::dictionary::{tags, uids};
+        use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
         let mut meta = Dataset::new();
         let ts = format!("{}\0", uids::EXPLICIT_VR_LITTLE_ENDIAN);
         meta.insert(DataElement::bytes(
@@ -1049,7 +1049,7 @@ Two
 
     #[test]
     fn the_decoded_listing_is_compared_by_text_without_the_converted_length() {
-        use dcmkit_object::listing::Listing;
+        use dcmkit::object::listing::Listing;
         let file = latin1_file();
         let decoded = Listing::file(&file).to_string();
         compare(&decoded, DCMTK_UTF8, Corrections::None, Text::Decoded).expect("parity");

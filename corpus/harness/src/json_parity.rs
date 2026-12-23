@@ -14,10 +14,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use dcmkit_core::{CharacterRepertoire, Tag, Vr};
-use dcmkit_dictionary::tags;
-use dcmkit_object::json::Json;
-use dcmkit_object::{DataElement, Dataset, DicomFile, Origin, Value};
+use dcmkit::core::{CharacterRepertoire, Tag, Vr};
+use dcmkit::dictionary::tags;
+use dcmkit::object::json::Json;
+use dcmkit::object::{DataElement, Dataset, DicomFile, Origin, Value};
 use serde_json::{Map, Number, Value as JsonValue};
 
 use crate::parity::Corrections;
@@ -555,7 +555,7 @@ fn same_attribute(
     // resolve to either under Implicit VR, and each tool decides otherwise. Only in a data set
     // read in Implicit VR, and compared by the bytes of the value field: numbers encoded little
     // endian, as InlineBinary is (PS3.18 §F.2.7).
-    let listed = dcmkit_dictionary::get(tag)
+    let listed = dcmkit::dictionary::get(tag)
         .is_some_and(|entry| entry.vrs.contains(&our_vr) && entry.vrs.contains(&their_vr));
     if !rules.implicit_vr || !listed {
         return Ok(false);
@@ -811,10 +811,10 @@ mod tests {
         UNSUPPORTED_CHARACTER_SET, base64, compare_converted, compare_set, content, refusal,
     };
     use crate::parity::Corrections;
-    use dcmkit_core::{Tag, Vr};
-    use dcmkit_dictionary::tags;
-    use dcmkit_object::json::Json;
-    use dcmkit_object::{DataElement, Dataset};
+    use dcmkit::core::{Tag, Vr};
+    use dcmkit::dictionary::tags;
+    use dcmkit::object::json::Json;
+    use dcmkit::object::{DataElement, Dataset};
     use serde_json::{Map, Value as JsonValue};
 
     /// A good file read in Explicit VR.
@@ -1284,10 +1284,10 @@ mod tests {
 
     /// A Part-10 file in JPEG Baseline: encapsulated Pixel Data, Data Set Trailing Padding after.
     fn jpeg_file() -> Vec<u8> {
-        use dcmkit_dictionary::uids;
-        use dcmkit_encoding::TransferSyntax;
-        use dcmkit_object::{DicomFile, EncapsulatedPixelData, FileMeta};
-        use dcmkit_parser::{WriteOptions, write_file};
+        use dcmkit::dictionary::uids;
+        use dcmkit::encoding::TransferSyntax;
+        use dcmkit::object::{DicomFile, EncapsulatedPixelData, FileMeta};
+        use dcmkit::parser::{WriteOptions, write_file};
 
         let mut set = Dataset::new();
         set.insert(DataElement::bytes(
@@ -1323,7 +1323,7 @@ mod tests {
 
     #[test]
     fn a_file_is_cut_where_its_encapsulated_pixel_data_starts() {
-        use dcmkit_parser::read_file;
+        use dcmkit::parser::read_file;
 
         let bytes = jpeg_file();
         let file = read_file(&bytes).expect("reads");
@@ -1340,9 +1340,9 @@ mod tests {
 
     #[test]
     fn a_bare_data_set_read_raw_is_cut_from_its_start() {
-        use dcmkit_encoding::TransferSyntax;
-        use dcmkit_object::Origin;
-        use dcmkit_parser::{ReadOptions, read_file_with};
+        use dcmkit::encoding::TransferSyntax;
+        use dcmkit::object::Origin;
+        use dcmkit::parser::{ReadOptions, read_file_with};
 
         // The File Meta group and the data set, without File Preamble and `DICM` magic.
         let part10 = jpeg_file();

@@ -1,6 +1,6 @@
 //! What `find`, `move` and `get` share: the options of the association, the selection of what is
 //! queried or retrieved (the information model, the level and the keys, read into a
-//! `dcmkit_query::Query`), how a run ends and the exit status it gives, where its lines go, and
+//! `dcmkit::query::Query`), how a run ends and the exit status it gives, where its lines go, and
 //! the cancel at a signal.
 //!
 //! A key is `-k KEY[=VALUE]`: `KEY` a keyword of the dictionary (`PatientName`) or a tag
@@ -26,17 +26,19 @@ use std::fmt::Write as _;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use dcmkit_core::{CharacterRepertoire, Tag, Uid, Vr};
-use dcmkit_dictionary::{tags, uids};
-use dcmkit_net::association::{
+use dcmkit::core::{CharacterRepertoire, Tag, Uid, Vr};
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::net::association::{
     AssociateError, Association, AssociationError, AssociationOptions, Timer,
 };
-use dcmkit_net::dimse::{DimseService, Priority, Status, StatusClass, StatusDetail, SubOperations};
-use dcmkit_net::negotiation::{AeTitle, AssociationRequest, Name, ProposedContext};
-use dcmkit_net::pdu::{Abort, AssociateRj};
-use dcmkit_object::{DataElement, Dataset};
-use dcmkit_parser::Implementation;
-use dcmkit_query::{Level, Matching, Model, Query};
+use dcmkit::net::dimse::{
+    DimseService, Priority, Status, StatusClass, StatusDetail, SubOperations,
+};
+use dcmkit::net::negotiation::{AeTitle, AssociationRequest, Name, ProposedContext};
+use dcmkit::net::pdu::{Abort, AssociateRj};
+use dcmkit::object::{DataElement, Dataset};
+use dcmkit::parser::Implementation;
+use dcmkit::query::{Level, Matching, Model, Query};
 use tokio::net::TcpStream;
 
 use crate::json::Object;
@@ -104,7 +106,7 @@ fn parse_attribute(name: &str) -> Option<Tag> {
             return Some(Tag::new(group, element));
         }
     }
-    dcmkit_dictionary::by_keyword(name).map(|entry| entry.tag)
+    dcmkit::dictionary::by_keyword(name).map(|entry| entry.tag)
 }
 
 /// The key `text` of `-k` gives, `KEY[=VALUE]`, or the message of the usage error.
@@ -133,7 +135,7 @@ fn parse_key(text: &str) -> Result<KeyArg, String> {
     if matches!(tag.group, 0x0000 | 0x0002 | 0xFFFE) || tag.element == 0x0000 {
         return Err(format!("-k {name}: {tag} is no attribute of an Identifier"));
     }
-    let entry = dcmkit_dictionary::get(tag).ok_or_else(|| {
+    let entry = dcmkit::dictionary::get(tag).ok_or_else(|| {
         format!("-k {name}: {tag} is not in the dictionary, so its VR is unknown")
     })?;
     let vr = match entry.vrs {
@@ -218,7 +220,7 @@ pub(crate) enum Purpose {
 /// The name of the attribute `tag` for people: its keyword and its tag, such as
 /// `StudyInstanceUID (0020,000D)`.
 fn attribute_name(tag: Tag) -> String {
-    match dcmkit_dictionary::get(tag).map(|entry| entry.keyword) {
+    match dcmkit::dictionary::get(tag).map(|entry| entry.keyword) {
         Some(keyword) if !keyword.is_empty() => format!("{keyword} {tag}"),
         _ => tag.to_string(),
     }
@@ -246,7 +248,7 @@ fn retrieve_keys(model: Model, level: Level, keys: &[KeyArg]) -> Result<(), Stri
         Some(tag) if !keys.iter().any(|key| key.tag == tag) => Err(format!(
             "needs -k {}=..., the Unique Key of the {} level, which names what is retrieved \
              (PS3.4 §C.4.2.2.1, §C.4.3.2.1)",
-            dcmkit_dictionary::get(tag)
+            dcmkit::dictionary::get(tag)
                 .map_or_else(|| tag.to_string(), |entry| entry.keyword.to_owned()),
             level.as_str()
         )),
@@ -450,12 +452,12 @@ impl Common {
             && let Some(tag) = model.unique_key(level)
             && identifier.get(tag).is_none()
         {
-            let vr = dcmkit_dictionary::get(tag)
-                .and_then(dcmkit_dictionary::Entry::vr)
+            let vr = dcmkit::dictionary::get(tag)
+                .and_then(dcmkit::dictionary::Entry::vr)
                 .unwrap_or(Vr::Ui);
             identifier.insert(DataElement::bytes(tag, vr, Vec::new()));
         }
-        let wrong = |error: dcmkit_query::QueryError| {
+        let wrong = |error: dcmkit::query::QueryError| {
             format!(
                 "not a query of the {} model at the {} level: {error}",
                 model_name(model),
@@ -1157,9 +1159,9 @@ where
 mod tests {
     use std::ffi::OsString;
 
-    use dcmkit_core::Vr;
-    use dcmkit_dictionary::tags;
-    use dcmkit_query::{KeyValue, Level, Matching, Model};
+    use dcmkit::core::Vr;
+    use dcmkit::dictionary::tags;
+    use dcmkit::query::{KeyValue, Level, Matching, Model};
 
     use super::{Common, Ending, Failure, Kind, Purpose, parse_attribute, parse_key};
 

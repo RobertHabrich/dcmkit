@@ -10,14 +10,14 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use dcmkit_dictionary::uids;
-use dcmkit_net::association::{Association, Message, Received};
-use dcmkit_net::dimse::{CEchoRq, CEchoRsp, Command as Dimse, Status};
-use dcmkit_net::negotiation::{Acceptor, Answer, AssociationRequest};
-use dcmkit_net::server::{Connection, Handler, Server, ServerOptions, Shutdown};
-use dcmkit_parser::Implementation;
-use dcmkit_services::scp::Scp;
-use dcmkit_services::verification::{EchoHandler, Verification};
+use dcmkit::dictionary::uids;
+use dcmkit::net::association::{Association, Message, Received};
+use dcmkit::net::dimse::{CEchoRq, CEchoRsp, Command as Dimse, Status};
+use dcmkit::net::negotiation::{Acceptor, Answer, AssociationRequest};
+use dcmkit::net::server::{Connection, Handler, Server, ServerOptions, Shutdown};
+use dcmkit::parser::Implementation;
+use dcmkit::services::scp::Scp;
+use dcmkit::services::verification::{EchoHandler, Verification};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -841,9 +841,9 @@ fn listen_shuts_down_cleanly_on_sigint_and_sigterm() {
 /// own, which reports on the channel that it is `connected`; it never answers the server.
 #[cfg(unix)]
 fn hold_association(port: &str) -> mpsc::Receiver<String> {
-    use dcmkit_core::Uid;
-    use dcmkit_net::association::AssociationOptions;
-    use dcmkit_net::negotiation::{AeTitle, AssociationRequest, ProposedContext};
+    use dcmkit::core::Uid;
+    use dcmkit::net::association::AssociationOptions;
+    use dcmkit::net::negotiation::{AeTitle, AssociationRequest, ProposedContext};
 
     let port: u16 = port.parse().expect("a port");
     let (sender, report) = mpsc::channel();

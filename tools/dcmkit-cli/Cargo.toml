@@ -18,19 +18,8 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
-# The UIDs `echo` and `probe` propose.
-dcmkit-core = { path = "../../crates/dcmkit-core", version = "0.0.0" }
-dcmkit-dictionary = { path = "../../crates/dcmkit-dictionary", version = "0.0.0" }
-dcmkit-encoding = { path = "../../crates/dcmkit-encoding", version = "0.0.0" }
-dcmkit-object = { path = "../../crates/dcmkit-object", version = "0.0.0" }
-dcmkit-parser = { path = "../../crates/dcmkit-parser", version = "0.0.0" }
-dcmkit-validate = { path = "../../crates/dcmkit-validate", version = "0.0.0" }
-# `echo`, `listen` and `probe`: the association and the server (feature `tokio`), and the
-# Verification Service Class on them.
-dcmkit-net = { path = "../../crates/dcmkit-net", version = "0.0.0", features = ["tokio"] }
-dcmkit-services = { path = "../../crates/dcmkit-services", version = "0.0.0" }
-# `find`, `move` and `get`: the queries, their models, levels and keys.
-dcmkit-query = { path = "../../crates/dcmkit-query", version = "0.0.0" }
+# `tokio` for the network commands: the associations, the server and the service classes on them.
+dcmkit = { path = "../../crates/dcmkit", version = "0.0.0", features = ["tokio"] }
 # The runtime the network commands run on (`rt`), the TCP connection and the timeouts (`net`,
 # `time`), waiting for two things at once (`macros`), the signals that stop `listen` and cancel
 # `find`, `move` and `get` (`signal`), and the count of those signals (`sync`).

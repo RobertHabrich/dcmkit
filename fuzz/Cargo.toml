@@ -12,12 +12,8 @@ cargo-fuzz = true
 [dependencies]
 arbitrary = { version = "1", features = ["derive"] }
 libfuzzer-sys = "0.4"
-dcmkit-core = { path = "../crates/dcmkit-core" }
-dcmkit-dictionary = { path = "../crates/dcmkit-dictionary" }
-dcmkit-encoding = { path = "../crates/dcmkit-encoding" }
-# The protocol parts only: the driver over tokio is no input a peer controls.
-dcmkit-net = { path = "../crates/dcmkit-net", default-features = false }
-dcmkit-parser = { path = "../crates/dcmkit-parser" }
+# Without its feature `tokio`: the driver over tokio is no input a peer controls.
+dcmkit = { path = "../crates/dcmkit" }
 
 # A workspace of its own: fuzz targets build with a nightly toolchain and libFuzzer, which the
 # stable workspace (and its `cargo test`, clippy and deny runs) must not depend on.

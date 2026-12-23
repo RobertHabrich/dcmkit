@@ -10,10 +10,10 @@
 pub mod net;
 
 use arbitrary::Arbitrary;
-use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{tags, uids};
-use dcmkit_encoding::{deflate, uses_long_length_form};
-use dcmkit_parser::{
+use dcmkit::core::{Tag, Vr};
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::encoding::{deflate, uses_long_length_form};
+use dcmkit::parser::{
     Limits, ReadOptions, WriteOptions, read_file, read_file_recovering, read_file_with, write_file,
 };
 

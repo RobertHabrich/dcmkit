@@ -8,12 +8,12 @@
 //! [--priority low|medium|high] [--connect-timeout S] [--acse-timeout S] [--dimse-timeout S]
 //! [--format text|json] [--] <host> <port>`. It requests an association with the application
 //! entity at `<host>` and `<port>` with the presentation contexts and SCP/SCU Role Selections of
-//! `dcmkit_services::query_retrieve::GetContexts` (PS3.4 §C.5.3, PS3.7 Annex D.3.3.4): the GET
+//! `dcmkit::services::query_retrieve::GetContexts` (PS3.4 §C.5.3, PS3.7 Annex D.3.3.4): the GET
 //! SOP Class of the model, the Study Root one by default, and the Storage SOP Classes of the
 //! instances to receive, on which this side is the SCP. It sends a C-GET request with
-//! `dcmkit_services::query_retrieve::get_with`, and the peer sends the instances back on the same
+//! `dcmkit::services::query_retrieve::get_with`, and the peer sends the instances back on the same
 //! association, by C-STORE sub-operations, each answered and written into the output directory
-//! as `dcmkit listen --output-dir` writes it, with `dcmkit_services::storage::Directory`: a
+//! as `dcmkit listen --output-dir` writes it, with `dcmkit::services::storage::Directory`: a
 //! Part-10 file with the data set as it arrived, byte for byte. Then it releases the
 //! association.
 //!
@@ -82,13 +82,13 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use dcmkit_core::Uid;
-use dcmkit_net::association::Association;
-use dcmkit_net::dimse::{CGetRsp, DimseService};
-use dcmkit_net::negotiation::{Name, ProposedContext};
-use dcmkit_parser::Implementation;
-use dcmkit_services::query_retrieve::{self, GetContexts, GetError, GetOptions};
-use dcmkit_services::storage::{Directory, Received, StoreHandler, StoreResponse};
+use dcmkit::core::Uid;
+use dcmkit::net::association::Association;
+use dcmkit::net::dimse::{CGetRsp, DimseService};
+use dcmkit::net::negotiation::{Name, ProposedContext};
+use dcmkit::parser::Implementation;
+use dcmkit::services::query_retrieve::{self, GetContexts, GetError, GetOptions};
+use dcmkit::services::storage::{Directory, Received, StoreHandler, StoreResponse};
 use tokio::net::TcpStream;
 
 use crate::args;
@@ -589,11 +589,13 @@ mod tests {
     use std::net::Ipv4Addr;
     use std::sync::Arc;
 
-    use dcmkit_net::server::{Server, ServerOptions};
-    use dcmkit_parser::Implementation;
-    use dcmkit_services::query_retrieve::{Get, RetrieveFailure, RetrieveHandler, RetrieveRequest};
-    use dcmkit_services::scp::Scp;
-    use dcmkit_services::storage::Instance;
+    use dcmkit::net::server::{Server, ServerOptions};
+    use dcmkit::parser::Implementation;
+    use dcmkit::services::query_retrieve::{
+        Get, RetrieveFailure, RetrieveHandler, RetrieveRequest,
+    };
+    use dcmkit::services::scp::Scp;
+    use dcmkit::services::storage::Instance;
     use tokio::sync::Notify;
 
     use crate::network::{Format, Interrupts};
