@@ -10,7 +10,8 @@ anchored in `spec/` requirements; this document is the narrative on top of them.
 **Cadence:** milestones are sized in tasks, not dates. A milestone ships when its exit criteria
 hold on `main`, and is tagged `vX.Y.0`.
 
-**Versioning:** every workspace crate carries the same version (lockstep) until 1.0. Pre-1.0
+**Versioning:** one library crate, `dcmkit`, and the command, `dcmkit-cli`, are published from 0.5
+on ([ADR 0009](decisions/0009-one-library-crate.md)), with the same version until 1.0. Pre-1.0
 releases may break the public API; each break is called out in the
 [changelog](../CHANGELOG.md).
 
@@ -59,9 +60,8 @@ files (validator) and for peers (echo/probe/interop tests); **utility tools** na
 ### 1.0
 MVP plus **codecs** (0.6) and **browser tools phase 1** (0.7), hardened (0.8), and:
 
-- **API stability:** the public API of every library crate (`crates/*`) is semver-stable; the
-  workspace version is 1.0.0 for all of them. Tools and web apps are versioned with the workspace
-  but make no API promise.
+- **API stability:** the public API of `dcmkit` is semver-stable, at version 1.0.0. Tools and web
+  apps are versioned with the workspace but make no API promise.
 - **Conformance:** a published Conformance Statement (PS3.2) listing supported SOP classes, transfer
   syntaxes, roles, and negotiation behavior — generated from the same tables the code uses.
 - **Assurance in CI:** conformance corpus, interop stage against reference peers, fuzz smoke, Miri
@@ -221,6 +221,8 @@ to any user of the library: no application-specific hook or API.
 - A non-conformant corpus file sent as stored arrives at the receiving SCP with a byte-identical
   data set.
 - DCMTK reads the DICOMDIRs we write, and our directory model reports no diagnostics for them.
+- `dcmkit` and `dcmkit-cli` are on crates.io, laid out as ADR 0009 decides, and the GitHub release
+  carries prebuilt `dcmkit` binaries.
 
 ### 0.6 — Pixel data and codecs
 [GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/6)
@@ -228,7 +230,8 @@ to any user of the library: no application-specific hook or API.
 **Theme:** images, not just bytes.
 
 **Scope**
-- `dcmkit-codecs` ([ADR 0008](decisions/0008-codec-strategy.md)): the pixel description of the
+- `dcmkit::codecs` ([ADR 0008](decisions/0008-codec-strategy.md),
+  [ADR 0009](decisions/0009-one-library-crate.md)): the pixel description of the
   Image Pixel Module, frames of native Pixel Data (loaded or deferred), samples and planes
   (`REQ-CODEC-0001…0003`); frame boundaries from the Extended Offset Table (`REQ-OBJ-0010`).
 - A public codec interface with a registry by transfer syntax (`REQ-CODEC-0004`). Decoding of
@@ -250,7 +253,8 @@ to any user of the library: no application-specific hook or API.
   syntax, and within the tolerance stated per syntax for lossy ones.
 - What we encode, DCMTK, GDCM and pydicom decode back to the same samples (lossless syntaxes).
 - `dcmkit encapsulate` output passes `dcmkit validate`.
-- The fuzz target for codestreams runs clean; `dcmkit-codecs` builds for wasm32-unknown-unknown.
+- The fuzz target for codestreams runs clean; `dcmkit` with every codec builds for
+  wasm32-unknown-unknown.
 
 ### 0.7 — Browser tools, phase 1
 [GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/7)

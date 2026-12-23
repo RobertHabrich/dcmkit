@@ -2,6 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-19
+- **Changed by:** [ADR 0009](0009-one-library-crate.md) (point 5: a module of `dcmkit`, not a crate)
 - **Issue:** #50 · **Requirement:** REQ-CODEC-0004 to REQ-CODEC-0010
 
 ## Context
@@ -48,7 +49,9 @@ JPEG 2000 (ITU-T T.803). Lossless decoding has one right answer.
 4. **A public codec interface.** Decoders and encoders implement public traits and are found
    through a registry keyed by transfer syntax UID. An application may register its own codec
    for a transfer syntax, a wrapper of a C library included, which then replaces the built-in one.
-5. **One crate, `dcmkit-codecs`, one Cargo feature per codec** (`rle`, `jpeg`, `jpeg-ls`,
+5. *(Changed by [ADR 0009](0009-one-library-crate.md), point 4: the module `dcmkit::codecs`, with
+   the features `jpeg2000` and `jpeg-xl` only, off by default.)*
+   **One crate, `dcmkit-codecs`, one Cargo feature per codec** (`rle`, `jpeg`, `jpeg-ls`,
    `jpeg2000` with HTJ2K, `jpeg-xl`, `deflate-frames`), all on by default. The crate also holds
    the pixel description, native frame access, rendering, and compressed transcoding. It comes
    after `dcmkit-parser` in the layering, beside `dcmkit-net`, as transcoding writes through the
