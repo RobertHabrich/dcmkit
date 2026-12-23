@@ -118,8 +118,8 @@ pub enum Rule {
     /// validate it against. A retired SOP Class is a [`Rule::RetiredSopClass`] instead.
     UnknownSopClass = 2,
     /// The report was cut short: it holds
-    /// [`ValidateOptions::max_findings`](crate::validate::ValidateOptions::max_findings) findings, and the
-    /// validation stopped at the next one. Not a rule of the standard: its clause is empty.
+    /// [`ValidateOptions::max_findings`](crate::validate::ValidateOptions::max_findings) findings,
+    /// and the validation stopped at the next one. Not a rule of the standard: its clause is empty.
     Truncated = 3,
     /// The data set's SOP Class UID (0008,0016) differs from the Media Storage SOP Class UID
     /// (0002,0002) of its file's File Meta Information, which identifies the SOP Class of the
@@ -133,15 +133,15 @@ pub enum Rule {
     /// version 1 the first byte value is 00H and the second value byte value is 01H", and a
     /// reader may interpret the File Meta Information as that version when bit 0 of the second
     /// byte is set; "All other bits shall not be checked." So `00\01` and `00\25` pass,
-    /// `01\00` and `00\00` do not. Reported by [`validate_file`](crate::validate::validate_file), in the
-    /// [File Meta Information](Part::FileMeta); an absent (0002,0001) is not this rule's, nor a
-    /// value left unread.
+    /// `01\00` and `00\00` do not. Reported by [`validate_file`](crate::validate::validate_file),
+    /// in the [File Meta Information](Part::FileMeta); an absent (0002,0001) is not this rule's,
+    /// nor a value left unread.
     FileMetaVersion = 5,
     /// The file has no Part-10 header: it was read without File Preamble and DICM Prefix, which
     /// PS3.10 Table 7.1-1 makes Type 1, as a bare data set
     /// ([`Origin::Raw`](crate::object::Origin::Raw)), "This header shall be present in every DICOM
-    /// file" (PS3.10 §7.1). Reported by [`validate_file`](crate::validate::validate_file), once, in the
-    /// [File Meta Information](Part::FileMeta) with the empty path. When the file does not
+    /// file" (PS3.10 §7.1). Reported by [`validate_file`](crate::validate::validate_file), once, in
+    /// the [File Meta Information](Part::FileMeta) with the empty path. When the file does not
     /// begin with group 0002 either, it has no File Meta Information, and nothing else of it is
     /// checked; when it does, its elements are checked as those of a Part-10 file.
     NoPart10Header = 6,
@@ -152,25 +152,24 @@ pub enum Rule {
     /// [File Meta Information](Part::FileMeta) with the empty path, when the file's read
     /// warnings say the group was read so
     /// ([`WarningKind::FileMetaNotExplicitVrLittleEndian`](crate::encoding::WarningKind::FileMetaNotExplicitVrLittleEndian):
-    /// its first element does not read as Explicit VR, and the group was read in Implicit VR
-    /// Little Endian), of a Part-10 file or a bare data set alike. The encoding is a property of
-    /// the bytes read, not of the elements in memory, which the writer always encodes in
-    /// Explicit VR Little Endian: a file built in memory, or read without such a warning, is not
-    /// reported.
+    /// its first element does not read as Explicit VR, and the group was read in Implicit VR Little
+    /// Endian), of a Part-10 file or a bare data set alike. The encoding is a property of the bytes
+    /// read, not of the elements in memory, which the writer always encodes in Explicit VR Little
+    /// Endian: a file built in memory, or read without such a warning, is not reported.
     FileMetaNotExplicitVrLittleEndian = 7,
     /// The File Meta Information Group Length (0002,0000) is not the byte count of the group
     /// after it: PS3.10 Table 7.1-1 gives its value as the "Number of bytes following this File
     /// Meta Element (end of the Value field) up to and including the last File Meta Element of
     /// the Group 2 File Meta Information", and PS3.5 §7.2 has a Group Length "consistent with
-    /// the encoding". Reported by [`validate_file`](crate::validate::validate_file), about (0002,0000), in
-    /// the [File Meta Information](Part::FileMeta), when the file's read warnings say the group,
-    /// read in Explicit VR Little Endian up to the first element of another group, does not end
-    /// where the Group Length says
+    /// the encoding". Reported by [`validate_file`](crate::validate::validate_file), about
+    /// (0002,0000), in the [File Meta Information](Part::FileMeta), when the file's read warnings
+    /// say the group, read in Explicit VR Little Endian up to the first element of another group,
+    /// does not end where the Group Length says
     /// ([`WarningKind::FileMetaGroupLengthMismatch`](crate::encoding::WarningKind::FileMetaGroupLengthMismatch)),
-    /// and the File Meta Information still holds (0002,0000) with the value the warning
-    /// declares: a warning that a later change of the element made stale is not reported. A file
-    /// built in memory, whose Group Length the writer computes, is not reported; nor is the
-    /// Group Length of a File Meta Information read in Implicit VR Little Endian, which is a
+    /// and the File Meta Information still holds (0002,0000) with the value the warning declares: a
+    /// warning that a later change of the element made stale is not reported. A file built in
+    /// memory, whose Group Length the writer computes, is not reported; nor is the Group Length of
+    /// a File Meta Information read in Implicit VR Little Endian, which is a
     /// [`Rule::FileMetaNotExplicitVrLittleEndian`].
     FileMetaGroupLengthMismatch = 8,
     /// The SOP Class UID (0008,0016) is a retired SOP Class of the standard (PS3.6 Annex A marks
@@ -178,11 +177,13 @@ pub enum Rule {
     /// IOD ("Retired. See PS3.3-1993"). A warning: PS3.4 §B.6 permits the retired storage SOP
     /// Classes, but no IOD was checked; only the checks that need no IOD follow. The message
     /// names the SOP Class that replaced it per PS3.4 Table B.6-1, where there is one
-    /// ([`crate::iod::replacement_sop_class`]); the data set is never validated against that
-    /// class's IOD, which postdates it (ADR 0003): [`validate_against`](crate::validate::validate_against)
-    /// does so on request. Reported, like [`Rule::UnknownSopClass`], about (0002,0002) in the
-    /// [File Meta Information](Part::FileMeta) when [`validate_file`](crate::validate::validate_file) took
-    /// the SOP Class from there.
+    /// ([`iod::replacement_sop_class`]); the data set is never validated against that
+    /// class's IOD, which postdates it (ADR 0003):
+    /// [`validate_against`](crate::validate::validate_against) does so on request. Reported, like
+    /// [`Rule::UnknownSopClass`], about (0002,0002) in the [File Meta Information](Part::FileMeta)
+    /// when [`validate_file`](crate::validate::validate_file) took the SOP Class from there.
+    ///
+    /// [`iod::replacement_sop_class`]: crate::iod::replacement_sop_class
     RetiredSopClass = 9,
 
     /// A Type 1 attribute is absent (PS3.5 §7.4.1); or a Type 1C attribute whose condition
@@ -199,10 +200,10 @@ pub enum Rule {
     /// ([`WarningKind::MissingFileMetaGroupLength`](crate::encoding::WarningKind::MissingFileMetaGroupLength),
     /// [`WarningKind::FileMetaNotExplicitVrLittleEndian`](crate::encoding::WarningKind::FileMetaNotExplicitVrLittleEndian),
     /// [`WarningKind::FileMetaGroupLengthMismatch`](crate::encoding::WarningKind::FileMetaGroupLengthMismatch)).
-    /// Of an intact Explicit VR group of a Part-10 file, which it only says the end of, the
-    /// reader keeps none. Of a bare data set whose group 0002 did not declare the Transfer Syntax
-    /// UID (0002,0010), the one the reader added for the encoding it inferred is not in the input
-    /// and is reported absent: [`Finding::element_in`] gives that added element.
+    /// Of an intact Explicit VR group of a Part-10 file, which it only says the end of, the reader
+    /// keeps none. Of a bare data set whose group 0002 did not declare the Transfer Syntax UID
+    /// (0002,0010), the one the reader added for the encoding it inferred is not in the input and
+    /// is reported absent: [`Finding::element_in`] gives that added element.
     TypeOneAbsent = 101,
     /// A Type 1 attribute is present without a value (PS3.5 §7.4.1): with zero length; for a
     /// sequence, without an item; for a character string, with padding alone, with value
@@ -328,10 +329,10 @@ pub enum Rule {
     /// such as "US or OW", or of one value whatever the length, such as SQ or LT, it is not
     /// checked further.
     /// A private data element counts as known when the
-    /// [private dictionary](crate::validate::ValidateOptions::private_dictionary) gives it VRs, and is
-    /// reported only when the [transfer syntax](crate::validate::ValidateOptions::transfer_syntax) is known
-    /// to be explicit VR: under Implicit VR every private element reads as UN. Its values are
-    /// counted all the same.
+    /// [private dictionary](crate::validate::ValidateOptions::private_dictionary) gives it VRs, and
+    /// is reported only when the [transfer
+    /// syntax](crate::validate::ValidateOptions::transfer_syntax) is known to be explicit VR: under
+    /// Implicit VR every private element reads as UN. Its values are counted all the same.
     KnownTagAsUn = 204,
     /// A retired element is encoded with a VR, or has a number of values, other than the
     /// data dictionary gives: [`Rule::VrMismatch`] and [`Rule::VmMismatch`] for an entry the
@@ -348,35 +349,37 @@ pub enum Rule {
     /// Data Element (0008,0308) above FF, a Private Data Element Value Representation (0008,030A)
     /// that is no VR, a Private Data Element Value Multiplicity (0008,0309) of no form
     /// §C.12.1.1.7.1 gives (more than three values, a single 0, a stride of 0, a maximum below the
-    /// minimum, or other than 1 for a sequence), or a second definition of the same creator,
-    /// group and element that differs from the first in its VR, VM, keyword or, where both state
-    /// one, Private Data Element Number of Items (0008,030B) (a name differing alone keeps the
-    /// first). A definition with a Type 1 attribute absent or empty is not used either, but is
-    /// not reported here: the presence rules report that.
+    /// minimum, or other than 1 for a sequence), or a second definition of the same creator, group
+    /// and element that differs from the first in its VR, VM, keyword or, where both state one,
+    /// Private Data Element Number of Items (0008,030B) (a name differing alone keeps the first). A
+    /// definition with a Type 1 attribute absent or empty is not used either, but is not reported
+    /// here: the presence rules report that.
     ///
     /// Also a Private Data Element Number of Items (0008,030B) the definition is used without,
     /// its VR and VM still checked: absent or empty in a definition of VR SQ, which PS3.3 Table
     /// C.12-1 requires it of (Type 1C); of more than two values, or a maximum other than 0 below
-    /// the minimum (§C.12.1.1.7.2). See [`crate::object::PrivateDefinitionError`]. Present in a
+    /// the minimum (§C.12.1.1.7.2). See [`object::PrivateDefinitionError`]. Present in a
     /// definition of another VR, where its condition is not met
     /// ([`PrivateDefinitionError::ItemCountNotSequence`](crate::object::PrivateDefinitionError::ItemCountNotSequence)),
     /// it is not reported here but as [`Rule::PresentConditionFalse`], which the presence rules
     /// give it in the SOP Common Module of any IOD (PS3.3 Table C.12-1).
+    ///
+    /// [`object::PrivateDefinitionError`]: crate::object::PrivateDefinitionError
     UnusablePrivateDefinition = 206,
     /// A private sequence has a number of items outside the Private Data Element Number of Items
     /// (0008,030B) that the data set's own definition of it states (PS3.3 §C.12.1.1.7.2): one
     /// value, exactly that many items; two, the minimum and the maximum, 0 for no bound. Checked
     /// at any level, for an element encoded as SQ that the [in-band private
-    /// dictionary](crate::validate::ValidateOptions::in_band_private_dictionary) describes; not where the
-    /// [private dictionary](crate::validate::ValidateOptions::private_dictionary) given has an entry for
-    /// it, which wins whole and states no number of items.
+    /// dictionary](crate::validate::ValidateOptions::in_band_private_dictionary) describes; not
+    /// where the [private dictionary](crate::validate::ValidateOptions::private_dictionary) given
+    /// has an entry for it, which wins whole and states no number of items.
     ItemCountMismatch = 207,
     /// A data element of a multi-VR entry, such as "US or SS" or "OB or OW", is encoded with one
     /// of its VRs where the standard selects another by an attribute of the data set or by the
     /// encoding of its value. Checked where the [transfer
-    /// syntax](crate::validate::ValidateOptions::transfer_syntax) is known to be explicit VR, outside the
-    /// items of a sequence encoded as UN, for the selections the standard states in so many
-    /// words:
+    /// syntax](crate::validate::ValidateOptions::transfer_syntax) is known to be explicit VR,
+    /// outside the items of a sequence encoded as UN, for the selections the standard states in so
+    /// many words:
     /// - Pixel Data (7FE0,0010): OB if encapsulated (PS3.5 §A.4), and the top-level Pixel Data
     ///   of an encapsulated transfer syntax is, whatever form its value was read in (§A.4);
     ///   otherwise OW where Bits Allocated (0028,0100) is above 8 (§A.2);
@@ -397,14 +400,15 @@ pub enum Rule {
     ///
     /// Each attribute that selects is looked up in the nearest data set or item that holds it,
     /// from the element's own outwards; where it has no valid value, or the reading stopped
-    /// before it ([`ValidateOptions::stopped_before`](crate::validate::ValidateOptions::stopped_before)),
+    /// before it
+    /// ([`ValidateOptions::stopped_before`](crate::validate::ValidateOptions::stopped_before)),
     /// nothing is selected. The message gives the clause and the value that selects.
     VrNotSelected = 208,
     /// A private data element is encoded with a VR, or has a number of values, other than the
-    /// entry of the [private dictionary](crate::validate::ValidateOptions::private_dictionary) the caller
-    /// gives: what [`Rule::VrMismatch`] and [`Rule::VmMismatch`] would report against that entry,
-    /// and a [`Rule::LengthNotMultiple`] where the values are counted by the entry's VR, not by
-    /// the VR the element is encoded with (an element encoded as UN, or read as UN under
+    /// entry of the [private dictionary](crate::validate::ValidateOptions::private_dictionary) the
+    /// caller gives: what [`Rule::VrMismatch`] and [`Rule::VmMismatch`] would report against that
+    /// entry, and a [`Rule::LengthNotMultiple`] where the values are counted by the entry's VR, not
+    /// by the VR the element is encoded with (an element encoded as UN, or read as UN under
     /// Implicit VR). The message names the VR, VM or value size the dictionary gives.
     ///
     /// A warning: PS3.5 §7.8.1 leaves the meaning of a private data element to the implementer
@@ -619,18 +623,19 @@ impl fmt::Display for Rule {
 /// Which part of a file a [`Finding`] is in: its data set, or its File Meta Information (PS3.10
 /// §7.1). A finding's [`TagPath`] is relative to its part.
 ///
-/// Every finding of [`validate`](crate::validate::validate) and [`validate_against`](crate::validate::validate_against)
-/// is in the data set; [`validate_file`](crate::validate::validate_file) also reports findings in the File
-/// Meta Information: [`Rule::SopClassMismatch`], [`Rule::FileMetaVersion`],
-/// [`Rule::NoPart10Header`], [`Rule::FileMetaNotExplicitVrLittleEndian`],
-/// [`Rule::FileMetaGroupLengthMismatch`], those of the presence rules about its elements by their types in
-/// PS3.10 Table 7.1-1 ([`Rule::TypeOneAbsent`], [`Rule::TypeOneEmpty`],
-/// [`Rule::PresentConditionFalse`]), of the VR and VM rules (V02xx) and the value-format rules
-/// (V03xx) about its elements, and [`Rule::UnknownSopClass`] or [`Rule::RetiredSopClass`] when the
-/// Media Storage SOP Class UID (0002,0002) is what named no IOD. A finding about the report as a whole,
-/// [`Rule::Truncated`], is always in [`Part::Dataset`], with the empty path; so is a
-/// [`Rule::FileMetaElementInDataset`], about an element of group 0002 that is in the data set,
-/// where it does not belong, a [`Rule::ForbiddenGroupInItem`] and a [`Rule::IllegalGroup`].
+/// Every finding of [`validate`](crate::validate::validate) and
+/// [`validate_against`](crate::validate::validate_against) is in the data set;
+/// [`validate_file`](crate::validate::validate_file) also reports findings in the File Meta
+/// Information: [`Rule::SopClassMismatch`], [`Rule::FileMetaVersion`], [`Rule::NoPart10Header`],
+/// [`Rule::FileMetaNotExplicitVrLittleEndian`], [`Rule::FileMetaGroupLengthMismatch`], those of the
+/// presence rules about its elements by their types in PS3.10 Table 7.1-1 ([`Rule::TypeOneAbsent`],
+/// [`Rule::TypeOneEmpty`], [`Rule::PresentConditionFalse`]), of the VR and VM rules (V02xx) and the
+/// value-format rules (V03xx) about its elements, and [`Rule::UnknownSopClass`] or
+/// [`Rule::RetiredSopClass`] when the Media Storage SOP Class UID (0002,0002) is what named no IOD.
+/// A finding about the report as a whole, [`Rule::Truncated`], is always in [`Part::Dataset`], with
+/// the empty path; so is a [`Rule::FileMetaElementInDataset`], about an element of group 0002 that
+/// is in the data set, where it does not belong, a [`Rule::ForbiddenGroupInItem`] and a
+/// [`Rule::IllegalGroup`].
 ///
 /// # Examples
 /// ```

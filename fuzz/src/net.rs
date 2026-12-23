@@ -1,16 +1,16 @@
 //! What the `net` fuzz target checks: bytes as a peer sends them, through the network protocol of
-//! `dcmkit-net` (REQ-NET-0001 to REQ-NET-0005).
+//! `dcmkit::net` (REQ-NET-0001 to REQ-NET-0005).
 //!
 //! [`check`] splits what the peer sends into PDUs, reads the negotiation of the associate PDUs,
 //! puts the messages of the P-DATA-TF PDUs together and decodes their command sets, and drives
 //! the Upper Layer state machine with the events all that stands for, from any state, with local
 //! events in between. It does what the driver of an association does with what it receives
-//! (`association` in `dcmkit-net`), so a peer that sends anything in any state is covered.
+//! (`association` in `dcmkit::net`), so a peer that sends anything in any state is covered.
 //!
-//! This file is shared: `crates/dcmkit-net/tests/fuzz_inputs.rs` includes it with `#[path]`, to
-//! replay the committed seeds and regressions on the stable toolchain, and the `net_fuzz_seeds`
-//! example of `dcmkit-net` includes it to check the seeds it writes. It uses `dcmkit-net` and the
-//! crates that one depends on, and nothing of the fuzz workspace.
+//! This file is shared: `crates/dcmkit/tests/integration/net/fuzz_inputs.rs` includes it with
+//! `#[path]`, to replay the committed seeds and regressions on the stable toolchain, and the
+//! `net_fuzz_seeds` example of `dcmkit` includes it to check the seeds it writes. It uses the
+//! library and the crates it depends on, and nothing of the fuzz workspace.
 //!
 //! # The input
 //!

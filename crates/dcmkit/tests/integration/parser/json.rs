@@ -1,9 +1,9 @@
-//! Golden-file tests of the DICOM JSON Model (`dcmkit::object::json`, as `dcmkit dump --format json`
-//! prints it) of files the reader read: one synthetic fixture per VR family, written and read
-//! back, whose JSON must equal `tests/golden/<name>.json`.
+//! Golden-file tests of the DICOM JSON Model (`dcmkit::object::json`, as `dcmkit dump --format
+//! json` prints it) of files the reader read: one synthetic fixture per VR family, written and read
+//! back, whose JSON must equal `golden/<name>.json`.
 //!
 //! After an intended change of the encoding, regenerate the files with
-//! `JSON_BLESS=1 cargo test -p dcmkit-parser --test json`, and review the diff.
+//! `JSON_BLESS=1 cargo test -p dcmkit --test integration -- parser::json`, and review the diff.
 
 use std::path::PathBuf;
 

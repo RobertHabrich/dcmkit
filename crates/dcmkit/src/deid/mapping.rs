@@ -42,8 +42,8 @@ pub trait Mapping {
     fn uid(&mut self, original: &str) -> Result<Uid, MappingError>;
 
     /// The dummy for an original value of VR `vr` (action `D`, and Patient ID (0010,0020); see
-    /// [`Deidentifier`](crate::deid::Deidentifier)), keyed by the VR and the value field without its
-    /// trailing padding, not by the tag: an identifier stored under two tags maps alike. The
+    /// [`Deidentifier`](crate::deid::Deidentifier)), keyed by the VR and the value field without
+    /// its trailing padding, not by the tag: an identifier stored under two tags maps alike. The
     /// same original gives the same dummy, distinct originals distinct dummies.
     ///
     /// Asked for the VRs AE, CS, LO, LT, PN, SH, ST, UC, UR and UT, also for the attributes the

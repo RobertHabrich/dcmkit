@@ -3,7 +3,8 @@
 use crate::core::Tag;
 use crate::encoding::TransferSyntax;
 
-/// How [`read_file_with`](crate::parser::read_file_with) and the other read functions read their input.
+/// How [`read_file_with`](crate::parser::read_file_with) and the other read functions read their
+/// input.
 ///
 /// # Examples
 /// ```
@@ -37,16 +38,17 @@ pub struct ReadOptions {
     /// set, its encoding inferred from its first elements (see
     /// [`Origin::Raw`](crate::object::Origin::Raw)). Off by default: such input is then
     /// [`ParseError::MissingMagic`](crate::parser::ParseError::MissingMagic) (or
-    /// [`ParseError::Truncated`](crate::parser::ParseError::Truncated), if shorter than the preamble and
-    /// magic). [`edit_file`](crate::parser::edit_file) recognizes its input so too, and edits such a
-    /// bare data set (see [`EditOptions::transfer_syntax`](crate::parser::EditOptions::transfer_syntax)).
+    /// [`ParseError::Truncated`](crate::parser::ParseError::Truncated), if shorter than the
+    /// preamble and magic). [`edit_file`](crate::parser::edit_file) recognizes its input so too,
+    /// and edits such a bare data set (see
+    /// [`EditOptions::transfer_syntax`](crate::parser::EditOptions::transfer_syntax)).
     pub allow_raw: bool,
     /// Whether a departure from the encoding rules that reading can work around, such as an odd
     /// value length, fails the read with
-    /// [`ParseError::NonConformant`](crate::parser::ParseError::NonConformant). Off by default: it is
-    /// recorded in [`DicomFile::warnings`](crate::object::DicomFile::warnings) and reading goes
-    /// on. Independent of `allow_raw`, which is a choice of input format. A
-    /// [recovering read](crate::parser::read_file_recovering) reports each such departure as a
+    /// [`ParseError::NonConformant`](crate::parser::ParseError::NonConformant). Off by default: it
+    /// is recorded in [`DicomFile::warnings`](crate::object::DicomFile::warnings) and reading goes
+    /// on. Independent of `allow_raw`, which is a choice of input format. A [recovering
+    /// read](crate::parser::read_file_recovering) reports each such departure as a
     /// [`Diagnostic`](crate::parser::Diagnostic) instead, and reads on.
     pub strict: bool,
     /// Bounds on the resources hostile input can claim.
@@ -66,16 +68,16 @@ pub struct ReadOptions {
     /// Headers are decoded either way, so errors, warnings and diagnostics stay what they are
     /// without a threshold, and a length beyond the end of the input fails as it does in an eager
     /// read. An offset table that is not a whole number of entries is still a
-    /// [`ParseError::InvalidOffsetTable`](crate::parser::ParseError::InvalidOffsetTable), from its length
-    /// alone, and is recorded as empty, as an eager read takes it.
+    /// [`ParseError::InvalidOffsetTable`](crate::parser::ParseError::InvalidOffsetTable), from its
+    /// length alone, and is recorded as empty, as an eager read takes it.
     ///
     /// A deflated data set (PS3.5 Annex A.5) has no byte offsets in the source, so it is inflated
     /// and its values read whatever the threshold, as far as
     /// [`Limits::max_inflated_len`] allows: no value of it is ever deferred.
     ///
     /// From a slice this gives values whose offsets index into the slice, and which load through a
-    /// [`std::io::Cursor`]; the point of it is [`read_file_from`](crate::parser::read_file_from), where
-    /// the bytes are skipped rather than read.
+    /// [`std::io::Cursor`]; the point of it is [`read_file_from`](crate::parser::read_file_from),
+    /// where the bytes are skipped rather than read.
     pub defer_values_above: Option<u32>,
     /// Reading the main data set ends before its first top-level element whose tag is at least
     /// this one; a Pixel Data (7FE0,0010) nested in an item does not end it. Default: `None`, the
@@ -83,21 +85,21 @@ pub struct ReadOptions {
     ///
     /// Only the tag of that element is looked at, so nothing about it or what follows it can fail:
     /// a recovering read reports no defect past the stop, and
-    /// [`stopped_at`](crate::parser::RecoveredFile::stopped_at) stays `None`, since a stop asked for is no
-    /// defect. With fewer than four bytes left there is no tag to look at, and reading carries on
-    /// as it would without this option. The File Meta Information is never stopped; the inflated
-    /// stream of a deflated data set is. With this option set, what follows a deflated data set's
-    /// `deflate` stream is not checked against PS3.5 Annex A.5 either, whether or not the stop is
-    /// reached: no [`WarningKind::MissingDeflatePad`] or [`WarningKind::DataAfterDeflateStream`]
-    /// is reported.
+    /// [`stopped_at`](crate::parser::RecoveredFile::stopped_at) stays `None`, since a stop asked
+    /// for is no defect. With fewer than four bytes left there is no tag to look at, and reading
+    /// carries on as it would without this option. The File Meta Information is never stopped; the
+    /// inflated stream of a deflated data set is. With this option set, what follows a deflated
+    /// data set's `deflate` stream is not checked against PS3.5 Annex A.5 either, whether or not
+    /// the stop is reached: no [`WarningKind::MissingDeflatePad`] or
+    /// [`WarningKind::DataAfterDeflateStream`] is reported.
     ///
     /// [`WarningKind::MissingDeflatePad`]: crate::encoding::WarningKind::MissingDeflatePad
     /// [`WarningKind::DataAfterDeflateStream`]: crate::encoding::WarningKind::DataAfterDeflateStream
     ///
     /// The encoding of a bare data set ([`allow_raw`](Self::allow_raw)) is inferred first, from
     /// its first elements whatever this tag is, so a defect within them can still make it
-    /// [`ParseError::UnrecognizedEncoding`](crate::parser::ParseError::UnrecognizedEncoding), even in the
-    /// element this stops before. Past those elements the above holds for it too.
+    /// [`ParseError::UnrecognizedEncoding`](crate::parser::ParseError::UnrecognizedEncoding), even
+    /// in the element this stops before. Past those elements the above holds for it too.
     ///
     /// A data set the read stopped in is marked so, this tag being its
     /// [`Dataset::unread_from`](crate::object::Dataset::unread_from). The mark is lower where that
@@ -112,8 +114,8 @@ pub struct ReadOptions {
     ///   this one, with elements before it still to come.
     ///
     /// One read to its end, no element being at or past this tag, has no mark. The writer refuses
-    /// a marked data set with [`WriteError::PartlyRead`](crate::parser::WriteError::PartlyRead), with
-    /// [`WriteOptions::pass_through`](crate::parser::WriteOptions::pass_through) too:
+    /// a marked data set with [`WriteError::PartlyRead`](crate::parser::WriteError::PartlyRead),
+    /// with [`WriteOptions::pass_through`](crate::parser::WriteOptions::pass_through) too:
     /// `file.clear_unread()` first has the shortened data set written.
     /// [`Dataset::load_deferred`](crate::object::Dataset::load_deferred) cannot restore what was
     /// never read.
@@ -121,13 +123,15 @@ pub struct ReadOptions {
     /// The transfer syntax of the data set of a Part-10 file whose File Meta Information names
     /// none: it has no Transfer Syntax UID (0002,0010), which it must have (PS3.10 §7.1,
     /// Table 7.1-1), or one whose value is empty once its padding is removed. Default: `None`,
-    /// such a file is [`ParseError::UnsupportedTransferSyntax`](crate::parser::ParseError::UnsupportedTransferSyntax).
+    /// such a file is
+    /// [`ParseError::UnsupportedTransferSyntax`](crate::parser::ParseError::UnsupportedTransferSyntax).
     ///
     /// It is ignored for a file whose File Meta Information names a transfer syntax, supported or
     /// not, and for a bare data set ([`allow_raw`](Self::allow_raw)), whose encoding is inferred.
     /// The File Meta Information is kept as read: no Transfer Syntax UID is added to it, so
     /// [`FileMeta::transfer_syntax`](crate::object::FileMeta::transfer_syntax) stays `None`.
-    /// [`EditOptions::transfer_syntax`](crate::parser::EditOptions::transfer_syntax) is the edit's own.
+    /// [`EditOptions::transfer_syntax`](crate::parser::EditOptions::transfer_syntax) is the edit's
+    /// own.
     pub transfer_syntax: Option<TransferSyntax>,
 }
 

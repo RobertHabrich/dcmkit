@@ -9,7 +9,7 @@ use crate::deid::generated;
 ///
 /// A private data element `(gggg,xxee)` is identified by its Private Creator, its group `gggg`
 /// and its offset `ee` within the block the creator reserves; the block number `xx` is assigned
-/// per data set (PS3.5 §7.8.1). Shaped like [`crate::dictionary::PrivateEntry`].
+/// per data set (PS3.5 §7.8.1). Shaped like [`dictionary::PrivateEntry`].
 ///
 /// The table is a sample the standard gives: vendors do not guarantee these attributes to be
 /// safe (PS3.15 §E.3.10, Note 1).
@@ -23,6 +23,8 @@ use crate::deid::generated;
 /// assert_eq!(suv.vr(), Some(Vr::Ds));
 /// assert!(suv.meaning.starts_with("SUV Factor"));
 /// ```
+///
+/// [`dictionary::PrivateEntry`]: crate::dictionary::PrivateEntry
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct SafePrivate {

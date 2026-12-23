@@ -27,7 +27,8 @@ use crate::net::pdv::{Fragmenter, Reassembler};
 ///
 /// The longest P-DATA-TF PDU it receives is not set here: it is the Maximum Length announced to
 /// the peer, in the [`AssociationRequest`](crate::net::negotiation::AssociationRequest) or the
-/// [`AssociationAccept`](crate::net::negotiation::AssociationAccept), so that the two cannot differ.
+/// [`AssociationAccept`](crate::net::negotiation::AssociationAccept), so that the two cannot
+/// differ.
 ///
 /// # Examples
 /// ```

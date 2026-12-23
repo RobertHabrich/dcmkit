@@ -51,9 +51,9 @@ pub enum TranscodeError {
         vr: &'static str,
     },
 
-    /// What [`write_file`](crate::parser::write_file) refuses: a value left unread, a missing SOP UID, a
-    /// value too long for a 16-bit explicit length, a Media Storage Directory in a transfer syntax
-    /// other than Explicit VR Little Endian or with an offset that names no record.
+    /// What [`write_file`](crate::parser::write_file) refuses: a value left unread, a missing SOP
+    /// UID, a value too long for a 16-bit explicit length, a Media Storage Directory in a transfer
+    /// syntax other than Explicit VR Little Endian or with an offset that names no record.
     #[error(transparent)]
     Write(#[from] WriteError),
 }
@@ -71,8 +71,8 @@ pub enum TranscodeError {
 /// out the elements a stored data set shall not hold, reported in [`Written::warnings`]
 /// ([`IllegalElements`](crate::parser::IllegalElements)).
 ///
-/// What a transcode does that [`write_file`](crate::parser::write_file), which writes what the model says,
-/// does not:
+/// What a transcode does that [`write_file`](crate::parser::write_file), which writes what the
+/// model says, does not:
 ///
 /// - **Group Length.** A data-set Group Length (gggg,0000) where present, at any depth, private
 ///   groups too, is recomputed in the target encoding, since it counts encoded bytes; none is ever
@@ -97,15 +97,15 @@ pub enum TranscodeError {
 /// A DICOMDIR is in Explicit VR Little Endian (PS3.10 §8.6), so that is the only target a file is
 /// converted to whose data set holds a Directory Record Sequence (0004,1220), or whose File Meta
 /// Information names the Media Storage Directory Storage SOP Class. Its record offsets are written
-/// anew, as [`write_file`](crate::parser::write_file) writes them: each names the record it named in the
-/// source, at the position the record now has.
+/// anew, as [`write_file`](crate::parser::write_file) writes them: each names the record it named
+/// in the source, at the position the record now has.
 ///
 /// # What a round trip keeps
 /// With [`WriteOptions::pass_through`], for a conformant file that writes back byte for byte
-/// ([`write_file`](crate::parser::write_file), REQ-PARSE-0009), converting from A to B and back to A
-/// reproduces its bytes if A is Implicit VR Little Endian or neither A nor B is; Deflated Explicit
-/// VR Little Endian is compared inflated, since the compressed stream is the compressor's choice
-/// (PS3.5 Annex A.5). A Group Length that was wrong comes back corrected.
+/// ([`write_file`](crate::parser::write_file), REQ-PARSE-0009), converting from A to B and back to
+/// A reproduces its bytes if A is Implicit VR Little Endian or neither A nor B is; Deflated
+/// Explicit VR Little Endian is compared inflated, since the compressed stream is the compressor's
+/// choice (PS3.5 Annex A.5). A Group Length that was wrong comes back corrected.
 ///
 /// Implicit VR holds no VR, so an explicit-VR file taken through it and back keeps tags, order and
 /// value bytes at every depth, and may change only the VRs Implicit VR cannot recover (a private
@@ -122,19 +122,21 @@ pub enum TranscodeError {
 ///   [`WriteError::DirectoryOffset`] for one of its offsets the writer cannot carry into the file,
 ///   as for [`write_file`](crate::parser::write_file). Before anything is encoded:
 ///   [`NotOneUl`](crate::parser::DirectoryOffsetProblem::NotOneUl), not one 4-byte UL value;
-///   [`NamesNoRecord`](crate::parser::DirectoryOffsetProblem::NamesNoRecord), no record was read where it
-///   points; [`NamesSeveralRecords`](crate::parser::DirectoryOffsetProblem::NamesSeveralRecords), copies
-///   of one record read all say they were read there. After encoding:
-///   [`BeyondFourGib`](crate::parser::DirectoryOffsetProblem::BeyondFourGib), the record it names is
-///   written past what a 4-byte offset can hold.
+///   [`NamesNoRecord`](crate::parser::DirectoryOffsetProblem::NamesNoRecord), no record was read
+///   where it points;
+///   [`NamesSeveralRecords`](crate::parser::DirectoryOffsetProblem::NamesSeveralRecords), copies of
+///   one record read all say they were read there. After encoding:
+///   [`BeyondFourGib`](crate::parser::DirectoryOffsetProblem::BeyondFourGib), the record it names
+///   is written past what a 4-byte offset can hold.
 /// - [`TranscodeError::SequenceUnderValueTag`] for a sequence that Implicit VR could not carry,
-///   and [`EncodeError::ValueUnderSequenceTag`](crate::encoding::EncodeError::ValueUnderSequenceTag),
+///   and
+///   [`EncodeError::ValueUnderSequenceTag`](crate::encoding::EncodeError::ValueUnderSequenceTag),
 ///   in [`WriteError::Encode`] in [`TranscodeError::Write`], before anything is encoded, for the
 ///   other way round: a value of bytes under a tag the dictionary gives SQ, landing in an Implicit
 ///   VR frame — the target's data set, or the items of a UN in any target — that is not a UN or SQ
 ///   whose bytes are items in Implicit VR Little Endian, as
-///   [`encode_dataset`](crate::parser::encode_dataset) says. A UN of such items is written as it is, and
-///   reads back from Implicit VR as the sequence.
+///   [`encode_dataset`](crate::parser::encode_dataset) says. A UN of such items is written as it
+///   is, and reads back from Implicit VR as the sequence.
 /// - [`TranscodeError::Write`] for the rest. A value left unread is
 ///   [`WriteError::DeferredValue`]: call
 ///   [`Dataset::load_deferred`](crate::object::Dataset::load_deferred) first, as for
@@ -214,8 +216,8 @@ pub fn transcode(
 /// have no place in a bare data set, and are ignored. [`WriteOptions::pass_through`] keeps every
 /// element and each sequence's length form: right for sending a stored data set on.
 ///
-/// Unlike [`encode_dataset`](crate::parser::encode_dataset), which writes a data set's encoding, this
-/// gives the data set as `to` has it: deflated for Deflated Explicit VR Little Endian, one raw
+/// Unlike [`encode_dataset`](crate::parser::encode_dataset), which writes a data set's encoding,
+/// this gives the data set as `to` has it: deflated for Deflated Explicit VR Little Endian, one raw
 /// `deflate` stream padded with a NULL byte to an even length, as [`transcode`] deflates the data
 /// set of a file (PS3.5 Annex A.5). `from` deflated is a data set read from one, already inflated.
 ///

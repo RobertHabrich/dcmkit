@@ -109,8 +109,8 @@ pub enum TokenError {
     },
 
     /// A departure from the encoding rules, met by a reader set to be strict
-    /// ([`TokenReader::with_strict`](crate::parser::TokenReader::with_strict)); a lenient one records it
-    /// as a warning instead.
+    /// ([`TokenReader::with_strict`](crate::parser::TokenReader::with_strict)); a lenient one
+    /// records it as a warning instead.
     #[error("not conformant: {0}")]
     NonConformant(ConformanceWarning),
 
@@ -174,9 +174,9 @@ pub enum ParseError {
     },
 
     /// The File Meta Information Group Length (0002,0000) was absent or malformed, in a strict
-    /// read ([`ReadOptions::strict`](crate::parser::ReadOptions::strict)) or a group whose end cannot be
-    /// found otherwise. A lenient read finds the end of the group at the first element of another
-    /// group, and accepts the group with
+    /// read ([`ReadOptions::strict`](crate::parser::ReadOptions::strict)) or a group whose end
+    /// cannot be found otherwise. A lenient read finds the end of the group at the first element of
+    /// another group, and accepts the group with
     /// [`WarningKind::MissingFileMetaGroupLength`](crate::encoding::WarningKind::MissingFileMetaGroupLength).
     #[error(
         "missing or malformed File Meta Information Group Length (0002,0000) at byte offset \
@@ -231,9 +231,10 @@ pub enum ParseError {
     #[error(transparent)]
     Token(TokenError),
 
-    /// Reading or seeking in the source failed ([`read_file_from`](crate::parser::read_file_from) and
-    /// [`read_file_recovering_from`](crate::parser::read_file_recovering_from)): nothing is known about
-    /// what is wrong with the input, if anything. Reading from a slice never fails with this.
+    /// Reading or seeking in the source failed ([`read_file_from`](crate::parser::read_file_from)
+    /// and [`read_file_recovering_from`](crate::parser::read_file_recovering_from)): nothing is
+    /// known about what is wrong with the input, if anything. Reading from a slice never fails with
+    /// this.
     #[error("I/O error at byte offset {offset}: {message}")]
     Io {
         /// Where in the source reading had got to.
@@ -361,8 +362,8 @@ pub enum WriteError {
     MissingSopInstanceUid,
 
     /// A value of the File Meta Information or the data set, at any depth, was left unread
-    /// ([`ReadOptions::defer_values_above`](crate::parser::ReadOptions::defer_values_above)), so there is
-    /// nothing to write for it. Load it first
+    /// ([`ReadOptions::defer_values_above`](crate::parser::ReadOptions::defer_values_above)), so
+    /// there is nothing to write for it. Load it first
     /// ([`Dataset::load_deferred`](crate::object::Dataset::load_deferred)).
     #[error("the value of {tag} was left unread; load it before writing")]
     DeferredValue {
@@ -373,9 +374,9 @@ pub enum WriteError {
     /// The File Meta Information or the data set, or an item in it at any depth, was read in part
     /// ([`Dataset::unread_from`](crate::object::Dataset::unread_from)), so what would be written
     /// is not the whole of it, and would pass for it. Reading stopped at a defect
-    /// ([`read_file_recovering`](crate::parser::read_file_recovering)) or before the tag it was asked to
-    /// stop at ([`ReadOptions::stop_before`](crate::parser::ReadOptions::stop_before)). To write what was
-    /// read all the same, clear the marks first
+    /// ([`read_file_recovering`](crate::parser::read_file_recovering)) or before the tag it was
+    /// asked to stop at ([`ReadOptions::stop_before`](crate::parser::ReadOptions::stop_before)). To
+    /// write what was read all the same, clear the marks first
     /// ([`DicomFile::clear_unread`](crate::object::DicomFile::clear_unread)).
     #[error(
         "the file was read in part, its content from {from} on unread; clear the mark to write \

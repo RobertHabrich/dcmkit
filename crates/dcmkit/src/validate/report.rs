@@ -6,20 +6,20 @@ use crate::validate::finding::{Finding, Severity};
 use crate::validate::json;
 
 /// What validating a data set found: the IOD it was validated against, and the findings in the
-/// order they were found: of [`validate_file`](crate::validate::validate_file), first those about the File
-/// Meta Information ([`Rule::SopClassMismatch`](crate::validate::Rule::SopClassMismatch),
+/// order they were found: of [`validate_file`](crate::validate::validate_file), first those about
+/// the File Meta Information ([`Rule::SopClassMismatch`](crate::validate::Rule::SopClassMismatch),
 /// [`Rule::NoPart10Header`](crate::validate::Rule::NoPart10Header),
 /// [`Rule::FileMetaNotExplicitVrLittleEndian`](crate::validate::Rule::FileMetaNotExplicitVrLittleEndian),
 /// [`Rule::FileMetaGroupLengthMismatch`](crate::validate::Rule::FileMetaGroupLengthMismatch),
-/// [`Rule::FileMetaVersion`](crate::validate::Rule::FileMetaVersion), the presence of its elements in the
-/// order of PS3.10 Table 7.1-1, then their VRs and VMs and the formats of their values, each in
-/// the order of its elements); then those about the SOP Class, then the presence findings in the
+/// [`Rule::FileMetaVersion`](crate::validate::Rule::FileMetaVersion), the presence of its elements
+/// in the order of PS3.10 Table 7.1-1, then their VRs and VMs and the formats of their values, each
+/// in the order of its elements); then those about the SOP Class, then the presence findings in the
 /// order of the IOD's module table and of each module's attribute table, then the VR and VM
-/// findings in the order of the data set, each item where its sequence is. A presence finding
-/// that a stricter one about the same attribute replaced keeps its place: the stricter finding
-/// takes the slot of the first. When the report was cut short
-/// ([`ValidateOptions::max_findings`](crate::validate::ValidateOptions::max_findings)), its last finding is
-/// a [`Rule::Truncated`](crate::validate::Rule::Truncated) one.
+/// findings in the order of the data set, each item where its sequence is. A presence finding that
+/// a stricter one about the same attribute replaced keeps its place: the stricter finding takes the
+/// slot of the first. When the report was cut short
+/// ([`ValidateOptions::max_findings`](crate::validate::ValidateOptions::max_findings)), its last
+/// finding is a [`Rule::Truncated`](crate::validate::Rule::Truncated) one.
 ///
 /// An empty `findings` means the checks made found nothing; it does not certify the data set,
 /// which the checks of later versions may find more in.

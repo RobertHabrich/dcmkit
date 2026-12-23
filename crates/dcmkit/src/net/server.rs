@@ -1,8 +1,7 @@
 //! A server of associations over TCP: many at once, within limits, with a shutdown (PS3.8 §7,
 //! PS3.8 §9.2).
 //!
-//! Needs the feature `tokio`, which is on by default in `dcmkit-net`, and off by default in the
-//! `dcmkit` facade.
+//! Needs the feature `tokio`, which is off by default.
 //!
 //! A [`Server`] listens on an address and serves each association that a peer requests in a task
 //! of its own, with a [`Handler`]: the handler [answers](Handler::answer) the request, and
@@ -99,9 +98,10 @@
 //! holds at once, and how many of them one peer address, how long an association may last, how
 //! long the handler may take to answer, and how long a shutdown waits. A connection beyond a
 //! limit is rejected as PS3.8 §9.3.4 says, not left hanging. Each
-//! association is bounded by its [`AssociationOptions`](crate::net::association::AssociationOptions):
-//! a connection that never sends a request ends when the ARTIM timer runs out (PS3.8 §9.1.5),
-//! and one that stops answering when the idle timeout does.
+//! association is bounded by its
+//! [`AssociationOptions`](crate::net::association::AssociationOptions): a connection that never
+//! sends a request ends when the ARTIM timer runs out (PS3.8 §9.1.5), and one that stops answering
+//! when the idle timeout does.
 //!
 //! # Shutdown
 //!

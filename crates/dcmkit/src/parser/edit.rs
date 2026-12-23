@@ -313,11 +313,11 @@ pub enum EditError {
     /// REQ-PARSE-0007, REQ-PARSE-0014): read back, it would not be the data set edited.
     ///
     /// Nothing declares the encoding of a bare data set: the reader infers it from its first
-    /// elements, up to eight of them, as [`read_file_with`](crate::parser::read_file_with) does. An edit
-    /// among them — an insertion, a removal, or a replacement that changes a value's length —
-    /// can make them read as well in another encoding, in none, or in another one only. The
-    /// output is therefore laid out again as the input was, and each part whose encoding is
-    /// inferred is compared:
+    /// elements, up to eight of them, as [`read_file_with`](crate::parser::read_file_with) does. An
+    /// edit among them — an insertion, a removal, or a replacement that changes a value's length —
+    /// can make them read as well in another encoding, in none, or in another one only. The output
+    /// is therefore laid out again as the input was, and each part whose encoding is inferred is
+    /// compared:
     ///
     /// - the first elements, at offset 0: the leading group-0002 elements where there are some,
     ///   else the data set's own. Where the input inferred an encoding for them, the output must
@@ -359,13 +359,13 @@ pub enum EditError {
     /// [`edit_file`] finds it, and whose transfer syntax is named or given, nor, with
     /// [`ReadOptions::allow_raw`], a bare data set whose transfer syntax is inferred or given and
     /// whose leading group-0002 elements, if any, read; or its deflated data set does not inflate
-    /// within [`Limits::max_inflated_len`](crate::parser::Limits::max_inflated_len). A Part-10 file whose
-    /// File Meta Information names a transfer syntax the library does not support, or names none
-    /// and is given none, is [`ParseError::UnsupportedTransferSyntax`]. Without `allow_raw`,
+    /// within [`Limits::max_inflated_len`](crate::parser::Limits::max_inflated_len). A Part-10 file
+    /// whose File Meta Information names a transfer syntax the library does not support, or names
+    /// none and is given none, is [`ParseError::UnsupportedTransferSyntax`]. Without `allow_raw`,
     /// input lacking the File Preamble and `DICM` magic is [`ParseError::MissingMagic`] or
-    /// [`ParseError::Truncated`]; with it, a bare data set whose encoding does not infer, and is not
-    /// given, is [`ParseError::UnrecognizedEncoding`], as [`read_file_with`](crate::parser::read_file_with)
-    /// fails on it.
+    /// [`ParseError::Truncated`]; with it, a bare data set whose encoding does not infer, and is
+    /// not given, is [`ParseError::UnrecognizedEncoding`], as
+    /// [`read_file_with`](crate::parser::read_file_with) fails on it.
     #[error(transparent)]
     Read(#[from] ParseError),
 }
@@ -394,13 +394,13 @@ pub enum EditError {
 /// [`EditError::BeyondDefect`].
 ///
 /// A deflated data set (PS3.5 Annex A.5) is inflated, as far as
-/// [`Limits::max_inflated_len`](crate::parser::Limits::max_inflated_len) of `options` allows, edited, and
-/// deflated again: the inflated stream is what is kept byte for byte, while the compressed bytes
-/// are the compressor's, with a NULL byte after a stream of odd length as
-/// [`write_file`](crate::parser::write_file) writes it. Without edits of the data set, its compressed
-/// bytes are copied as they are, with or without such a pad. Offsets in errors about a deflated
-/// data set are positions in the inflated stream. A deflated stream that does not inflate —
-/// corrupt, cut short, or past the limit — is refused as a whole with [`EditError::Read`] rather
+/// [`Limits::max_inflated_len`](crate::parser::Limits::max_inflated_len) of `options` allows,
+/// edited, and deflated again: the inflated stream is what is kept byte for byte, while the
+/// compressed bytes are the compressor's, with a NULL byte after a stream of odd length as
+/// [`write_file`](crate::parser::write_file) writes it. Without edits of the data set, its
+/// compressed bytes are copied as they are, with or without such a pad. Offsets in errors about a
+/// deflated data set are positions in the inflated stream. A deflated stream that does not inflate
+/// — corrupt, cut short, or past the limit — is refused as a whole with [`EditError::Read`] rather
 /// than edited up to a defect: once anything in it changes, none of its compressed bytes can be
 /// kept.
 ///
@@ -414,7 +414,8 @@ pub enum EditError {
 /// its path in the output, as far as the data set reads leniently; a deflated data set without
 /// edits that does not inflate within
 /// [`Limits::max_inflated_len`](crate::parser::Limits::max_inflated_len), copied unseen, has none
-/// reported. An element inside one is not reported on its own. [`write_file`](crate::parser::write_file) leaves them out by default.
+/// reported. An element inside one is not reported on its own.
+/// [`write_file`](crate::parser::write_file) leaves them out by default.
 ///
 /// The File Meta Information is group 0002 in Explicit VR Little Endian, its Group Length
 /// (0002,0000) first, counting the bytes of the group after its own value (PS3.10 §7.1,
@@ -439,23 +440,23 @@ pub enum EditError {
 ///
 /// With [`ReadOptions::allow_raw`], input without the File Preamble and `DICM` magic is edited as
 /// a bare data set (PS3.5 §7; PS3.10 §7.1), with the same guarantees, recognized as
-/// [`read_file_with`](crate::parser::read_file_with) recognizes it: its encoding is inferred from its
-/// first elements, and must be Implicit VR Little Endian, Explicit VR Little Endian or Explicit VR
-/// Big Endian, exactly one of them, or the input is refused with
+/// [`read_file_with`](crate::parser::read_file_with) recognizes it: its encoding is inferred from
+/// its first elements, and must be Implicit VR Little Endian, Explicit VR Little Endian or Explicit
+/// VR Big Endian, exactly one of them, or the input is refused with
 /// [`ParseError::UnrecognizedEncoding`]. Leading group-0002 elements, as some such files have, are
 /// its File Meta Information, which the `*_meta` edits edit; without them those edits are refused
 /// with [`EditError::NotFound`]. It ends, and is encoded, as a Part-10 file's does, damaged or not
 /// (above), and only where no end is found so, at the first element of another group, in the
-/// encoding inferred for them. The data set after them is
-/// in the transfer syntax their Transfer Syntax UID (0002,0010) names, else in the one inferred
-/// from its own first elements, as the reader reads it. [`edit_file_with`] can give the transfer
-/// syntax where nothing names it ([`EditOptions::transfer_syntax`]). An edit of the first
-/// elements can change what the reader infers from them, so the output is laid out again as the
-/// input was: where the reader would infer another encoding for its first elements, or for the
-/// data set after leading group-0002 elements where that is inferred, than for the input's — or,
-/// where the input's infer none and the transfer syntax is given, one other than the given — the
-/// edit is refused with [`EditError::EncodingChanged`] (REQ-PARSE-0007). Input with the `DICM`
-/// magic is a Part-10 file either way, and edited as one.
+/// encoding inferred for them. The data set after them is in the transfer syntax their Transfer
+/// Syntax UID (0002,0010) names, else in the one inferred from its own first elements, as the
+/// reader reads it. [`edit_file_with`] can give the transfer syntax where nothing names it
+/// ([`EditOptions::transfer_syntax`]). An edit of the first elements can change what the reader
+/// infers from them, so the output is laid out again as the input was: where the reader would infer
+/// another encoding for its first elements, or for the data set after leading group-0002 elements
+/// where that is inferred, than for the input's — or, where the input's infer none and the transfer
+/// syntax is given, one other than the given — the edit is refused with
+/// [`EditError::EncodingChanged`] (REQ-PARSE-0007). Input with the `DICM` magic is a Part-10 file
+/// either way, and edited as one.
 ///
 /// An edited deflated data set is compressed at [`DeflateLevel::DEFAULT`];
 /// [`edit_file_with`] takes the level.
@@ -542,9 +543,9 @@ pub struct EditOptions {
     /// (0002,0010) names, if it names one: this one is used where it names none, and where the
     /// first elements infer no encoding, for them too. A deflated one (PS3.5 Annex A.5) has the
     /// whole data set after any such elements inflated, as far as
-    /// [`Limits::max_inflated_len`](crate::parser::Limits::max_inflated_len) allows, edited, and deflated
-    /// again at [`deflate_level`](Self::deflate_level), a bare one or the data set of a Part-10
-    /// file alike.
+    /// [`Limits::max_inflated_len`](crate::parser::Limits::max_inflated_len) allows, edited, and
+    /// deflated again at [`deflate_level`](Self::deflate_level), a bare one or the data set of a
+    /// Part-10 file alike.
     ///
     /// Giving it does not exempt the edit of a bare data set from the check that the reader
     /// infers from the output what it infers from the input ([`EditError::EncodingChanged`]):
@@ -593,18 +594,18 @@ impl Default for EditOptions {
 /// bare data set and writing what it changes as `options` says (REQ-PARSE-0014).
 ///
 /// `read` is to reading what `options` of [`edit_file`] is: its
-/// [`Limits::max_inflated_len`](crate::parser::Limits::max_inflated_len) bounds the inflated data set,
-/// and its [`allow_raw`](ReadOptions::allow_raw) has a bare data set edited; its
+/// [`Limits::max_inflated_len`](crate::parser::Limits::max_inflated_len) bounds the inflated data
+/// set, and its [`allow_raw`](ReadOptions::allow_raw) has a bare data set edited; its
 /// [`transfer_syntax`](ReadOptions::transfer_syntax) does not apply to the edit, whose own is
-/// [`EditOptions::transfer_syntax`]. An edited deflated data set (PS3.5 Annex A.5) is compressed again at
-/// [`EditOptions::deflate_level`], with a NULL byte after a stream of odd length; with no edit of
-/// the data set its compressed bytes are copied as they are, whatever the level. A bare data set
-/// whose transfer syntax nothing in it names is taken to be in [`EditOptions::transfer_syntax`]
-/// if that is given, instead of the one inferred; so is the data set of a Part-10 file whose File
-/// Meta Information names none, instead of being refused. With [`EditOptions::new`] the output is
-/// [`edit_file`]'s, byte for byte. The edit of a bare data set is refused with
-/// [`EditError::EncodingChanged`] where the reader would infer another encoding from the output
-/// than from the input, given transfer syntax or not, as [`edit_file`] says.
+/// [`EditOptions::transfer_syntax`]. An edited deflated data set (PS3.5 Annex A.5) is compressed
+/// again at [`EditOptions::deflate_level`], with a NULL byte after a stream of odd length; with no
+/// edit of the data set its compressed bytes are copied as they are, whatever the level. A bare
+/// data set whose transfer syntax nothing in it names is taken to be in
+/// [`EditOptions::transfer_syntax`] if that is given, instead of the one inferred; so is the data
+/// set of a Part-10 file whose File Meta Information names none, instead of being refused. With
+/// [`EditOptions::new`] the output is [`edit_file`]'s, byte for byte. The edit of a bare data set
+/// is refused with [`EditError::EncodingChanged`] where the reader would infer another encoding
+/// from the output than from the input, given transfer syntax or not, as [`edit_file`] says.
 ///
 /// # Errors
 /// As [`edit_file`]: an [`EditError`] naming the first edit that cannot be applied as asked, or
@@ -934,8 +935,8 @@ enum Kind {
 impl Layout {
     /// Lays out `bytes`: as a Part-10 file, and with [`ReadOptions::allow_raw`] of `read` input
     /// without the `DICM` magic as a bare data set, failing as
-    /// [`read_file_with`](crate::parser::read_file_with) does on input that is neither. A transfer syntax
-    /// given by `options` stands in for one that does not infer.
+    /// [`read_file_with`](crate::parser::read_file_with) does on input that is neither. A transfer
+    /// syntax given by `options` stands in for one that does not infer.
     fn read(bytes: &[u8], read: &ReadOptions, options: &EditOptions) -> Result<Self, ParseError> {
         let given = options.transfer_syntax;
         if !read.allow_raw {
@@ -965,7 +966,8 @@ impl Layout {
     }
 
     /// Finds the File Meta Information of the Part-10 file `bytes` (PS3.10 §7.1), failing as
-    /// [`read_file`](crate::parser::read_file) does on input without the File Preamble and `DICM` prefix.
+    /// [`read_file`](crate::parser::read_file) does on input without the File Preamble and `DICM`
+    /// prefix.
     ///
     /// The File Meta Information is group 0002 in Explicit VR Little Endian, led by its Group
     /// Length (0002,0000), which counts the bytes after its own value up to the end of the group
@@ -1015,9 +1017,9 @@ impl Layout {
     /// The transfer syntax of the data set of `bytes`, whose File Meta Information is `meta`.
     ///
     /// A Part-10 file's is the one its File Meta Information names, else the one given. A bare
-    /// data set's is, as [`read_file_with`](crate::parser::read_file_with) reads it, the one its leading
-    /// group-0002 elements name; else the one given; else, where there are no such elements or
-    /// nothing after them, the one inferred from the first elements; else the one inferred from
+    /// data set's is, as [`read_file_with`](crate::parser::read_file_with) reads it, the one its
+    /// leading group-0002 elements name; else the one given; else, where there are no such elements
+    /// or nothing after them, the one inferred from the first elements; else the one inferred from
     /// the data set's own first elements.
     fn transfer_syntax(
         &self,

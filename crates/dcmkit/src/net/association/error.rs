@@ -195,8 +195,8 @@ pub enum ProtocolError {
 }
 
 impl AssociationError {
-    /// A copy of the error, for the [server](crate::net::server)'s events: an [`io::Error`] is copied
-    /// as its kind and message.
+    /// A copy of the error, for the [server](crate::net::server)'s events: an [`io::Error`] is
+    /// copied as its kind and message.
     pub(in crate::net) fn duplicate(&self) -> Self {
         let io = |error: &io::Error| io::Error::new(error.kind(), error.to_string());
         match self {

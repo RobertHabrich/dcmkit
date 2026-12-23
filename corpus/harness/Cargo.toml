@@ -9,7 +9,7 @@ publish = false
 description = "Conformance corpus harness: fetch the manifest's files, check parsing and listing parity with DCMTK's dcmdump."
 
 # Internal tooling (see docs/decisions/0001-conformance-corpus.md), run through
-# `cargo xtask corpus`. Kept out of xtask so that xtask never depends on the crates it generates
+# `cargo xtask corpus`. Kept out of xtask so that xtask never depends on the library it generates
 # code for. Like xtask, uses default clippy rather than the workspace pedantic set.
 
 [dependencies]

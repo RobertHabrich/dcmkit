@@ -77,11 +77,11 @@ pub enum Conversion {
     AsStored,
 }
 
-/// The Query/Retrieve GET SOP Classes as SCP: the [`Service`] of an [`Scp`](crate::services::scp::Scp)
-/// that answers C-GETs of the Patient Root and Study Root Query/Retrieve Information Models
-/// (PS3.4 §C.6.1.3, §C.6.2.3). It asks its [`RetrieveHandler`] which instances the query
-/// selects, and sends them back to the peer by C-STORE, as the SCU of the Storage Service Class,
-/// on the same association (PS3.4 §C.4.3.3.1).
+/// The Query/Retrieve GET SOP Classes as SCP: the [`Service`] of an
+/// [`Scp`](crate::services::scp::Scp) that answers C-GETs of the Patient Root and Study Root
+/// Query/Retrieve Information Models (PS3.4 §C.6.1.3, §C.6.2.3). It asks its [`RetrieveHandler`]
+/// which instances the query selects, and sends them back to the peer by C-STORE, as the SCU of the
+/// Storage Service Class, on the same association (PS3.4 §C.4.3.3.1).
 ///
 /// It serves both GET SOP Classes in Explicit VR Little Endian, then Implicit VR Little Endian, by
 /// default; [`with_transfer_syntaxes`](Self::with_transfer_syntaxes) changes that. Only the
@@ -93,15 +93,16 @@ pub enum Conversion {
 /// The C-STOREs go on presentation contexts of their own SOP Classes, which the peer, the
 /// association-requestor, proposes with an SCP/SCU Role Selection that gives it the SCP role
 /// (PS3.4 §C.5.3, PS3.7 Annex D.3.3.4). The service names them to the
-/// [`Scp`](crate::services::scp::Scp) as the SOP Classes it [invokes](Service::invoked_sop_classes): every
-/// Storage SOP Class of the registry by default, retired ones included, as stored instances may
-/// be of one; [`with_storage_sop_classes`](Self::with_storage_sop_classes),
+/// [`Scp`](crate::services::scp::Scp) as the SOP Classes it
+/// [invokes](Service::invoked_sop_classes): every Storage SOP Class of the registry by default,
+/// retired ones included, as stored instances may be of one;
+/// [`with_storage_sop_classes`](Self::with_storage_sop_classes),
 /// [`with_storage_sop_class`](Self::with_storage_sop_class) and
-/// [`without_storage_sop_class`](Self::without_storage_sop_class) change the set. The `Scp`
-/// accepts such a context in every transfer syntax of the registry, as an instance is sent in the
-/// transfer syntax it is stored in, and allows the requestor the SCP role on it. A
-/// [`Storage`](crate::services::storage::Storage) service registered beside it keeps its own transfer
-/// syntaxes, and receives the peer's C-STOREs on the same contexts.
+/// [`without_storage_sop_class`](Self::without_storage_sop_class) change the set. The `Scp` accepts
+/// such a context in every transfer syntax of the registry, as an instance is sent in the transfer
+/// syntax it is stored in, and allows the requestor the SCP role on it. A
+/// [`Storage`](crate::services::storage::Storage) service registered beside it keeps its own
+/// transfer syntaxes, and receives the peer's C-STOREs on the same contexts.
 ///
 /// # Sub-operations
 ///
@@ -167,10 +168,11 @@ pub enum Conversion {
 ///
 /// While the handler's [`instances`](RetrieveHandler::instances) runs, the C-GET's SCU sends
 /// nothing, and the SCP only listens for a C-CANCEL, which does not count as idle
-/// ([`Operation::cancelled`](crate::services::scp::Operation::cancelled)): that run may take longer than
-/// the association's [idle timeout](crate::net::association::AssociationOptions::idle_timeout).
-/// The wait for each C-STORE response is a wait for the peer's answer, and that timeout, 60
-/// seconds by default, bounds it, as it bounds the sending of the instance: the server's
+/// ([`Operation::cancelled`](crate::services::scp::Operation::cancelled)): that run may take longer
+/// than the association's [idle
+/// timeout](crate::net::association::AssociationOptions::idle_timeout). The wait for each C-STORE
+/// response is a wait for the peer's answer, and that timeout, 60 seconds by default, bounds it, as
+/// it bounds the sending of the instance: the server's
 /// [`ServerOptions::with_association`](crate::net::server::ServerOptions::with_association) sets
 /// it.
 ///
@@ -242,9 +244,9 @@ impl<H> Get<H> {
     }
 
     /// This service, sending instances of exactly `sop_classes`, in place of those it sent: the
-    /// SOP Classes whose contexts, with the peer as SCP, the [`Scp`](crate::services::scp::Scp) accepts for
-    /// the C-STOREs. An instance of another fails, unless another service has a context for its
-    /// SOP Class accepted with that role.
+    /// SOP Classes whose contexts, with the peer as SCP, the [`Scp`](crate::services::scp::Scp)
+    /// accepts for the C-STOREs. An instance of another fails, unless another service has a context
+    /// for its SOP Class accepted with that role.
     #[must_use]
     pub fn with_storage_sop_classes(mut self, sop_classes: impl IntoIterator<Item = Uid>) -> Self {
         self.storage_sop_classes.clear();

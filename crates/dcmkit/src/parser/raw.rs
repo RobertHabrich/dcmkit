@@ -50,12 +50,12 @@ const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
 ///
 /// A leading group-0002 File Meta group is read as File Meta Information, in the encoding
 /// inferred for it: up to where `located` says it ends, if it is found as a Part-10 file's is
-/// ([`meta::locate`](crate::parser::meta::locate)), else up to the first element of another group. A
-/// damaged one is a conformance warning, or with [`ReadOptions::strict`](crate::parser::ReadOptions) a
-/// diagnostic of a recovering read, and a strict read that does not recover fails with it. As in a
-/// Part-10 file, the data set that follows need not share that encoding: it is read in the
-/// transfer syntax the group names or, if the group names none, in the encoding inferred from its
-/// own first elements.
+/// ([`meta::locate`](crate::parser::meta::locate)), else up to the first element of another group.
+/// A damaged one is a conformance warning, or with
+/// [`ReadOptions::strict`](crate::parser::ReadOptions) a diagnostic of a recovering read, and a
+/// strict read that does not recover fails with it. As in a Part-10 file, the data set that follows
+/// need not share that encoding: it is read in the transfer syntax the group names or, if the group
+/// names none, in the encoding inferred from its own first elements.
 pub(in crate::parser) fn read_raw<'a, S: Source<'a>>(
     source: &mut S,
     inferred: TransferSyntax,

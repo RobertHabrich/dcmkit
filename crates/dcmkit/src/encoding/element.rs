@@ -15,7 +15,7 @@ use crate::encoding::transfer_syntax::TransferSyntax;
 ///
 /// The value is kept as encoded, in little-endian byte order — [`decode_element`] swaps the
 /// binary values of a big-endian stream on the way in (PS3.5 §7.3). Sequences are not descended
-/// into and typed interpretation of the bytes is a higher layer's job (`dcmkit-object` builds its
+/// into and typed interpretation of the bytes is a higher layer's job (`dcmkit::object` builds its
 /// `DataElement` from this).
 ///
 /// The value borrows from the input buffer (`'a`) whenever it can — [`decode_element`] copies
@@ -63,7 +63,7 @@ impl<'a> RawElement<'a> {
 /// [`TransferSyntax::value_swap_size`] says — is copied and byte-swapped to little endian (PS3.5
 /// §7.3, [`swap_words`]), so the returned element does not depend on the transfer syntax it
 /// came from. Undefined-length values are rejected with
-/// [`DecodeError::UndefinedLengthUnsupported`]; the streaming token reader in `dcmkit-parser` is
+/// [`DecodeError::UndefinedLengthUnsupported`]; the streaming token reader in `dcmkit::parser` is
 /// where sequences and fragments are handled.
 pub fn decode_element<'a>(
     reader: &mut ByteReader<'a>,
@@ -107,8 +107,9 @@ pub fn decode_element<'a>(
 /// reader of the 16-bit words finds it.
 ///
 /// Encoding into an implicit-VR transfer syntax discards `element.vr`, keeping only its padding
-/// rule; a reader recovers the VR from the dictionary ([`implicit_vr`](crate::encoding::implicit_vr)), which
-/// reproduces the element only where the two agree.
+/// rule; a reader recovers the VR from the dictionary
+/// ([`implicit_vr`](crate::encoding::implicit_vr)), which reproduces the element only where the two
+/// agree.
 ///
 /// # Errors
 /// - [`EncodeError::ValueTooLong`] if the padded value does not fit the element's length field:

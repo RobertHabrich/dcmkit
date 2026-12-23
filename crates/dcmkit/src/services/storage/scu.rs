@@ -25,9 +25,10 @@ pub enum StoreError {
     /// No presentation context was accepted on the association for the instance's SOP Class in
     /// its transfer syntax, in which this side can be the SCU. Nothing was sent; the association
     /// goes on. [`store`] never converts a data set into another transfer syntax; a C-GET SCP
-    /// ([`Get`](crate::services::query_retrieve::Get)) converts one between Explicit and Implicit VR Little
-    /// Endian where it can, as its [`Conversion`](crate::services::query_retrieve::Conversion) says, and
-    /// fails with this where it cannot.
+    /// ([`Get`](crate::services::query_retrieve::Get)) converts one between Explicit and Implicit
+    /// VR Little Endian where it can, as its
+    /// [`Conversion`](crate::services::query_retrieve::Conversion) says, and fails with this where
+    /// it cannot.
     #[error("no presentation context was accepted for {sop_class} in {transfer_syntax}")]
     NotAccepted {
         /// The SOP Class of the instance.
@@ -47,9 +48,9 @@ pub enum StoreError {
     /// The instance's data set was to be converted into the transfer syntax `to`, that of the
     /// presentation context accepted for its SOP Class, and could not be: it does not decode in
     /// the transfer syntax it is stored in, or does not encode in `to`. Only a C-GET SCP
-    /// ([`Get`](crate::services::query_retrieve::Get)) converts, between Explicit and Implicit VR Little
-    /// Endian, as its [`Conversion`](crate::services::query_retrieve::Conversion) says. Nothing was sent,
-    /// and the association goes on.
+    /// ([`Get`](crate::services::query_retrieve::Get)) converts, between Explicit and Implicit VR
+    /// Little Endian, as its [`Conversion`](crate::services::query_retrieve::Conversion) says.
+    /// Nothing was sent, and the association goes on.
     #[error("cannot convert the data set into {to}: {source}")]
     Convert {
         /// The transfer syntax it was to be sent in.

@@ -1,7 +1,8 @@
 //! Recovering reads of damaged copies (REQ-PARSE-0012): every good Part-10 file of the corpus,
 //! cut short and damaged at a few offsets drawn from its hash, must read up to the defect, with
-//! a diagnostic located at it. These are the properties `crates/dcmkit-parser/tests/recovering.rs`
-//! tests on the fuzz seeds, here over real files; keep the two in step.
+//! a diagnostic located at it. These are the properties
+//! `crates/dcmkit/tests/integration/parser/recovering.rs` tests on the fuzz seeds, here over real
+//! files; keep the two in step.
 
 use dcmkit::core::Tag;
 use dcmkit::object::DicomFile;

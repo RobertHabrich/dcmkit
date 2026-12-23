@@ -15,11 +15,11 @@
 //! The check does not trust the editor: it walks input and output with the token reader itself,
 //! works out which length fields enclose the edit, and compares the bytes.
 //!
-//! Test support, not a library to use. Two drivers share it: `dcmkit-parser`'s property test
-//! (`tests/edit_property.rs`), which draws files and edits with `proptest`, and the conformance
-//! corpus harness (`corpus/harness`), which edits every corpus file with draws seeded by its hash.
-//! A check returns `Err` with what is wrong; a refusal is accepted only where the oracle works
-//! out that the editor must refuse, and for the reason it must give.
+//! Test support, not a library to use. Two drivers share it: `dcmkit::parser`'s property test
+//! (`tests/integration/parser/edit_property.rs`), which draws files and edits with `proptest`, and
+//! the conformance corpus harness (`corpus/harness`), which edits every corpus file with draws
+//! seeded by its hash. A check returns `Err` with what is wrong; a refusal is accepted only where
+//! the oracle works out that the editor must refuse, and for the reason it must give.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};

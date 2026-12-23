@@ -78,7 +78,7 @@ Rules the harness enforces on the manifest itself: unknown keys are errors; a `g
 fails to parse must reference the issue tracking it; every skip says why; a `read = "raw"` file
 has no `roundtrip` expectation, since there is no Part-10 header to reproduce; an
 `expect.validate` list, and an `expect.validate_false.rules` one, is not empty, is sorted, names
-each rule once, and names rules of `dcmkit_validate::Rule` only; the two share no rule; and
+each rule once, and names rules of `dcmkit::validate::Rule` only; the two share no rule; and
 `expect.validate_false` references its issue and says why; an `expect.deid` names a refusal
 of that list and says why, and so does an `expect.fileset`, on a file that parses as a Part-10
 file. A raw file must
@@ -86,7 +86,7 @@ also be rejected by strict `read_file`, and, when it parses, read as a bare data
 anyway: when parity or the round trip starts to hold, the run fails until the skip is replaced
 with `"parity"` or `"exact"`, or, for `dcm2json`, removed.
 
-Error names are the variant path of `dcmkit_parser::ParseError`, down through any error it wraps:
+Error names are the variant path of `dcmkit::parser::ParseError`, down through any error it wraps:
 `MissingMagic`, `UnrecognizedEncoding`, `Token.UnexpectedItem`, `Token.Decode.UnexpectedEof`.
 
 Categories by transfer syntax and codec are not stored: they follow from `transfer_syntax`, and
@@ -295,11 +295,11 @@ and is left out. No manifest field: every eligible file must pass.
 ## Minimal-change edits
 
 Every Part-10 file is also edited with `edit_file` (REQ-PARSE-0014) and checked by the oracle of
-`crates/dcmkit-parser/tests/edit_property.rs`, which lives in `crates/dcmkit-edit-oracle` for both
-to use. The oracle does not trust the editor: it walks input and output with the token reader,
-works out which length fields enclose each edit — Group Lengths, defined lengths of sequences and
-items — and compares the bytes; a deflated data set is compared inflated. Each file gets six
-trials, their edits drawn from its SHA-256, so the same on every run:
+`crates/dcmkit/tests/integration/parser/edit_property.rs`, which lives in
+`crates/dcmkit-edit-oracle` for both to use. The oracle does not trust the editor: it walks input
+and output with the token reader, works out which length fields enclose each edit — Group Lengths,
+defined lengths of sequences and items — and compares the bytes; a deflated data set is compared
+inflated. Each file gets six trials, their edits drawn from its SHA-256, so the same on every run:
 
 - no edit: the file comes back byte for byte;
 - an element of the data set replaced by the value it has, odd lengths and unexpected VRs and
@@ -370,18 +370,18 @@ file that is de-identified, so the manifest stays current.
 
 ## Validation categories
 
-Every file is also validated against the IOD of its SOP Class (`dcmkit_validate::validate_file`,
+Every file is also validated against the IOD of its SOP Class (`dcmkit::validate::validate_file`,
 REQ-VAL-0002 to REQ-VAL-0008), that of its SOP Class UID (0008,0016), or of the Media Storage SOP
 Class UID (0002,0002) of its File Meta Information where the data set has none, as a DICOMDIR
 has none (PS3.10 §7.1): the exit criterion of roadmap 0.3, that the known-bad files are
 flagged with the expected findings and the known-good ones have none.
 
-- **What is read:** each file as `dcmkit-validate`'s corpus test (`tests/corpus.rs`) reads it,
-  whatever its `read` mode: `read_file_recovering_from`, a bare data set accepted
-  (`allow_raw`), values over 64 KiB left unread. A file whose strict read fails is validated
-  too if the recovering read keeps what it read up to the defect; a file the recovering read
-  refuses has no category, and an `expect.validate` or `expect.validate_false` on it fails the
-  run.
+- **What is read:** each file as `dcmkit::validate`'s corpus test
+  (`tests/integration/validate/corpus.rs`) reads it, whatever its `read` mode:
+  `read_file_recovering_from`, a bare data set accepted (`allow_raw`), values over 64 KiB left
+  unread. A file whose strict read fails is validated too if the recovering read keeps what it read
+  up to the defect; a file the recovering read refuses has no category, and an `expect.validate` or
+  `expect.validate_false` on it fails the run.
 - **Threshold:** a finding of severity warning or error counts; one of severity info (an
   unverified condition, a known tag encoded as UN, text under a character set the library does
   not decode) does not, as in the lists of that test.
@@ -408,7 +408,7 @@ their issues) and unread files, and the files under each rule; a
 run over the whole corpus with no known-good or no known-bad file fails, so that neither category
 is checked by nothing.
 
-The lists of `dcmkit-validate`'s corpus test (`corpus-vr-vm.tsv`, `corpus-values.tsv`,
+The lists of `dcmkit::validate`'s corpus test (`corpus-vr-vm.tsv`, `corpus-values.tsv`,
 `corpus-enums.tsv`) stay: they vouch for each VR, VM, value-format and enumerated-value finding,
 element by element, each with the reason it is right. This gate is file by file, over every rule,
 the presence rules (V01xx) and the IOD lookup (V00xx) included, which no list vouches for.
@@ -441,7 +441,7 @@ the other elements as above, and encode to the same text again, whatever `expect
 
 ## File-sets
 
-The files of each source are also gathered into one File-set (`dcmkit_fileset::FileSetBuilder`,
+The files of each source are also gathered into one File-set (`dcmkit::fileset::FileSetBuilder`,
 REQ-PARSE-0015), and its DICOMDIR written: the exit criterion of roadmap 0.5 for DICOMDIR
 writing, on real instances rather than made-up ones.
 
@@ -463,7 +463,7 @@ writing, on real instances rather than made-up ones.
   `FILESET` line per member instead.
 - **The DICOMDIR:** written for each source with a filed member, under a File-set UID fixed per
   source so that each run writes the same bytes, and read back by the directory model
-  (`dcmkit_object::dicomdir::Directory`), which must report no diagnostic. Under `--interop` it
+  (`dcmkit::object::dicomdir::Directory`), which must report no diagnostic. Under `--interop` it
   joins the outputs that DCMTK and pydicom read ([Interoperability](#interoperability)).
 - **A selection** (`FILTER`) builds the File-set of each source it selects a file of whole, so
   that duplicates do not depend on it, and checks the selected files and the DICOMDIR.
@@ -645,8 +645,8 @@ Its C-ECHO and probe cases need no corpus file; it builds `dcmkit` and the harne
 `cargo xtask corpus net` runs C-STORE, C-FIND, C-MOVE and C-GET too, each with `dcmkit` as the
 SCU and as the SCP, against DCMTK and Orthanc (#550): the exit test of roadmap 0.5,
 REQ-SVC-0002 to REQ-SVC-0005 and REQ-SVC-0007 at work against peers we did not write. Its SCP for
-C-FIND, C-MOVE and C-GET is the example of `dcmkit-services`,
-[`query_retrieve_scp`](../crates/dcmkit-services/examples/query_retrieve_scp.rs), which serves a
+C-FIND, C-MOVE and C-GET is the example of `dcmkit`,
+[`query_retrieve_scp`](../crates/dcmkit/examples/query_retrieve_scp.rs), which serves a
 directory of files on the query model's in-memory matcher; the harness builds it with Cargo into
 its own target directory and profile (or runs `$DCMKIT_QR_SCP`). `dcmkit listen --output-dir` is
 the Storage SCP.
@@ -737,7 +737,7 @@ the Storage SCP.
 
 ## `dcmkit dump` parity: normalization rules
 
-Both listings — ours from `dcmkit_object::listing::Listing`, as `dcmkit dump` prints it but
+Both listings — ours from `dcmkit::object::listing::Listing`, as `dcmkit dump` prints it but
 with text `undecoded()` (as stored, read as UTF-8, as DCMTK prints it without `+U8`), DCMTK's from
 `dcmdump -q +L -Un` — are reduced to records of *(path, tag, VR, body)*, where the path names the
 enclosing sequence items and the body is a value's length and, for textual VRs, its text; a

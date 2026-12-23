@@ -1,8 +1,5 @@
 //! The DICOM network protocol: the Upper Layer of PS3.8 and the messages of PS3.7.
 //!
-//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::net`.
-//!
 //! [`pdu`] encodes and decodes the seven Protocol Data Units of the DICOM Upper Layer (PS3.8
 //! §9.3). It does no I/O: it works on bytes the caller has received or is about to send, so it
 //! needs no async runtime and can be tested without a connection.
@@ -16,9 +13,9 @@
 //!
 //! All of these are synchronous and do no I/O. `association` drives them over a connection:
 //! associations over tokio, as requestor and acceptor. `server` serves many of them at once, over
-//! TCP, within limits, with a shutdown. Both need the feature `tokio`, which is on by default;
-//! without it, the crate does not depend on tokio, and its parts can be driven over another
-//! runtime.
+//! TCP, within limits, with a shutdown. Both need the feature `tokio`, which is off by
+//! default; without it, the library does not depend on tokio, and the parts above can be driven
+//! over another runtime.
 
 #[cfg(feature = "tokio")]
 pub mod association;

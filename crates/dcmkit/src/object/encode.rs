@@ -45,9 +45,9 @@ pub(in crate::object) const TEXT_VRS: &[Vr] = &[
 /// their own a lower one.
 const MAX_FIELD_LEN: usize = 0xFFFF_FFFE;
 
-/// Why a value could not be set: a typed setter of [`Dataset`](crate::object::Dataset) or a constructor
-/// such as [`DataElement::from_strs`] refuses what is not a conformant value of the VR, and
-/// repairs nothing.
+/// Why a value could not be set: a typed setter of [`Dataset`](crate::object::Dataset) or a
+/// constructor such as [`DataElement::from_strs`] refuses what is not a conformant value of the VR,
+/// and repairs nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
 #[non_exhaustive]
 pub enum SetError {
@@ -158,12 +158,12 @@ impl DataElement<'_> {
     /// Creates an element of the character-string VR `vr` from its values, encoded under
     /// `charset` if the VR is one Specific Character Set applies to (PS3.5 §6.1.2.3), delimited
     /// and padded to even length (PS3.5 §6.2, §6.4). This is the explicit-VR path of
-    /// [`Dataset::set_strs`](crate::object::Dataset::set_strs), for private tags and for a VR other than
-    /// the dictionary's; it validates the same, and that method says how.
+    /// [`Dataset::set_strs`](crate::object::Dataset::set_strs), for private tags and for a VR other
+    /// than the dictionary's; it validates the same, and that method says how.
     ///
     /// # Errors
-    /// Those of [`Dataset::set_strs`](crate::object::Dataset::set_strs), and [`SetError::VrMismatch`] if
-    /// `vr` is no character-string VR. A tag is not looked up.
+    /// Those of [`Dataset::set_strs`](crate::object::Dataset::set_strs), and
+    /// [`SetError::VrMismatch`] if `vr` is no character-string VR. A tag is not looked up.
     ///
     /// # Examples
     /// ```
@@ -189,8 +189,8 @@ impl DataElement<'_> {
     }
 
     /// Creates an element of the binary VR `vr` from its values, in little-endian byte order,
-    /// which is what a data set holds (see [`Value::Bytes`](crate::object::Value::Bytes)). `T` goes with
-    /// the same VRs as the accessor that reads it: `u16` with US and OW
+    /// which is what a data set holds (see [`Value::Bytes`](crate::object::Value::Bytes)). `T` goes
+    /// with the same VRs as the accessor that reads it: `u16` with US and OW
     /// ([`as_u16s`](Self::as_u16s)), and so on. No values give a zero-length value.
     ///
     /// # Errors
@@ -283,8 +283,8 @@ fn mismatch(tag: Tag, vr: Vr, encodes: &'static [Vr]) -> SetError {
 /// the VR is charset-sensitive, delimited and padded: the one way a string gets into a value field.
 ///
 /// A field whose values are all empty, or that has none, is zero-length, since that is what it
-/// reads as (PS3.5 §6.4, [`split_values`](crate::object::split_values)); it needs no character set. An
-/// empty value among others stays, as `split_values` keeps it, whatever the VR.
+/// reads as (PS3.5 §6.4, [`split_values`](crate::object::split_values)); it needs no character set.
+/// An empty value among others stays, as `split_values` keeps it, whatever the VR.
 pub(in crate::object) fn encode_text<S: AsRef<str>>(
     vr: Vr,
     charset: SpecificCharacterSet,

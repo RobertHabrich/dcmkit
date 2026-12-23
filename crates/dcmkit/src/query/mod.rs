@@ -2,15 +2,14 @@
 //! Patient Root and Study Root Information Models, typed matching keys read from and written to
 //! Identifiers, and a matcher that applies a query to a data set.
 //!
-//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::query`. An SCP translates a [`Query`] to its own database, or matches its data sets
-//! with [`Query::matches`] and answers with [`Query::response`]; an SCU builds one and writes its
+//! An SCP translates a [`Query`] to its own database, or matches its data sets with
+//! [`Query::matches`] and answers with [`Query::response`]; an SCU builds one and writes its
 //! Identifier with [`Query::to_identifier`]. The C-FIND messages that carry the Identifiers are
 //! not here.
 //!
 //! - A [`Model`] has [`Level`]s, each with its Unique, Required and Optional Keys (PS3.4
-//!   §C.6.1.1, §C.6.2.1), generated from the standard into `dcmkit-iod`
-//!   ([`crate::iod::query`]).
+//!   §C.6.1.1, §C.6.2.1), generated from the standard into
+//!   [`iod::query`].
 //! - A [`Query`] is a model, a level and [`Key`]s; each key a tag, a VR and the [`Matching`] it
 //!   asks for: Universal, Single Value, List of UID, Wild Card, Range or Sequence Matching (PS3.4
 //!   §C.2.2.2.1 to §C.2.2.2.6).
@@ -67,6 +66,8 @@
 //! assert!(response.get(tags::MODALITIES_IN_STUDY).is_none(), "not asked for");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! [`iod::query`]: crate::iod::query
 
 mod error;
 mod identifier;

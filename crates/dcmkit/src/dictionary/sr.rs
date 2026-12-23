@@ -2,8 +2,8 @@
 //! Sequence, of Acquisition Context and of Specimen Preparation (PS3.3 §C.17.3, Table 10-2).
 //!
 //! [`ValueType`] is **generated** from PS3.3 Table C.17.3-7 of the pinned edition
-//! ([`EDITION`](crate::dictionary::EDITION)) by `cargo xtask codegen`: one variant per Value Type the table
-//! defines, in its order.
+//! ([`EDITION`](crate::dictionary::EDITION)) by `cargo xtask codegen`: one variant per Value Type
+//! the table defines, in its order.
 //!
 //! # Examples
 //! ```

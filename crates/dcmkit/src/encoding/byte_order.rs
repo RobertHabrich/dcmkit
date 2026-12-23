@@ -48,8 +48,8 @@ pub fn swap_value_bytes(vr: Vr, value: &mut [u8]) {
 /// Reverses the byte order of every `word_size`-byte word of `value` in place (PS3.5 §7.3), as
 /// [`swap_value_bytes`] does by a VR's word size, for a value whose word size its VR does not
 /// give: the Pixel Data of GE's private transfer syntax, 16-bit words whatever VR it is held as
-/// ([`TransferSyntax::value_swap_size`](crate::encoding::TransferSyntax::value_swap_size)). A trailing
-/// partial word is left untouched; a `word_size` of `0` or `1` changes nothing.
+/// ([`TransferSyntax::value_swap_size`](crate::encoding::TransferSyntax::value_swap_size)). A
+/// trailing partial word is left untouched; a `word_size` of `0` or `1` changes nothing.
 ///
 /// # Examples
 /// ```

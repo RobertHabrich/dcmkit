@@ -11,8 +11,8 @@ use crate::net::pdu::{
 /// Why an associate PDU cannot be understood, or asks for what DICOM does not have.
 ///
 /// [`reply`](Self::reply) says what to answer. Offsets count from 0 at the first byte of the PDU,
-/// as those of [`PduError`](crate::net::pdu::PduError) do. No variant carries application information,
-/// credentials, or the content of an unknown item.
+/// as those of [`PduError`](crate::net::pdu::PduError) do. No variant carries application
+/// information, credentials, or the content of an unknown item.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum NegotiationError {

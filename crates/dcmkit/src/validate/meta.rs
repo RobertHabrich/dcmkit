@@ -1,8 +1,8 @@
-//! The File Meta Information of a file (PS3.10 §7.1), for [`validate_file`](crate::validate::validate_file):
-//! whether the file has the Part-10 header at all, how the File Meta Information was encoded,
-//! the File Meta Information Version (0002,0001),
-//! the presence of the elements by their types in PS3.10 Table 7.1-1 (REQ-VAL-0003), their VRs
-//! and VMs (REQ-VAL-0004) and the formats of their values (REQ-VAL-0005). Every finding is in
+//! The File Meta Information of a file (PS3.10 §7.1), for
+//! [`validate_file`](crate::validate::validate_file): whether the file has the Part-10 header at
+//! all, how the File Meta Information was encoded, the File Meta Information Version (0002,0001),
+//! the presence of the elements by their types in PS3.10 Table 7.1-1 (REQ-VAL-0003), their VRs and
+//! VMs (REQ-VAL-0004) and the formats of their values (REQ-VAL-0005). Every finding is in
 //! [`Part::FileMeta`].
 //!
 //! - A file read without File Preamble and DICM Prefix ([`Origin::Raw`]), both Type 1 in Table
@@ -43,9 +43,9 @@
 //!
 //! These findings have the clause `PS3.10 §7.1`, where the types are given, and no module. The
 //! VR and VM of each element are checked against the data dictionary as the data set's
-//! ([`vr_vm`](crate::validate::vr_vm)): UN, which "shall not be used in the File Meta Information", is a
-//! [`Rule::VrMismatch`] for every tag the dictionary knows, those of Table 7.1-1 among them; a tag
-//! (0002,xxxx) it does not know "shall be ignored". Values are checked under the Default
+//! ([`vr_vm`](crate::validate::vr_vm)): UN, which "shall not be used in the File Meta Information",
+//! is a [`Rule::VrMismatch`] for every tag the dictionary knows, those of Table 7.1-1 among them; a
+//! tag (0002,xxxx) it does not know "shall be ignored". Values are checked under the Default
 //! Character Repertoire ([`values`](crate::validate::values)).
 
 use std::borrow::Cow;

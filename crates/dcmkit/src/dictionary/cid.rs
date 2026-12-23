@@ -2,11 +2,11 @@
 //! attribute, such as the codes of De-identification Method Code Sequence (0012,0064), CID 7050.
 //!
 //! The groups are **generated** from the vendored `DocBook` XML of PS3.16 of the pinned edition
-//! ([`EDITION`](crate::dictionary::EDITION)) by `cargo xtask codegen`. Only the groups the library uses are
-//! generated, each a static named by its keyword in `UPPER_SNAKE_CASE`
+//! ([`EDITION`](crate::dictionary::EDITION)) by `cargo xtask codegen`. Only the groups the library
+//! uses are generated, each a static named by its keyword in `UPPER_SNAKE_CASE`
 //! ([`DEIDENTIFICATION_METHOD`] for `DeidentificationMethod`). Rows the generator leaves out (a
 //! row that includes another group, whose codes are not expanded) are listed in
-//! `src/generated/UNPARSED.md` of this crate.
+//! `src/dictionary/generated/UNPARSED.md`.
 //!
 //! # Examples
 //! ```
@@ -19,7 +19,7 @@
 //! assert_eq!(code.meaning, "Basic Application Confidentiality Profile");
 //! ```
 
-// Every generated group's static, and `CONTEXT_GROUPS`, the crate's index of them.
+// Every generated group's static, and `CONTEXT_GROUPS`, the module's index of them.
 pub use crate::dictionary::generated::context_groups::*;
 
 /// A coded concept: a code of a context group, as the Basic Code Sequence Macro conveys it in an

@@ -225,14 +225,15 @@ impl SpecificCharacterSet {
     /// A character the repertoire does not define is [`CharsetError::Unencodable`] at its byte
     /// offset in `text`: nothing is replaced or transliterated. GB18030 encodes all of Unicode;
     /// GBK refuses every character only a four-byte code of GB18030 has. Whether the text is a
-    /// valid value of a VR is not looked at here; see [`Dataset::set_str`](crate::object::Dataset::set_str).
+    /// valid value of a VR is not looked at here; see
+    /// [`Dataset::set_str`](crate::object::Dataset::set_str).
     ///
     /// Under [`CodeExtensions`] the text is taken as one value of a VR other than PN: the escape
     /// sequences return to value 1's sets before each control and at the end, as that type
     /// describes, but not at `^` and `=`, which only PN needs. The typed setters and
-    /// [`DataElement::from_strs`](crate::object::DataElement::from_strs) know the VR and apply PN's rules
-    /// too. Under a single ISO 2022 term no escape sequence is written (PS3.5 §6.1.2.5.4): only
-    /// what value 1's sets have, without one, can be encoded.
+    /// [`DataElement::from_strs`](crate::object::DataElement::from_strs) know the VR and apply PN's
+    /// rules too. Under a single ISO 2022 term no escape sequence is written (PS3.5 §6.1.2.5.4):
+    /// only what value 1's sets have, without one, can be encoded.
     ///
     /// # Examples
     /// ```

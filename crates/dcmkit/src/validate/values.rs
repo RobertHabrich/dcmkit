@@ -47,11 +47,11 @@
 //!   Set, which the library cannot decode; nothing else is checked of it. So is one with a byte
 //!   outside the Default Character Repertoire, or an ESC, where Specific Character Set (0008,0005)
 //!   is absent but may be unread: from a data set or item read in part ([`Dataset::unread_from`],
-//!   and at the top level [`ValidateOptions::stopped_before`](crate::validate::ValidateOptions)), or from
-//!   the one an item would inherit it from. The set that would decode it is not known.
+//!   and at the top level [`ValidateOptions::stopped_before`](crate::validate::ValidateOptions)),
+//!   or from the one an item would inherit it from. The set that would decode it is not known.
 //!
 //! The DA, TM and DT grammars are those of [`Date`], [`Time`] and [`DateTime`] of
-//! `dcmkit-object`, the IS range that of [`parse_integer_string`]. The DS grammar is checked here:
+//! `dcmkit::object`, the IS range that of [`parse_integer_string`]. The DS grammar is checked here:
 //! [`parse_decimal_string`](crate::object::parse_decimal_string) measures its length without the
 //! spaces around the number, and Table 6.2-1 counts the bytes of the value. The UI grammar is
 //! checked here too: [`Uid`](crate::core::Uid) also requires the first component to be 0, 1 or 2,

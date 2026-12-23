@@ -1,7 +1,7 @@
 //! The cost of each message an SCP's [`Operation`] sends: a C-FIND-like operation with many
 //! Pending responses, then the final one, over a connection in memory.
 //!
-//! The service does what the C-FIND SCP of this crate does for each match: it waits in
+//! The service does what the C-FIND SCP of this library does for each match: it waits in
 //! `tokio::select!` for a C-CANCEL beside the next match ([`Operation::cancelled`]), which
 //! receives from the association, and then sends the match with [`Operation::respond`]. The peer
 //! sends the request, and receives every response, reading its data set to the end.
@@ -11,8 +11,8 @@
 //! data set (and without the sub-operations), which leaves the overhead of a message alone. The
 //! throughput is in messages, the responses of one operation.
 //!
-//! Run with `cargo bench -p dcmkit-services --bench operation`. Under `cargo test`, which runs
-//! each benchmark once, as a test, an operation has ten Pending responses.
+//! Run with `cargo bench -p dcmkit --features tokio --bench operation`. Under `cargo test`,
+//! which runs each benchmark once, as a test, an operation has ten Pending responses.
 
 use std::net::SocketAddr;
 use std::sync::Arc;

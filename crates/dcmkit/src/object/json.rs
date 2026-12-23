@@ -142,10 +142,11 @@ pub enum Reason {
     /// (PS3.18 §F.2.3). This holds for an escape sequence followed by no character too, and for
     /// one whose characters a declared set also has.
     ///
-    /// Decoding accepts such an escape sequence (see [`CodeExtensions`](crate::object::CodeExtensions)),
-    /// and leniently the value is written as decoded if its text encodes back in the declared
-    /// sets, as [`JsonDecoder`] encodes it; if not, the element is written as `UN` with its value
-    /// field as `InlineBinary`, or with [`Json::lossless`] under its own VR.
+    /// Decoding accepts such an escape sequence (see
+    /// [`CodeExtensions`](crate::object::CodeExtensions)), and leniently the value is written as
+    /// decoded if its text encodes back in the declared sets, as [`JsonDecoder`] encodes it; if
+    /// not, the element is written as `UN` with its value field as `InlineBinary`, or with
+    /// [`Json::lossless`] under its own VR.
     #[error(
         "value {index} has an escape sequence at byte {offset} for a character set that (0008,0005) does not declare"
     )]

@@ -239,8 +239,8 @@ fn fragment_len(peer_maximum: Option<NonZeroU32>, own: u32) -> Result<usize, Fra
 
 /// Appends a P-DATA-TF PDU (PS3.8 §9.3.5) with one fragment, given in `pieces`.
 ///
-/// Not by way of [`pdu::encode`](crate::net::pdu::encode): that takes header and fragment as one slice,
-/// for which every fragment would have to be copied once more.
+/// Not by way of [`pdu::encode`](crate::net::pdu::encode): that takes header and fragment as one
+/// slice, for which every fragment would have to be copied once more.
 fn write_pdu(context_id: u8, control_header: u8, pieces: &[&[u8]], out: &mut Vec<u8>) {
     let fragment_len: usize = pieces.iter().map(|piece| piece.len()).sum();
     #[allow(

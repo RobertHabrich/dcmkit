@@ -1,7 +1,6 @@
 //! Reading Part-10 DICOM files (PS3.10 §7).
 //!
-//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::parser`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
+//! The [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
 //!
 //! [`read_file`] parses the 128-byte preamble, the `DICM` magic, the File Meta Information group,
 //! and the main data set into an in-memory [`DicomFile`]. It is built on [`TokenReader`], a
@@ -29,7 +28,7 @@
 //! Reading is lenient about departures from the encoding rules that it can work around, such as
 //! odd value lengths (PS3.5 §7.1.1) or a deflated data set whose stream of odd length lacks its
 //! trailing NULL byte (PS3.5 Annex A.5): each is recorded as a
-//! [`crate::encoding::ConformanceWarning`] in
+//! [`encoding::ConformanceWarning`] in
 //! [`DicomFile::warnings`](crate::object::DicomFile::warnings), with its byte offset and tag, and
 //! reading goes on. [`ReadOptions::strict`] makes it [`ParseError::NonConformant`] instead.
 //!
@@ -77,6 +76,8 @@
 //! its values, and says what a trip there and back keeps (PS3.5 §7.3, §6.2.2, Annex A.1–A.3,
 //! A.5); [`transcode_dataset`] converts a bare data set so, one that travels without File Meta
 //! Information, such as that of a DIMSE message.
+//!
+//! [`encoding::ConformanceWarning`]: crate::encoding::ConformanceWarning
 
 mod diagnostic;
 pub mod dicomdir;

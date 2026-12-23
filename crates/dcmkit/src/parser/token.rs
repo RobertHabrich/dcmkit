@@ -158,7 +158,7 @@ struct Frame {
 /// out as encoded; for a big-endian stream [`read_value_le`](Self::read_value_le) converts
 /// binary values to the library's little-endian convention (PS3.5 §7.3). For Deflated Explicit
 /// VR Little Endian the reader expects the already inflated bytes (see
-/// [`crate::encoding::inflate`]); it does not inflate.
+/// [`encoding::inflate`]); it does not inflate.
 ///
 /// # Examples
 /// ```
@@ -176,6 +176,8 @@ struct Frame {
 /// assert_eq!(tokens.next_token()?, None);
 /// # Ok::<(), dcmkit::parser::TokenError>(())
 /// ```
+///
+/// [`encoding::inflate`]: crate::encoding::inflate
 #[derive(Debug, Clone)]
 pub struct TokenReader<'a> {
     tokens: Tokens<SliceSource<'a>>,

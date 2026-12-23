@@ -14,12 +14,12 @@
 //! - [`StoreScu`] does both: [`StoreScu::run`] sends a list of instances over as many
 //!   associations as it takes, and gives what became of each as an [`Outcome`].
 //!
-//! As SCP, [`Storage`] is the [`Service`](crate::services::scp::Service) of an [`Scp`](crate::services::scp::Scp)
-//! that receives C-STOREs, by default for every Storage SOP Class of the registry in every
-//! transfer syntax, and gives each instance to a [`StoreHandler`], an `async fn` of the
-//! application, as it arrives: its data set is read as a stream ([`Received::data`]), never
-//! decoded nor encoded again, so that what is not conformant survives. The handler answers with
-//! the status of PS3.4 Table B.2-1, as a [`StoreResponse`].
+//! As SCP, [`Storage`] is the [`Service`](crate::services::scp::Service) of an
+//! [`Scp`](crate::services::scp::Scp) that receives C-STOREs, by default for every Storage SOP
+//! Class of the registry in every transfer syntax, and gives each instance to a [`StoreHandler`],
+//! an `async fn` of the application, as it arrives: its data set is read as a stream
+//! ([`Received::data`]), never decoded nor encoded again, so that what is not conformant survives.
+//! The handler answers with the status of PS3.4 Table B.2-1, as a [`StoreResponse`].
 //!
 //! - [`Directory`], the default handler, writes each instance into a directory as a Part-10 file,
 //!   with its File Meta Information (PS3.10 §7.1) and the data set byte for byte. A partly
@@ -45,8 +45,8 @@
 //! # Examples
 //!
 //! An instance built in memory, sent to a Storage SCP of the application's own, a
-//! [`Service`](crate::services::scp::Service) (a [`StoreHandler`] for [`Storage`] does the same in fewer
-//! lines):
+//! [`Service`](crate::services::scp::Service) (a [`StoreHandler`] for [`Storage`] does the same in
+//! fewer lines):
 //!
 //! ```
 //! use dcmkit::core::Uid;

@@ -269,7 +269,8 @@ impl<'a> Dataset<'a> {
     /// element needs; that takes no character set. An empty value among others stays, as
     /// [`split_values`](crate::object::split_values) reads it, in a VR with a form too:
     /// [`strings`](DataElement::strings) reads it back empty, and a typed accessor such as
-    /// [`decimals`](DataElement::decimals) reports it as [`ValueError::Parse`](crate::object::ValueError).
+    /// [`decimals`](DataElement::decimals) reports it as
+    /// [`ValueError::Parse`](crate::object::ValueError).
     ///
     /// A value of only spaces is refused for AE, AS, DA, DS, DT, IS, TM and UI. In any other VR it
     /// is stored as given: a field that is not empty and reads as no values.
@@ -571,8 +572,8 @@ impl<'a> Dataset<'a> {
     /// in and what this data set's items inherit (PS3.3 §C.12.1.1.2).
     ///
     /// This **never transcodes**: the values already here keep their bytes, and now read under the
-    /// new set. Set the character set first. [`DatasetBuilder`](crate::object::DatasetBuilder) fixes it at
-    /// construction for this reason.
+    /// new set. Set the character set first. [`DatasetBuilder`](crate::object::DatasetBuilder)
+    /// fixes it at construction for this reason.
     ///
     /// [`SpecificCharacterSet::Default`] removes the element, as absent means the default
     /// repertoire; in an item that inherits another set, it leaves the element empty instead,

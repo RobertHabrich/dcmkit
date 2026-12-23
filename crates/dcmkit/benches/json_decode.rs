@@ -2,7 +2,7 @@
 //! (`JsonDecoder::dataset`) and from an `io::Read` (`JsonDecoder::read_dataset`), on documents of
 //! about 10 MB of three shapes: one large `InlineBinary`, many small attributes, and one long UT.
 //!
-//! Run with `cargo bench -p dcmkit-object --bench json_decode`. Under `cargo test`, which runs
+//! Run with `cargo bench -p dcmkit --bench json_decode`. Under `cargo test`, which runs
 //! each benchmark once, as a test, the documents are a thousandth of that size.
 
 use std::hint::black_box;

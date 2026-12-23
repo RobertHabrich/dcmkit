@@ -1,6 +1,6 @@
 //! Writing a Media Storage Directory (DICOMDIR): [`DirectoryBuilder`] builds one from a tree of
 //! directory records, each file it references named by a [`FileId`] (PS3.3 Annex F, PS3.10 §8).
-//! [`crate::object::dicomdir::Directory`] reads one back.
+//! [`object::dicomdir::Directory`] reads one back.
 //!
 //! # The record offsets
 //! A DICOMDIR links its directory records, the items of the Directory Record Sequence (0004,1220),
@@ -16,6 +16,8 @@
 //! 2. `Links::patch`: once the data set is encoded, the position of each named record's Item tag
 //!    in the output written into the offset's 4-byte value, which the encoder recorded in a
 //!    `Placement`. The value is a UL of fixed width, so writing it moves nothing else.
+//!
+//! [`object::dicomdir::Directory`]: crate::object::dicomdir::Directory
 
 mod builder;
 mod file_id;

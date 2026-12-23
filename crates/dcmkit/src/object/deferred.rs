@@ -67,8 +67,8 @@ impl ByteRange {
 /// A value left unread: where it is, and the byte order it is encoded in there, which is that of
 /// the data set or item that holds it (PS3.5 §7.3, §6.2.2).
 ///
-/// [`DataElement::load`](crate::object::DataElement::load) reads it and converts it to the little-endian
-/// byte order the object model holds values in.
+/// [`DataElement::load`](crate::object::DataElement::load) reads it and converts it to the
+/// little-endian byte order the object model holds values in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeferredValue {
     /// Where the value is in the source.

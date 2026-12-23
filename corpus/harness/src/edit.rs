@@ -1,8 +1,8 @@
 //! Minimal-change edits of every corpus file (REQ-PARSE-0014), checked by `dcmkit-edit-oracle`,
-//! the oracle `crates/dcmkit-parser/tests/edit_property.rs` draws edits for: an edit changes only
-//! the element edited and the length fields enclosing it, by the change in size, and with no
-//! edit, or an edit that changes nothing, the file comes back byte for byte. The property test
-//! sees the corpus only where its cache is; this runs on every file, in CI's corpus job.
+//! the oracle `crates/dcmkit/tests/integration/parser/edit_property.rs` draws edits for: an edit
+//! changes only the element edited and the length fields enclosing it, by the change in size, and
+//! with no edit, or an edit that changes nothing, the file comes back byte for byte. The property
+//! test sees the corpus only where its cache is; this runs on every file, in CI's corpus job.
 //!
 //! Each Part-10 file gets the trials of [`TRIALS`], their edits drawn from its SHA-256, so the same
 //! on every run. A refusal passes only where the oracle works out that the editor must refuse, and

@@ -1,6 +1,6 @@
-//! The evaluation of conditions: of Type 1C and 2C attributes ([`crate::iod::Attribute::condition`],
-//! PS3.5 §7.4.2, §7.4.4), of macro inclusions ([`crate::iod::Inclusion::condition`], PS3.3 §5.4)
-//! and of Conditional modules ([`crate::iod::Usage::Conditional`], PS3.3 §A.1.3.2).
+//! The evaluation of conditions: of Type 1C and 2C attributes ([`iod::Attribute::condition`],
+//! PS3.5 §7.4.2, §7.4.4), of macro inclusions ([`iod::Inclusion::condition`], PS3.3 §5.4)
+//! and of Conditional modules ([`iod::Usage::Conditional`], PS3.3 §A.1.3.2).
 //!
 //! A condition is the standard's text. This evaluator [reads](read) a few forms of it, and gives
 //! [`Truth::Unknown`] for every other text. A text is read whole, or, where its joints are sure,
@@ -278,8 +278,8 @@
 //! "at the image level" and "of the SOP Instance including this Module" name the top level.
 //!
 //! A clause about a module or section is about the IOD's module of that name or section, by what
-//! [`Modules`] knows of it: [`presence`](crate::validate::presence) has a Mandatory module present, and a
-//! Conditional or User Option one present or absent by whether it counts as present.
+//! [`Modules`] knows of it: [`presence`](crate::validate::presence) has a Mandatory module present,
+//! and a Conditional or User Option one present or absent by whether it counts as present.
 //!
 //! # Items and frames
 //! A condition in the items of a sequence knows where its item is ([`Context::item`]): the
@@ -500,6 +500,10 @@
 //! nothing, so an empty Scanning Sequence (reported as itself) forbids no Inversion Time, nor an
 //! empty Table Motion (0018,1134) a Table Vertical Increment (0018,1135). The tests of whether
 //! the attribute has a value at all, and of its presence, read the same either way.
+//!
+//! [`iod::Attribute::condition`]: crate::iod::Attribute::condition
+//! [`iod::Inclusion::condition`]: crate::iod::Inclusion::condition
+//! [`iod::Usage::Conditional`]: crate::iod::Usage::Conditional
 
 use std::cell::RefCell;
 use std::collections::HashMap;

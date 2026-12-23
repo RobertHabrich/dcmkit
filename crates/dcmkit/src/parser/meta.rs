@@ -39,14 +39,14 @@ pub(in crate::parser) struct MetaExtent {
 }
 
 /// Finds where the File Meta Information of `source` ends, which starts at `start`: after the
-/// File Preamble and `DICM` prefix of a Part-10 file ([`META_START`](crate::parser::META_START)), or at
-/// the start of a bare data set led by group 0002. By its Group Length (0002,0000) if that is its first element, holding four
-/// bytes or more, and the group reads as Explicit VR Little Endian exactly up to where it says;
-/// else, the group being damaged, at the first element of another group, read in Explicit VR
-/// Little Endian, or in Implicit VR Little Endian if its first element, of group 0002, does not
-/// read as Explicit VR (its VR is no VR). One that begins with another group is empty, in the
-/// encoding the standard gives it; one that no other group follows ends with the input, unless
-/// its Group Length says it goes on past it, which a group cut short does.
+/// File Preamble and `DICM` prefix of a Part-10 file ([`META_START`](crate::parser::META_START)),
+/// or at the start of a bare data set led by group 0002. By its Group Length (0002,0000) if that is
+/// its first element, holding four bytes or more, and the group reads as Explicit VR Little Endian
+/// exactly up to where it says; else, the group being damaged, at the first element of another
+/// group, read in Explicit VR Little Endian, or in Implicit VR Little Endian if its first element,
+/// of group 0002, does not read as Explicit VR (its VR is no VR). One that begins with another
+/// group is empty, in the encoding the standard gives it; one that no other group follows ends with
+/// the input, unless its Group Length says it goes on past it, which a group cut short does.
 ///
 /// Only headers are read, values skipped, and every length is checked against the source before
 /// it is acted on. The position is left unknown.

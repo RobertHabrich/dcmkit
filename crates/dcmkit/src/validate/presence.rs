@@ -28,7 +28,7 @@
 //!   component and component group delimiters (`^`, `=`) and spaces alone;
 //! - Type 2 absent: [`Rule::TypeTwoAbsent`];
 //! - Type 1C and 2C absent: by what the attribute's condition
-//!   ([`crate::iod::Attribute::condition`]) gives on the data set or item the attribute is in: it
+//!   ([`iod::Attribute::condition`]) gives on the data set or item the attribute is in: it
 //!   holds, [`Rule::TypeOneAbsent`] and [`Rule::TypeTwoAbsent`], as Type 1 and 2 (§7.4.2,
 //!   §7.4.4); it does not, nothing; it is not known, [`Rule::UnverifiedCondition`]. A Type 1C
 //!   present without a value: [`Rule::TypeOneEmpty`], since a Type 1C attribute, when present,
@@ -74,7 +74,7 @@
 //! The items of a sequence that is present are checked against the rows of the table that
 //! describe them, recursively, whatever the sequence's own type (§7.4.6).
 //!
-//! A macro a table includes under a condition (PS3.3 §5.4; [`crate::iod::Inclusion::condition`])
+//! A macro a table includes under a condition (PS3.3 §5.4; [`iod::Inclusion::condition`])
 //! is checked by what the condition gives on the data set or item the inclusion is in
 //! ([`condition`](crate::validate::condition) reads its few forms):
 //! - it holds: the macro is checked as any other;
@@ -106,14 +106,14 @@
 //! permissive row winning.
 //!
 //! The walk checks the values of the attributes it meets against their rows' Enumerated Values and
-//! Defined Terms too ([`enumerated`](crate::validate::enumerated), REQ-VAL-0006), once the walk of the module
-//! is done: an attribute that rows under inclusions of unknown condition describe in the same data
-//! set or item is one of alternatives, whose value need be in the lists of one of those rows only
-//! (see [`Walk::flush_values`]). A Conditional or User Option module that holds only attributes
-//! other modules of the IOD list too does not count as present (above), so neither its presence
-//! nor its values are checked, unless it is Conditional and its condition holds. Beyond those
-//! that share all with Mandatory modules, five module uses are so left unchecked, presence and
-//! lists: the X-Ray Filtration Module (U) in the DX, MG and IO IODs; and the Enhanced
+//! Defined Terms too ([`enumerated`](crate::validate::enumerated), REQ-VAL-0006), once the walk of
+//! the module is done: an attribute that rows under inclusions of unknown condition describe in the
+//! same data set or item is one of alternatives, whose value need be in the lists of one of those
+//! rows only (see [`Walk::flush_values`]). A Conditional or User Option module that holds only
+//! attributes other modules of the IOD list too does not count as present (above), so neither its
+//! presence nor its values are checked, unless it is Conditional and its condition holds. Beyond
+//! those that share all with Mandatory modules, five module uses are so left unchecked, presence
+//! and lists: the X-Ray Filtration Module (U) in the DX, MG and IO IODs; and the Enhanced
 //! Contrast/Bolus Module (U) in the Legacy Converted Enhanced CT and MR Image IODs. The RT Beams
 //! and RT Ion Beams Salvage Record Modules (C) of the RT Beams and RT Ion Beams Treatment Record
 //! IODs, "Required if Treatment Record Content Origin (300A,0709) is present and has Value USER"
@@ -141,8 +141,8 @@
 //! Of a data set read in part, what was not read is not absent ([`unread`]). Each level tells
 //! from which tag on it may be unread by its mark ([`Dataset::unread_from`]); the top level also
 //! by the tag the options say the reading stopped before
-//! ([`ValidateOptions::stopped_before`](crate::validate::ValidateOptions::stopped_before)), the lower of
-//! the two counting:
+//! ([`ValidateOptions::stopped_before`](crate::validate::ValidateOptions::stopped_before)), the
+//! lower of the two counting:
 //! - an attribute at or after that tag that the level does not hold may be unread: its absence is
 //!   not reported, whatever its type, and a condition that tests it is not known ([`condition`]
 //!   has it at its levels);
@@ -159,7 +159,11 @@
 //! A repeating-group attribute, such as Overlay Rows `(60xx,0010)` (PS3.5 §7.6), is checked in
 //! every group of the range that the data set holds an element of: a module of such attributes is
 //! checked once per overlay. The range is the even groups 6000 to 601E (PS3.5 §7.6,
-//! [`crate::iod::Attribute::matches`]): an element of group 6020 is no overlay's.
+//! [`iod::Attribute::matches`]): an element of group 6020 is no overlay's.
+//!
+//! [`iod::Attribute::condition`]: crate::iod::Attribute::condition
+//! [`iod::Inclusion::condition`]: crate::iod::Inclusion::condition
+//! [`iod::Attribute::matches`]: crate::iod::Attribute::matches
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -573,9 +577,11 @@ const ITEM_GROUP: u16 = 0xFFFE;
 const MODULES_NAMED: usize = 3;
 
 /// The modules of the tables, those of the composite IODs of PS3.3 Annex A
-/// ([`crate::iod::iods`]), that list `tag` at their top level (macro inclusions expanded), in the
+/// ([`iod::iods`]), that list `tag` at their top level (macro inclusions expanded), in the
 /// order of the IODs and of their module tables. The other modules of PS3.3, such as those of
 /// patients, visits and procedures (§C.2–§C.4) or of printing (§C.13), are not in the tables.
+///
+/// [`iod::iods`]: crate::iod::iods
 fn modules_listing(tag: Tag) -> &'static [&'static Module] {
     static INDEX: OnceLock<HashMap<Tag, Vec<&'static Module>>> = OnceLock::new();
     let index = INDEX.get_or_init(|| {

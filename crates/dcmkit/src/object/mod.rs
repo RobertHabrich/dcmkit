@@ -1,7 +1,6 @@
 //! In-memory DICOM object model.
 //!
-//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::object`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
+//! The [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
 //!
 //! [`Dataset`] holds [`DataElement`]s keyed and iterated in ascending tag order; a sequence
 //! element's [`Value`] holds its items as nested data sets (PS3.5 §7.5), and encapsulated Pixel
@@ -58,7 +57,7 @@
 //!
 //! # Features
 //!
-//! All off by default; without them the crate has no date-time dependency.
+//! Off by default; without it the library has no date-time dependency.
 //!
 //! - `jiff`: conversions between [`Date`], [`Time`], [`DateTime`] and the
 //!   [`jiff`](https://docs.rs/jiff/1) crate's `civil::Date`, `civil::Time`, `civil::DateTime` and

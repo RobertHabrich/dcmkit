@@ -408,8 +408,8 @@ impl<M: Mapping> Deidentifier<M> {
     ///   (0002,0026) to (0002,0028), the RTV elements (0002,0031) to (0002,0038), the private
     ///   information (0002,0100) and (0002,0102), and elements this edition does not know;
     /// - Implementation Class UID (0002,0012) and Implementation Version Name (0002,0013) are
-    ///   this library's ([`crate::parser::IMPLEMENTATION_CLASS_UID`],
-    ///   [`crate::parser::IMPLEMENTATION_VERSION_NAME`]);
+    ///   this library's ([`parser::IMPLEMENTATION_CLASS_UID`],
+    ///   [`parser::IMPLEMENTATION_VERSION_NAME`]);
     /// - Media Storage SOP Instance UID is replaced through the same mapping, so that it stays the
     ///   data set's SOP Instance UID (unless the profile retains UIDs, PS3.15 Table E.1-1).
     ///
@@ -419,6 +419,9 @@ impl<M: Mapping> Deidentifier<M> {
     /// # Errors
     /// As [`deidentify`](Self::deidentify); the file is changed only once its data set is
     /// de-identified.
+    ///
+    /// [`parser::IMPLEMENTATION_CLASS_UID`]: crate::parser::IMPLEMENTATION_CLASS_UID
+    /// [`parser::IMPLEMENTATION_VERSION_NAME`]: crate::parser::IMPLEMENTATION_VERSION_NAME
     pub fn deidentify_file(&mut self, file: &mut DicomFile<'_>) -> Result<(), DeidError> {
         if is_directory(&file.meta) {
             return Err(DeidError::Directory);

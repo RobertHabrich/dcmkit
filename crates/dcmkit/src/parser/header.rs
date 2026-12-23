@@ -20,9 +20,9 @@ pub struct FileHeader {
     /// The File Preamble of a Part-10 file; all zeros for a bare data set, as
     /// [`DicomFile::preamble`] has it.
     pub preamble: [u8; DicomFile::PREAMBLE_LEN],
-    /// The File Meta Information, as [`read_file_from`](crate::parser::read_file_from) gives it for the
-    /// same file: a damaged group as it was read, and for a bare data set that names no transfer
-    /// syntax, the Transfer Syntax UID (0002,0010) the reader adds.
+    /// The File Meta Information, as [`read_file_from`](crate::parser::read_file_from) gives it for
+    /// the same file: a damaged group as it was read, and for a bare data set that names no
+    /// transfer syntax, the Transfer Syntax UID (0002,0010) the reader adds.
     pub meta: FileMeta<'static>,
     /// Whether the file is a Part-10 file or a bare data set, as
     /// [`read_file_from`](crate::parser::read_file_from) gives it for the same file.
@@ -40,11 +40,11 @@ pub struct FileHeader {
 /// Information, and where its data set starts, but none of the data set.
 ///
 /// The source is rewound to its start, and the File Meta Information is found and read as
-/// [`read_file_from`](crate::parser::read_file_from) finds and reads it: a damaged one (its Group Length
-/// (0002,0000) wrong or missing, the group in Implicit VR, REQ-PARSE-0017) up to the first
+/// [`read_file_from`](crate::parser::read_file_from) finds and reads it: a damaged one (its Group
+/// Length (0002,0000) wrong or missing, the group in Implicit VR, REQ-PARSE-0017) up to the first
 /// element of another group, with a warning, and with [`ReadOptions::allow_raw`] a bare data set
-/// too, whose leading group 0002, if it has one, is its File Meta Information. Of the options,
-/// only [`allow_raw`](ReadOptions::allow_raw), [`strict`](ReadOptions::strict) and the
+/// too, whose leading group 0002, if it has one, is its File Meta Information. Of the options, only
+/// [`allow_raw`](ReadOptions::allow_raw), [`strict`](ReadOptions::strict) and the
 /// [`limits`](ReadOptions::limits) are of use here.
 ///
 /// The transfer syntax the File Meta Information names is not resolved: one the library cannot

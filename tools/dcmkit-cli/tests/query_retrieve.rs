@@ -1,4 +1,4 @@
-//! `dcmkit find`, `move` and `get` against the Query/Retrieve SCPs of `dcmkit-services` in the
+//! `dcmkit find`, `move` and `get` against the Query/Retrieve SCPs of `dcmkit::services` in the
 //! test process: matches and none, sub-operations that all succeed and some that fail, the
 //! instances written into a directory, refusals, and the exit statuses.
 

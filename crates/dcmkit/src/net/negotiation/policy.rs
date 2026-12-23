@@ -124,9 +124,10 @@ impl Acceptor {
     /// Announces this as the longest P-DATA-TF PDU we receive, or with `None` that there is no
     /// maximum (PS3.8 Annex D.1).
     ///
-    /// Default: [`PduLimits::DEFAULT_MAX_DATA_LEN`](crate::net::pdu::PduLimits::DEFAULT_MAX_DATA_LEN).
-    /// Received PDUs are measured with [`PduLimits::max_data_len`](crate::net::pdu::PduLimits), which
-    /// should not be less than what is announced here.
+    /// Default:
+    /// [`PduLimits::DEFAULT_MAX_DATA_LEN`](crate::net::pdu::PduLimits::DEFAULT_MAX_DATA_LEN).
+    /// Received PDUs are measured with [`PduLimits::max_data_len`](crate::net::pdu::PduLimits),
+    /// which should not be less than what is announced here.
     #[must_use]
     pub const fn with_maximum_length(mut self, maximum_length: Option<NonZeroU32>) -> Self {
         self.maximum_length = maximum_length;

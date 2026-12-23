@@ -1,9 +1,6 @@
 //! DICOM File-sets: the directory records of a DICOMDIR filled from the instances of a set of
 //! files (PS3.3 Annex F, PS3.10 §8).
 //!
-//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::fileset`.
-//!
 //! A [`FileSetBuilder`] takes the files of a File-set one at a time, each with the File ID it has
 //! there, and files each under the PATIENT, STUDY and SERIES records it belongs to: by Patient ID
 //! (0010,0020), Study Instance UID (0020,000D) and Series Instance UID (0020,000E). Each instance
@@ -12,7 +9,7 @@
 //! (0004,1500), Referenced SOP Class UID in File (0004,1510), Referenced SOP Instance UID in File
 //! (0004,1511) and Referenced Transfer Syntax UID in File (0004,1512) that reference the file
 //! (PS3.3 Table F.3-3). Then [`FileSetBuilder::finish`] gives the [`DirectoryBuilder`] of
-//! `dcmkit-parser` that writes the DICOMDIR.
+//! `dcmkit::parser` that writes the DICOMDIR.
 //!
 //! Nothing is invented: an instance that lacks a Type 1 key, whose SOP Class has no record type,
 //! or that contradicts an instance filed before is refused with an [`InstanceError`], and adds
@@ -194,7 +191,7 @@ struct Plan {
 
 /// Builds the directory of a File-set from its files: a PATIENT, STUDY and SERIES record for each
 /// patient, study and series, and a record for each instance under them, its keys taken from the
-/// instance by PS3.3 §F.5 (see the [crate documentation](crate)).
+/// instance by PS3.3 §F.5 (see the [module documentation](crate::fileset)).
 ///
 /// Each record of the PATIENT, STUDY and SERIES level takes its keys from the first instance filed
 /// under it; those of later instances are not compared with them. An instance of a type that

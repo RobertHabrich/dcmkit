@@ -1,7 +1,7 @@
 //! What a peer may claim.
 
-/// Bounds on the PDUs [`decode`](crate::net::pdu::decode) accepts, so that a hostile peer cannot make
-/// the caller collect gigabytes (REQ-NET-0001).
+/// Bounds on the PDUs [`decode`](crate::net::pdu::decode) accepts, so that a hostile peer cannot
+/// make the caller collect gigabytes (REQ-NET-0001).
 ///
 /// The lengths compare with the PDU-length field, which does not count the 6 bytes up to its own
 /// end. They are checked as soon as that field has arrived, and a PDU of exactly the limit is

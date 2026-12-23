@@ -1,12 +1,10 @@
 //! Validation of a DICOM data set against the Information Object Definition of its SOP Class
 //! (PS3.3 Annex A), reported as structured findings (REQ-VAL-0007).
 //!
-//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::validate`. The IOD, module and attribute tables it checks against are those of
-//! [`crate::iod`].
+//! The IOD, module and attribute tables it checks against are those of [`iod`].
 //!
 //! [`validate`] finds the IOD from the data set's SOP Class UID (0008,0016)
-//! ([`crate::iod::iod_for_sop_class`]); [`validate_file`] does so for the data set of a
+//! ([`iod::iod_for_sop_class`]); [`validate_file`] does so for the data set of a
 //! [`DicomFile`], and, when the data set has no (0008,0016), as a DICOMDIR has none, from the
 //! Media Storage SOP Class UID (0002,0002) of its File Meta Information (PS3.10 §7.1), reporting
 //! the two when they differ; [`validate_against`] takes the IOD. [`validate_with`],
@@ -85,7 +83,7 @@
 //! A private dictionary is the one `ValidateOptions::with_private_dictionary` gives, or the
 //! description of its private data elements the data set carries, the Private Data Element
 //! Characteristics Sequence (0008,0300) of the SOP Common Module (PS3.3 §C.12.1.1.7), read as a
-//! [`crate::object::InBandPrivateDictionary`] unless
+//! [`object::InBandPrivateDictionary`] unless
 //! `ValidateOptions::with_in_band_private_dictionary(false)` turns that off. The given dictionary
 //! wins: an element is looked up in the data set's own only where the given one has no entry. A
 //! VR or VM mismatch against an entry of the given dictionary is a
@@ -124,7 +122,7 @@
 //! (0002,0000) the group does not end at ([`Rule::FileMetaGroupLengthMismatch`]), both errors.
 //!
 //! The value of each attribute of the IOD's modules against the Enumerated Values and Defined
-//! Terms its module or macro gives it in PS3.3 ([`crate::iod::ValueSet`]; PS3.5 §6.3), along the
+//! Terms its module or macro gives it in PS3.3 ([`iod::ValueSet`]; PS3.5 §6.3), along the
 //! modules the presence checks walk, nested sequence items included, so only with an IOD: a value
 //! none of the Enumerated Values for its position is an error, one none of the Defined Terms a
 //! warning, implementers being allowed to add to those. Each value of a multi-valued element is
@@ -132,7 +130,7 @@
 //! (and for AE, CS, LO and SH its leading spaces), a number by its value, and an empty value not
 //! at all; an attribute that several modules list is checked against the lists of each, and is
 //! reported once per rule. Lists PS3.3 gives under a condition are not in the tables, and are not
-//! checked (see `src/generated/UNPARSED.md` of `dcmkit-iod`). By this validator's policy, a
+//! checked (see `src/iod/generated/UNPARSED.md`). By this validator's policy, a
 //! Conditional or User Option module that holds only attributes other modules of the IOD list
 //! too is not held, so its lists are not checked; and an attribute that two rows of one module
 //! describe in the same data set or item under macro inclusions whose conditions are not known
@@ -202,6 +200,11 @@
 //! assert!(report.to_json().contains(r#""rule":"V0103""#));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! [`iod`]: crate::iod
+//! [`iod::iod_for_sop_class`]: crate::iod::iod_for_sop_class
+//! [`object::InBandPrivateDictionary`]: crate::object::InBandPrivateDictionary
+//! [`iod::ValueSet`]: crate::iod::ValueSet
 
 mod collect;
 mod condition;
@@ -231,7 +234,7 @@ pub use report::Report;
 use crate::validate::collect::Collector;
 
 /// Validates `dataset` against the IOD its SOP Class UID (0008,0016) names
-/// ([`crate::iod::iod_for_sop_class`]), with the default [`ValidateOptions`].
+/// ([`iod::iod_for_sop_class`]), with the default [`ValidateOptions`].
 ///
 /// When the data set has no readable SOP Class UID the report has one [`Rule::NoSopClass`]
 /// finding, an error; when the UID names no IOD of the tables, one warning: a
@@ -245,6 +248,8 @@ use crate::validate::collect::Collector;
 /// A data set read from a Part-10 file is better validated with [`validate_file`], which also
 /// finds the IOD of a data set without (0008,0016), such as a DICOMDIR, from the File Meta
 /// Information.
+///
+/// [`iod::iod_for_sop_class`]: crate::iod::iod_for_sop_class
 #[must_use]
 pub fn validate(dataset: &Dataset<'_>) -> Report {
     validate_with(dataset, &ValidateOptions::default())
@@ -283,18 +288,19 @@ pub fn validate_with(dataset: &Dataset<'_>, options: &ValidateOptions<'_>) -> Re
 ///   [`Rule::NoPart10Header`] finding, an error (PS3.10 §7.1); without File Meta Information
 ///   elements at its start either, nothing more of the File Meta Information is checked.
 /// - When the file's read warnings say its File Meta Information was read in Implicit VR Little
-///   Endian ([`WarningKind::FileMetaNotExplicitVrLittleEndian`](crate::encoding::WarningKind::FileMetaNotExplicitVrLittleEndian)),
-///   a [`Rule::FileMetaNotExplicitVrLittleEndian`] finding, an error (PS3.10 §7.1), with the
-///   empty path.
+///   Endian
+///   ([`WarningKind::FileMetaNotExplicitVrLittleEndian`](crate::encoding::WarningKind::FileMetaNotExplicitVrLittleEndian)),
+///   a [`Rule::FileMetaNotExplicitVrLittleEndian`] finding, an error (PS3.10 §7.1), with the empty
+///   path.
 /// - When they say the group does not end where its File Meta Information Group Length
 ///   (0002,0000) says
 ///   ([`WarningKind::FileMetaGroupLengthMismatch`](crate::encoding::WarningKind::FileMetaGroupLengthMismatch)),
-///   and the File Meta Information still holds (0002,0000) with the value the warning declares,
-///   a [`Rule::FileMetaGroupLengthMismatch`] finding about it, an error (PS3.10 §7.1, Table
-///   7.1-1). A file built in memory has no read warnings: the writer encodes its File Meta
-///   Information as PS3.10 §7.1 has it, its Group Length computed. Nor has a file read strictly:
-///   a strict recovering read keeps these departures in its diagnostics (P0304 to P0306), which
-///   a [`DicomFile`] does not hold, and a strict read that does not recover refuses the file. So
+///   and the File Meta Information still holds (0002,0000) with the value the warning declares, a
+///   [`Rule::FileMetaGroupLengthMismatch`] finding about it, an error (PS3.10 §7.1, Table 7.1-1). A
+///   file built in memory has no read warnings: the writer encodes its File Meta Information as
+///   PS3.10 §7.1 has it, its Group Length computed. Nor has a file read strictly: a strict
+///   recovering read keeps these departures in its diagnostics (P0304 to P0306), which a
+///   [`DicomFile`] does not hold, and a strict read that does not recover refuses the file. So
 ///   these findings, and the [`Rule::TypeOneAbsent`] about an absent (0002,0000) below, come only
 ///   from a lenient read's warnings.
 /// - When the File Meta Information Version (0002,0001) is present and not two bytes with bit 0

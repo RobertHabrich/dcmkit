@@ -12,8 +12,8 @@ use crate::core::Vr;
 use bytemuck::Pod;
 
 /// A numeric type a binary VR is made of: fixed size, read from and written to little-endian
-/// bytes. `pub` only to seal [`NumericValue`](crate::object::NumericValue): this module is private, so no
-/// other crate can name or implement it.
+/// bytes. `pub` only to seal [`NumericValue`](crate::object::NumericValue): this module is private,
+/// so no other crate can name or implement it.
 #[allow(unreachable_pub, reason = "the seal of a public trait")]
 pub trait LeValue: Pod {
     /// The VRs whose values are of this type (PS3.5 Table 6.2-1), for reading and writing alike.

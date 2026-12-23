@@ -1,7 +1,6 @@
 //! DICOM data-element encoding and decoding.
 //!
-//! Part of [dcmkit](https://roberthabrich.github.io/dcmkit/api/dcmkit/), which re-exports it as
-//! `dcmkit::encoding`; the [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
+//! The [user guide](https://roberthabrich.github.io/dcmkit/) shows it in use.
 
 mod byte_order;
 mod conformance;
