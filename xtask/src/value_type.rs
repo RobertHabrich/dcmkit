@@ -1,8 +1,8 @@
-//! The `ValueType` enum of `dcmkit-dictionary`'s `sr` module, from PS3.3 (`cargo xtask codegen`).
+//! The `ValueType` enum of `dcmkit::dictionary`'s `sr` module, from PS3.3 (`cargo xtask codegen`).
 //!
 //! Input: Table C.17.3-7 "Value Type Definitions" of PS3.3 §C.17.3.2.1 (`part03.xml`), the
 //! Enumerated Values of Value Type (0040,A040). Output:
-//! `crates/dcmkit-dictionary/src/generated/value_types.rs`: the enum, one variant per row in the
+//! `crates/dcmkit/src/dictionary/generated/value_types.rs`: the enum, one variant per row in the
 //! table's order, documented with the row's Description, and its `ALL`, `from_code` and
 //! `as_str`.
 //!
@@ -139,7 +139,7 @@ fn render_types(edition: &str, types: &[ValueType]) -> String {
          ///\n\
          /// # Examples\n\
          /// ```\n\
-         /// use dcmkit_dictionary::sr::ValueType;\n\
+         /// use dcmkit::dictionary::sr::ValueType;\n\
          ///\n\
          /// assert_eq!(ValueType::from_code(\"UIDREF\"), Some(ValueType::UidRef));\n\
          /// assert_eq!(ValueType::PName.as_str(), \"PNAME\");\n\

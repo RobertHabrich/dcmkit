@@ -1,14 +1,14 @@
 //! `cargo xtask lint-tags` — standard tags are named once, in the generated dictionary.
 //!
 //! Fails on a `Tag::new(0xGGGG, 0xEEEE)` literal whose tag has a constant in
-//! `crates/dcmkit-dictionary/src/generated/tags.rs`, naming the constant to use instead. Tags
+//! `crates/dcmkit/src/dictionary/generated/tags.rs`, naming the constant to use instead. Tags
 //! without a constant (private tags, deliberately unknown tags) are fine.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 
-const TAGS_TABLE: &str = "crates/dcmkit-dictionary/src/generated/tags.rs";
+const TAGS_TABLE: &str = "crates/dcmkit/src/dictionary/generated/tags.rs";
 
 pub fn run(root: &Path) -> ExitCode {
     super::run_lint(
@@ -29,7 +29,7 @@ fn check(constants: &BTreeMap<(u16, u16), String>, line: &str) -> Vec<String> {
         .filter_map(|tag| {
             constants.get(&tag).map(|name| {
                 format!(
-                    "Tag::new({:#06X}, {:#06X}) — use dcmkit_dictionary::tags::{name}",
+                    "Tag::new({:#06X}, {:#06X}) — use dcmkit::dictionary::tags::{name}",
                     tag.0, tag.1
                 )
             })
@@ -110,9 +110,9 @@ mod tests {
 
     #[test]
     fn finds_literals_written_through_any_path() {
-        // The facade crate re-exports `dcmkit_core` as `dcmkit::core`: a literal or a local
-        // constant written through it is the same literal, and the constant it should use is
-        // reached as `dcmkit::dictionary::tags::…`, which holds no literal.
+        // A literal or a local constant written through `dcmkit::core` is the same literal, and the
+        // constant it should use is reached as `dcmkit::dictionary::tags::…`, which holds no
+        // literal.
         assert_eq!(
             tag_literals("const NAME: dcmkit::core::Tag = dcmkit::core::Tag::new(0x0010, 0x0010);"),
             [(0x0010, 0x0010)]
@@ -151,7 +151,7 @@ mod tests {
             .filter(|(_, messages)| !messages.is_empty())
             .collect();
         let message =
-            "Tag::new(0x0010, 0x0010) — use dcmkit_dictionary::tags::PATIENT_NAME".to_string();
+            "Tag::new(0x0010, 0x0010) — use dcmkit::dictionary::tags::PATIENT_NAME".to_string();
         assert_eq!(
             flagged,
             [(18, vec![message.clone()]), (20, vec![message])],

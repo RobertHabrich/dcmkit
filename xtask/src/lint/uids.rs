@@ -1,7 +1,7 @@
 //! `cargo xtask lint-uids` — standard UIDs are named once, in the generated registry.
 //!
 //! Fails on a `"…"`, `b"…"` or raw (`r#"…"#`) literal containing a UID under the DICOM root
-//! (`1.2.840.10008.`) that has a constant in `crates/dcmkit-dictionary/src/generated/uids.rs`,
+//! (`1.2.840.10008.`) that has a constant in `crates/dcmkit/src/dictionary/generated/uids.rs`,
 //! naming the constant to use instead. Unregistered values (made-up UIDs, prefixes) and
 //! mentions in comments are fine, and so are the standard's own words, quoted in a generated table ([`EXEMPT_FILES`]).
 
@@ -9,11 +9,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 
-const UIDS_TABLE: &str = "crates/dcmkit-dictionary/src/generated/uids.rs";
+const UIDS_TABLE: &str = "crates/dcmkit/src/dictionary/generated/uids.rs";
 
 /// Files the lint does not apply to, each with its reason.
 const EXEMPT_FILES: &[(&str, &str)] = &[(
-    "crates/dcmkit-iod/src/generated/iod_tables.rs",
+    "crates/dcmkit/src/iod/generated/iod_tables.rs",
     "quotes the conditions of PS3.3 as the standard words them, and some name SOP Classes by \
      UID; the generator names every UID of its code by the dictionary's constant",
 )];
@@ -40,7 +40,7 @@ fn check(constants: &BTreeMap<String, String>, line: &str) -> Vec<String> {
         .filter_map(|uid| {
             constants
                 .get(uid)
-                .map(|name| format!("{uid:?} — use dcmkit_dictionary::uids::{name}"))
+                .map(|name| format!("{uid:?} — use dcmkit::dictionary::uids::{name}"))
         })
         .collect()
 }
@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn finds_literals_whatever_path_uses_them() {
-        // Through the facade crate (`dcmkit::…`) a literal is the same literal, and the constant
+        // Through the library (`dcmkit::…`) a literal is the same literal, and the constant
         // it should use, `dcmkit::dictionary::uids::…`, holds none.
         assert_eq!(
             uid_literals(r#"const CT: &str = "1.2.840.10008.5.1.4.1.1.2"; // dcmkit::dictionary"#),
@@ -315,7 +315,7 @@ mod tests {
             .filter(|(_, messages)| !messages.is_empty())
             .collect();
         let message =
-            "\"1.2.840.10008.1.2\" — use dcmkit_dictionary::uids::IMPLICIT_VR_LITTLE_ENDIAN"
+            "\"1.2.840.10008.1.2\" — use dcmkit::dictionary::uids::IMPLICIT_VR_LITTLE_ENDIAN"
                 .to_string();
         assert_eq!(
             flagged,

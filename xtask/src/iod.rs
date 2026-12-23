@@ -1,7 +1,7 @@
-//! The IOD tables of `dcmkit-iod`, from PS3.3 and PS3.4 (`cargo xtask codegen`).
+//! The IOD tables of `dcmkit::iod`, from PS3.3 and PS3.4 (`cargo xtask codegen`).
 //!
 //! Input: `part03.xml` and `part04.xml` of the edition directory. Output:
-//! `crates/dcmkit-iod/src/generated/iod_tables.rs`, and `UNPARSED.md` beside it.
+//! `crates/dcmkit/src/iod/generated/iod_tables.rs`, and `UNPARSED.md` beside it.
 //!
 //! - **IODs** — every table of PS3.3 whose columns start `IE | Module | Reference | Usage`, in
 //!   Annex A (the composite IODs, §A.1.3) or targeted by a SOP Class of PS3.4 (the Basic
@@ -211,10 +211,10 @@ pub(crate) struct Output {
     pub tables: String,
     /// `UNPARSED.md`.
     pub report: String,
-    /// `dcmkit-dictionary`'s `value_types.rs`, from PS3.3 Table C.17.3-7 (see
+    /// `dcmkit::dictionary`'s `value_types.rs`, from PS3.3 Table C.17.3-7 (see
     /// [`crate::value_type`]), which this reads as it has PS3.3 parsed.
     pub value_types: String,
-    /// `dcmkit-object`'s `record_types.rs`, from PS3.3 Table F.4-1 (see [`crate::record_type`]),
+    /// `dcmkit::object`'s `record_types.rs`, from PS3.3 Table F.4-1 (see [`crate::record_type`]),
     /// which this reads as it has PS3.3 parsed.
     pub record_types: String,
     /// `query_tables.rs`, the keys of the Query/Retrieve Information Models from PS3.4 §C.6 (see
@@ -2737,8 +2737,8 @@ impl<'a, 'input> Generator<'a, 'input> {
             .collect();
         let core = match core.as_slice() {
             [] => String::new(),
-            [one] => format!("use dcmkit_core::{one};\n"),
-            more => format!("use dcmkit_core::{{{}}};\n", more.join(", ")),
+            [one] => format!("use crate::core::{one};\n"),
+            more => format!("use crate::core::{{{}}};\n", more.join(", ")),
         };
         let mut types = vec![
             "Attribute",
@@ -2762,11 +2762,11 @@ impl<'a, 'input> Generator<'a, 'input> {
         types.sort_unstable();
         let _ = writeln!(
             out,
-            "{core}use dcmkit_dictionary::{{tags, uids}};\n\
+            "{core}use crate::dictionary::{{tags, uids}};\n\
              \n\
-             use crate::AttributeType::{{One, OneC, Three, Two, TwoC}};\n\
-             use crate::ValueKind::{{Defined, Enumerated}};\n\
-             use crate::{{{}}};",
+             use crate::iod::AttributeType::{{One, OneC, Three, Two, TwoC}};\n\
+             use crate::iod::ValueKind::{{Defined, Enumerated}};\n\
+             use crate::iod::{{{}}};",
             types.join(", ")
         );
         out.push_str(&body);

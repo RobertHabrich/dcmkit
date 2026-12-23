@@ -59,18 +59,11 @@ const LAYERS: &[(&str, &[&str])] = &[
 
 /// Where the layers are in this repository.
 const LAYOUT: Layout = Layout {
-    parent: "crates",
-    prefix: "dcmkit-",
-    source: "src",
-    layer_is_crate: true,
-    others: &[
-        ("dcmkit", "the facade, which re-exports every layer"),
-        (
-            "dcmkit-edit-oracle",
-            "a test helper, built on the layers up to the parser",
-        ),
-        ("dcmkit-test-support", "a test helper, built on no layer"),
-    ],
+    parent: "crates/dcmkit/src",
+    prefix: "",
+    source: "",
+    layer_is_crate: false,
+    others: &[("lib", "the root of the crate")],
 };
 
 /// The crates of this repository that any layer may name in its unit tests, each with its reason.
@@ -669,13 +662,21 @@ mod tests {
     use super::{LAYERS, LAYOUT, Layout, check, is_below, module_of, scan, tokens};
     use crate::lint::tests::scratch_repo;
 
-    /// The layers as modules of one crate.
-    const MODULES: Layout = Layout {
-        parent: "crates/dcmkit/src",
-        prefix: "",
-        source: "",
-        layer_is_crate: false,
-        others: &[("lib", "the root of the crate")],
+    /// The layers as crates of their own, as they were, and as one of them may be again (ADR 0009,
+    /// point 7).
+    const CRATES: Layout = Layout {
+        parent: "crates",
+        prefix: "dcmkit-",
+        source: "src",
+        layer_is_crate: true,
+        others: &[
+            ("dcmkit", "the facade, which re-exports every layer"),
+            (
+                "dcmkit-edit-oracle",
+                "a test helper, built on the layers up to the parser",
+            ),
+            ("dcmkit-test-support", "a test helper, built on no layer"),
+        ],
     };
 
     /// The line of each path refused in `text`, a file of `module`, and the layer or other thing
@@ -1031,7 +1032,8 @@ lines"; use crate::net::Found;
         }
     }
 
-    /// The files of a complete library in the layout of this repository, or in [`MODULES`].
+    /// The files of a complete library in the layout of this repository ([`LAYOUT`]), or in
+    /// [`CRATES`].
     fn library(modules: bool) -> Vec<(String, String)> {
         let mut files = Vec::new();
         for (layer, _) in LAYERS {
@@ -1045,7 +1047,7 @@ lines"; use crate::net::Found;
         if modules {
             files.push(("crates/dcmkit/src/lib.rs".into(), "pub mod net;".into()));
         } else {
-            for (other, _) in LAYOUT.others {
+            for (other, _) in CRATES.others {
                 files.push((format!("crates/{other}/Cargo.toml"), String::new()));
             }
         }
@@ -1082,7 +1084,7 @@ lines"; use crate::net::Found;
             .map(|(path, text)| (format!("crates/{path}"), text.to_string())),
         );
         assert_eq!(
-            scan_files("layers-crates", &LAYOUT, &files),
+            scan_files("layers-crates", &CRATES, &files),
             Ok(vec![
                 "crates/dcmkit-object/src/json/decode.rs:2: `object` uses `net`, which is not \
                  below it in the layering"
@@ -1103,7 +1105,7 @@ lines"; use crate::net::Found;
             .map(|(path, text)| (format!("crates/dcmkit/src/{path}"), text.to_string())),
         );
         assert_eq!(
-            scan_files("layers-modules", &MODULES, &files),
+            scan_files("layers-modules", &LAYOUT, &files),
             Ok(vec![
                 "crates/dcmkit/src/object/json/decode.rs:2: `object` uses `net`, which is not \
                  below it in the layering"
@@ -1120,19 +1122,19 @@ lines"; use crate::net::Found;
         for (name, layout, new, member) in [
             (
                 "layers-new-crate",
-                &LAYOUT,
+                &CRATES,
                 "crates/dcmkit-codecs/Cargo.toml",
                 "crates/dcmkit-codecs",
             ),
             (
                 "layers-new-module",
-                &MODULES,
+                &LAYOUT,
                 "crates/dcmkit/src/codecs/mod.rs",
                 "crates/dcmkit/src/codecs",
             ),
             (
                 "layers-new-file",
-                &MODULES,
+                &LAYOUT,
                 "crates/dcmkit/src/codecs.rs",
                 "crates/dcmkit/src/codecs",
             ),
@@ -1150,9 +1152,9 @@ lines"; use crate::net::Found;
     #[test]
     fn an_entry_that_does_not_exist_is_an_error() {
         for (name, layout, gone) in [
-            ("layers-gone-crate", &LAYOUT, "crates/dcmkit-deid"),
-            ("layers-gone-other", &LAYOUT, "crates/dcmkit-edit-oracle"),
-            ("layers-gone-module", &MODULES, "crates/dcmkit/src/deid"),
+            ("layers-gone-crate", &CRATES, "crates/dcmkit-deid"),
+            ("layers-gone-other", &CRATES, "crates/dcmkit-edit-oracle"),
+            ("layers-gone-module", &LAYOUT, "crates/dcmkit/src/deid"),
         ] {
             let mut files = library(!layout.layer_is_crate);
             files.retain(|(path, _)| !path.starts_with(gone));
