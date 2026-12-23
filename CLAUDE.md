@@ -50,7 +50,8 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
   (the PS3.3/PS3.4 tables) beside them; object and iod → validate (the validator) and → query
   (the Query/Retrieve models and matcher, PS3.4 Annex C), and query → services; parser and iod →
   deid (de-identification, PS3.15) and → fileset (DICOMDIRs, PS3.3 Annex F); the `dcmkit` facade
-  sits on top and only re-exports them.
+  sits on top and only re-exports them. `cargo xtask lint-layers` gates this in each crate's
+  `src/` (ADR 0009).
 
 ## Deferred work — no bare TODOs
 Deferred work is tracked as a **GitHub issue** (the backlog), never as a rotting `// TODO`. Where a
