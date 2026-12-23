@@ -20,7 +20,9 @@ use crate::parser::materialize::{Stream, StreamKind};
 /// [`ErrorCode::from_number`] maps a number back. The hundreds group the codes: `P00xx` the file
 /// as a whole (PS3.10 §7.1) and the source it is read from, `P01xx` decoding a header or value (PS3.5 §7.1, Annex A.5), `P02xx`
 /// the structure of sequences, items and encapsulated Pixel Data (PS3.5 §7.5, Annex A.4), and
-/// `P03xx` departures from the encoding rules that only strict reading reports.
+/// `P03xx` departures from the encoding rules that only strict reading reports. Two numbers are
+/// retired: `P0199` and `P0399` stood for a decoding error and a departure without a code of their
+/// own, and every one has its own.
 ///
 /// # Examples
 /// ```
@@ -70,9 +72,6 @@ pub enum ErrorCode {
     CorruptDeflateStream = 106,
     /// A deflated data set inflates past the limit ([`DecodeError::InflatedSizeExceeded`]).
     InflatedSizeExceeded = 107,
-    /// A decoding error without a code of its own. Every [`DecodeError`] has one today, so nothing
-    /// reads as this.
-    Decode = 199,
 
     /// An item outside a sequence ([`TokenError::UnexpectedItem`]).
     UnexpectedItem = 201,
@@ -128,9 +127,6 @@ pub enum ErrorCode {
     /// strict read that does not recover fails with the error its first element meets when read
     /// as Explicit VR.
     FileMetaNotExplicitVrLittleEndian = 306,
-    /// A departure from the encoding rules without a code of its own. Every [`WarningKind`] has one
-    /// today, so nothing reads as this.
-    NonConformant = 399,
 }
 
 impl ErrorCode {
@@ -149,7 +145,6 @@ impl ErrorCode {
         Self::TruncatedDeflateStream,
         Self::CorruptDeflateStream,
         Self::InflatedSizeExceeded,
-        Self::Decode,
         Self::UnexpectedItem,
         Self::UnexpectedDelimiter,
         Self::ElementInSequence,
@@ -169,7 +164,6 @@ impl ErrorCode {
         Self::FileMetaGroupLengthMismatch,
         Self::MissingFileMetaGroupLength,
         Self::FileMetaNotExplicitVrLittleEndian,
-        Self::NonConformant,
     ];
 
     /// The code's number, which never changes.
@@ -528,7 +522,6 @@ mod tests {
             (ErrorCode::TruncatedDeflateStream, 105),
             (ErrorCode::CorruptDeflateStream, 106),
             (ErrorCode::InflatedSizeExceeded, 107),
-            (ErrorCode::Decode, 199),
             (ErrorCode::UnexpectedItem, 201),
             (ErrorCode::UnexpectedDelimiter, 202),
             (ErrorCode::ElementInSequence, 203),
@@ -548,11 +541,14 @@ mod tests {
             (ErrorCode::FileMetaGroupLengthMismatch, 304),
             (ErrorCode::MissingFileMetaGroupLength, 305),
             (ErrorCode::FileMetaNotExplicitVrLittleEndian, 306),
-            (ErrorCode::NonConformant, 399),
         ];
         assert_eq!(fixed.len(), ErrorCode::ALL.len(), "every code is pinned");
         for (code, number) in fixed {
             assert_eq!(code.number(), number, "{code:?}");
+        }
+        // Retired, and not to be given to another code.
+        for number in [199, 399] {
+            assert_eq!(ErrorCode::from_number(number), None, "P{number:04}");
         }
     }
 
@@ -630,12 +626,11 @@ mod tests {
             meta(WarningKind::FileMetaNotExplicitVrLittleEndian),
         ];
         let codes: Vec<ErrorCode> = errors.iter().map(ParseError::code).collect();
-        // All but the two fallbacks, each once.
-        assert_eq!(codes.len(), ErrorCode::ALL.len() - 2);
+        // Each once.
+        assert_eq!(codes.len(), ErrorCode::ALL.len());
         for code in ErrorCode::ALL {
             let count = codes.iter().filter(|c| *c == code).count();
-            let fallback = matches!(code, ErrorCode::Decode | ErrorCode::NonConformant);
-            assert_eq!(count, usize::from(!fallback), "{code:?}");
+            assert_eq!(count, 1, "{code:?}");
         }
         assert_eq!(
             token(TokenError::Decode {
