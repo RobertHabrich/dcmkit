@@ -26,19 +26,19 @@
 
 use std::collections::BTreeSet;
 
-use dcmkit_core::Uid;
-use dcmkit_dictionary::uids;
-use dcmkit_net::dimse::{self, Command, CommandSet, Status};
-use dcmkit_net::negotiation::{
+use dcmkit::core::Uid;
+use dcmkit::dictionary::uids;
+use dcmkit::net::dimse::{self, Command, CommandSet, Status};
+use dcmkit::net::negotiation::{
     Acceptor, AeTitle, Answer, AssociationAccept, AssociationRequest, ProposedContext, Reply, Roles,
 };
-use dcmkit_net::pdu::{
+use dcmkit::net::pdu::{
     self, Abort, AbortReason, AssociateAc, AssociateRq, Decoded, PData, Pdu, PduLimits, PduType,
     RawItem,
 };
-use dcmkit_net::pdv::{Part, Reassembler};
-use dcmkit_net::state::{Effect, Event, Machine, State, Step};
-use dcmkit_parser::Implementation;
+use dcmkit::net::pdv::{Part, Reassembler};
+use dcmkit::net::state::{Effect, Event, Machine, State, Step};
+use dcmkit::parser::Implementation;
 
 /// The bytes before the local events: the start, the configuration and their number.
 pub const HEADER_LEN: usize = 3;

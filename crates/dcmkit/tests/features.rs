@@ -1,6 +1,6 @@
-//! What the features of the facade bring into an application's dependency graph: an application
-//! that only reads and writes files has no async runtime in it, nor the service classes that need
-//! one.
+//! What each feature brings into an application's dependency graph (ADR 0009, point 3): an
+//! application that only reads and writes files has no async runtime in it, and none has another
+//! package of this workspace.
 
 use std::process::Command;
 
@@ -38,11 +38,20 @@ fn tokio_comes_only_with_its_feature() {
     if cfg!(miri) {
         return;
     }
-    let without = dependencies(&[]);
-    let with = dependencies(&["--features", "tokio"]);
-    assert!(!has(&without, "tokio"));
-    assert!(has(&with, "tokio"));
-    // The service classes, which run on tokio, come with it.
-    assert!(!has(&without, "dcmkit-services"));
-    assert!(has(&with, "dcmkit-services"));
+    for (features, tokio, jiff) in [
+        (&[][..], false, false),
+        (&["--features", "tokio"], true, false),
+        (&["--features", "jiff"], false, true),
+        (&["--all-features"], true, true),
+    ] {
+        let found = dependencies(features);
+        assert_eq!(has(&found, "tokio"), tokio, "{features:?}");
+        assert_eq!(has(&found, "jiff"), jiff, "{features:?}");
+        // The service classes and the layers below them are modules: a package of their own would
+        // have to be published with `dcmkit`.
+        assert!(
+            !found.iter().any(|line| line.starts_with("dcmkit-")),
+            "{features:?}: {found:?}"
+        );
+    }
 }

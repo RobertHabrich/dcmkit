@@ -56,18 +56,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use dcmkit_core::{Tag, Vr};
-use dcmkit_deid::{
+use dcmkit::core::{Tag, Vr};
+use dcmkit::deid::{
     Action, ContentRule, DeidError, Deidentifier, Options, Profile, ProfileOption, action_for,
     content_rules_for,
 };
-use dcmkit_dictionary::sr::ValueType;
-use dcmkit_dictionary::tags;
-use dcmkit_edit_oracle::{Change, ChangeKind, VrChanges, changes_with, given_transfer_syntax};
-use dcmkit_object::{DataElement, Dataset, DicomFile, Origin, Value, trim_padding};
-use dcmkit_parser::{
+use dcmkit::dictionary::sr::ValueType;
+use dcmkit::dictionary::tags;
+use dcmkit::object::{DataElement, Dataset, DicomFile, Origin, Value, trim_padding};
+use dcmkit::parser::{
     EditError, EditOptions, PathStep, ReadOptions, TagPath, read_file_recovering, read_for_edit,
 };
+use dcmkit_edit_oracle::{Change, ChangeKind, VrChanges, changes_with, given_transfer_syntax};
 
 /// A refusal of the de-identification: the variant of the [`DeidError`] it returns, as a
 /// manifest entry's `expect.deid.refused` names it ([`Refused::name`]). Each refusal is a
@@ -1477,15 +1477,15 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 mod tests {
     use std::path::Path;
 
-    use dcmkit_core::{Tag, Vr};
-    use dcmkit_deid::{Deidentifier, Options, Profile, ProfileOption};
-    use dcmkit_dictionary::{tags, uids};
-    use dcmkit_encoding::TransferSyntax;
-    use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Value};
-    use dcmkit_parser::{EditOptions, ReadOptions, WriteOptions, write_file};
+    use dcmkit::core::{Tag, Vr};
+    use dcmkit::deid::{Deidentifier, Options, Profile, ProfileOption};
+    use dcmkit::dictionary::{tags, uids};
+    use dcmkit::encoding::TransferSyntax;
+    use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta, Value};
+    use dcmkit::parser::{EditOptions, ReadOptions, WriteOptions, write_file};
 
+    use dcmkit::parser::{PathStep, TagPath};
     use dcmkit_edit_oracle::{Change, ChangeKind};
-    use dcmkit_parser::{PathStep, TagPath};
 
     use super::{
         ContentCheck, ContentCount, Refused, Run, align, by_rule, by_rule_in, refusal, remains,
@@ -2055,7 +2055,7 @@ mod tests {
             .deidentify_bytes(&input, &read, &EditOptions::new())
             .unwrap();
         let graphic = |bytes: &[u8]| {
-            let file = dcmkit_parser::read_file(bytes).unwrap();
+            let file = dcmkit::parser::read_file(bytes).unwrap();
             let Some(DataElement {
                 value: Value::Sequence(items),
                 ..

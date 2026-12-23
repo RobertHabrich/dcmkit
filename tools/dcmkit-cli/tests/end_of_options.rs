@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use dcmkit_dictionary::uids;
+use dcmkit::dictionary::uids;
 
 /// A scratch directory of its own, removed when dropped.
 struct Dir(PathBuf);

@@ -1,10 +1,10 @@
 //! The parse checks: every file reads as its manifest says, declares the transfer syntax it is
 //! listed under, and — under an encapsulated transfer syntax — yields its Pixel Data as fragments.
 
-use dcmkit_dictionary::tags;
-use dcmkit_encoding::TransferSyntax;
-use dcmkit_object::{DicomFile, Origin, Value};
-use dcmkit_parser::{ParseError, ReadOptions};
+use dcmkit::dictionary::tags;
+use dcmkit::encoding::TransferSyntax;
+use dcmkit::object::{DicomFile, Origin, Value};
+use dcmkit::parser::{ParseError, ReadOptions};
 
 use crate::manifest::{Class, Entry, ParseExpect, ReadMode};
 
@@ -29,7 +29,7 @@ impl Outcome<'_> {
 /// Reads `bytes` as the entry's `read` says.
 pub fn read(bytes: &[u8], mode: ReadMode) -> Outcome<'_> {
     let options = ReadOptions::new().with_allow_raw(mode == ReadMode::Raw);
-    match dcmkit_parser::read_file_with(bytes, options) {
+    match dcmkit::parser::read_file_with(bytes, options) {
         Ok(file) => Outcome::Parsed(Box::new(file)),
         Err(error) => Outcome::Failed(error_name(&error), error.to_string()),
     }
@@ -76,7 +76,7 @@ fn variant_path(debug: &str) -> String {
 /// it behaves as listed.
 pub fn check(entry: &Entry, bytes: &[u8], outcome: &Outcome<'_>) -> Vec<String> {
     let mut problems = Vec::new();
-    if entry.read == ReadMode::Raw && dcmkit_parser::read_file(bytes).is_ok() {
+    if entry.read == ReadMode::Raw && dcmkit::parser::read_file(bytes).is_ok() {
         problems.push("listed as read = \"raw\", but strict read_file accepts it".to_owned());
     }
     match (&entry.expect.parse, outcome) {
@@ -106,7 +106,7 @@ pub fn check(entry: &Entry, bytes: &[u8], outcome: &Outcome<'_>) -> Vec<String> 
 /// one the library supports, which the registry does not list (PS3.5 §10), its UID.
 pub fn transfer_syntax_keyword(file: &DicomFile<'_>) -> Option<&'static str> {
     let uid = file.meta.transfer_syntax_uid()?;
-    dcmkit_dictionary::uid(uid)
+    dcmkit::dictionary::uid(uid)
         .map(|entry| entry.keyword)
         .or_else(|| {
             TransferSyntax::from_uid(uid)

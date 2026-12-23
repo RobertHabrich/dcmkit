@@ -170,15 +170,8 @@ checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 name = "corpus-harness"
 version = "0.0.0"
 dependencies = [
- "dcmkit-core",
- "dcmkit-deid",
- "dcmkit-dictionary",
+ "dcmkit",
  "dcmkit-edit-oracle",
- "dcmkit-encoding",
- "dcmkit-fileset",
- "dcmkit-object",
- "dcmkit-parser",
- "dcmkit-validate",
  "ruzstd",
  "serde",
  "serde_json",
@@ -256,18 +249,18 @@ dependencies = [
 name = "dcmkit"
 version = "0.0.0"
 dependencies = [
- "dcmkit-core",
- "dcmkit-deid",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-fileset",
- "dcmkit-iod",
- "dcmkit-net",
- "dcmkit-object",
- "dcmkit-parser",
- "dcmkit-query",
- "dcmkit-services",
- "dcmkit-validate",
+ "bytemuck",
+ "criterion",
+ "dcmkit-edit-oracle",
+ "dcmkit-test-support",
+ "flate2",
+ "getrandom 0.4.3",
+ "jiff",
+ "proptest",
+ "roxmltree",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -282,177 +275,16 @@ dependencies = [
 name = "dcmkit-cli"
 version = "0.0.0"
 dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-net",
- "dcmkit-object",
- "dcmkit-parser",
- "dcmkit-query",
- "dcmkit-services",
- "dcmkit-validate",
+ "dcmkit",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "dcmkit-core"
-version = "0.0.0"
-dependencies = [
- "dcmkit-test-support",
- "getrandom 0.4.3",
- "proptest",
- "thiserror",
-]
-
-[[package]]
-name = "dcmkit-deid"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-edit-oracle",
- "dcmkit-encoding",
- "dcmkit-iod",
- "dcmkit-object",
- "dcmkit-parser",
- "dcmkit-test-support",
- "proptest",
- "thiserror",
-]
-
-[[package]]
-name = "dcmkit-dictionary"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-test-support",
- "proptest",
- "thiserror",
 ]
 
 [[package]]
 name = "dcmkit-edit-oracle"
 version = "0.0.0"
 dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-object",
- "dcmkit-parser",
-]
-
-[[package]]
-name = "dcmkit-encoding"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "flate2",
- "proptest",
- "thiserror",
-]
-
-[[package]]
-name = "dcmkit-fileset"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-iod",
- "dcmkit-object",
- "dcmkit-parser",
- "dcmkit-test-support",
- "proptest",
- "thiserror",
-]
-
-[[package]]
-name = "dcmkit-iod"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-object",
- "dcmkit-parser",
-]
-
-[[package]]
-name = "dcmkit-net"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-parser",
- "dcmkit-test-support",
- "proptest",
- "roxmltree",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "dcmkit-object"
-version = "0.0.0"
-dependencies = [
- "bytemuck",
- "criterion",
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-test-support",
- "jiff",
- "proptest",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "dcmkit-parser"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-edit-oracle",
- "dcmkit-encoding",
- "dcmkit-object",
- "dcmkit-test-support",
- "flate2",
- "proptest",
- "thiserror",
-]
-
-[[package]]
-name = "dcmkit-query"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-iod",
- "dcmkit-object",
- "dcmkit-test-support",
- "proptest",
- "thiserror",
-]
-
-[[package]]
-name = "dcmkit-services"
-version = "0.0.0"
-dependencies = [
- "criterion",
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-net",
- "dcmkit-object",
- "dcmkit-parser",
- "dcmkit-query",
- "flate2",
- "proptest",
- "thiserror",
- "tokio",
+ "dcmkit",
 ]
 
 [[package]]
@@ -460,21 +292,6 @@ name = "dcmkit-test-support"
 version = "0.0.0"
 dependencies = [
  "proptest",
-]
-
-[[package]]
-name = "dcmkit-validate"
-version = "0.0.0"
-dependencies = [
- "dcmkit-core",
- "dcmkit-dictionary",
- "dcmkit-encoding",
- "dcmkit-iod",
- "dcmkit-object",
- "dcmkit-parser",
- "dcmkit-test-support",
- "proptest",
- "serde_json",
 ]
 
 [[package]]

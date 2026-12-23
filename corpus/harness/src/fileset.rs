@@ -27,13 +27,13 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
-use dcmkit_core::{Uid, Vr};
-use dcmkit_dictionary::tags;
-use dcmkit_fileset::{FileSetBuilder, InstanceError};
-use dcmkit_object::dicomdir::Directory;
-use dcmkit_object::trim_padding;
-use dcmkit_parser::dicomdir::FileId;
-use dcmkit_parser::{ReadOptions, WriteOptions, read_file, read_file_from};
+use dcmkit::core::{Uid, Vr};
+use dcmkit::dictionary::tags;
+use dcmkit::fileset::{FileSetBuilder, InstanceError};
+use dcmkit::object::dicomdir::Directory;
+use dcmkit::object::trim_padding;
+use dcmkit::parser::dicomdir::FileId;
+use dcmkit::parser::{ReadOptions, WriteOptions, read_file, read_file_from};
 
 use crate::fetch;
 use crate::interop::Outputs;
@@ -389,8 +389,8 @@ fn problem(entry: &Entry, fate: &Fate) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use dcmkit_dictionary::tags;
-    use dcmkit_fileset::InstanceError;
+    use dcmkit::dictionary::tags;
+    use dcmkit::fileset::InstanceError;
 
     use super::{Fate, Refused, problem};
     use crate::manifest::Manifest;
@@ -420,7 +420,7 @@ expect = {{ parse = "ok"{expect} }}
     #[test]
     fn a_refusal_is_listed_with_its_variant_or_fails() {
         let missing = || InstanceError::MissingKey {
-            record_type: dcmkit_object::dicomdir::RecordType::Patient,
+            record_type: dcmkit::object::dicomdir::RecordType::Patient,
             tag: tags::PATIENT_ID,
         };
         let unlisted = manifest("");

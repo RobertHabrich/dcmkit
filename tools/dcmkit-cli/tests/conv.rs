@@ -3,19 +3,19 @@
 //!
 //! The expected data sets are spelled out here from PS3.5 (§7.1.2, §7.1.3, §7.3, §7.5) rather than
 //! taken from the library, and the whole output is compared with what
-//! `dcmkit_parser::transcode` gives, which is what the tool promises to write.
+//! `dcmkit::parser::transcode` gives, which is what the tool promises to write.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use dcmkit_core::Tag;
-use dcmkit_dictionary::{tags, uids};
-use dcmkit_encoding::{
+use dcmkit::core::Tag;
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::encoding::{
     DeflateLevel, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA, TransferSyntax,
     inflate,
 };
-use dcmkit_parser::{ReadOptions, WriteOptions, read_file, read_file_with, transcode};
+use dcmkit::parser::{ReadOptions, WriteOptions, read_file, read_file_with, transcode};
 
 /// Runs the built `dcmkit conv` with `args`.
 fn conv(args: &[&OsStr]) -> Output {

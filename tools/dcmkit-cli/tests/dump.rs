@@ -5,10 +5,10 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use dcmkit_core::Tag;
-use dcmkit_dictionary::tags;
-use dcmkit_object::listing::Listing;
-use dcmkit_parser::ReadOptions;
+use dcmkit::core::Tag;
+use dcmkit::dictionary::tags;
+use dcmkit::object::listing::Listing;
+use dcmkit::parser::ReadOptions;
 
 /// Runs the built `dcmkit dump` with `args`.
 fn dump(args: &[&std::ffi::OsStr]) -> Output {
@@ -278,7 +278,7 @@ fn latin1_file(name: &str) -> PathBuf {
 /// The `Listing::undecoded` rendering of the file at `path`, read as `dcmkit dump` reads it.
 fn undecoded_listing(path: &Path) -> String {
     let bytes = std::fs::read(path).expect("reads the fixture");
-    let file = dcmkit_parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))
+    let file = dcmkit::parser::read_file_with(&bytes, ReadOptions::new().with_allow_raw(true))
         .expect("parses the fixture");
     Listing::file(&file).undecoded().to_string()
 }

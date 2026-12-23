@@ -69,7 +69,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use dcmkit_object::listing::Listing;
+use dcmkit::object::listing::Listing;
 
 mod check;
 mod dciodvfy;
@@ -1412,7 +1412,7 @@ impl Tally {
             let name = match category.strip_prefix("encapsulated ") {
                 Some(uid) => format!(
                     "encapsulated: {}",
-                    dcmkit_dictionary::uid(uid).map_or(uid, |e| e.keyword)
+                    dcmkit::dictionary::uid(uid).map_or(uid, |e| e.keyword)
                 ),
                 None => category.clone(),
             };

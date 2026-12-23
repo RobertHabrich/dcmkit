@@ -484,12 +484,12 @@ fn validate_problems<'r>(key: &'r str, rules: &'r [String]) -> impl Iterator<Ite
 }
 
 /// The rule `text` names as it displays, `V` and four digits: `V0101`.
-fn parse_rule(text: &str) -> Option<dcmkit_validate::Rule> {
+fn parse_rule(text: &str) -> Option<dcmkit::validate::Rule> {
     let digits = text.strip_prefix('V')?;
     if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    dcmkit_validate::Rule::from_number(digits.parse().ok()?)
+    dcmkit::validate::Rule::from_number(digits.parse().ok()?)
 }
 
 /// Whether `path` stays inside the folder it is relative to.
@@ -921,7 +921,7 @@ expect = {{ parse = {parse_as}, {expect} }}
     #[test]
     fn every_rule_reads_back_from_its_text() {
         for number in 0..10_000 {
-            if let Some(rule) = dcmkit_validate::Rule::from_number(number) {
+            if let Some(rule) = dcmkit::validate::Rule::from_number(number) {
                 assert_eq!(super::parse_rule(&rule.to_string()), Some(rule));
             }
         }

@@ -3,9 +3,9 @@
 //! a diagnostic located at it. These are the properties `crates/dcmkit-parser/tests/recovering.rs`
 //! tests on the fuzz seeds, here over real files; keep the two in step.
 
-use dcmkit_core::Tag;
-use dcmkit_object::DicomFile;
-use dcmkit_parser::{ReadOptions, Token, TokenReader, read_file, read_file_recovering};
+use dcmkit::core::Tag;
+use dcmkit::object::DicomFile;
+use dcmkit::parser::{ReadOptions, Token, TokenReader, read_file, read_file_recovering};
 
 /// How many cuts and how many damaged bytes each file gets.
 const TRIALS: usize = 4;
@@ -185,8 +185,8 @@ pub(crate) fn dataset_start(bytes: &[u8]) -> Option<usize> {
 pub(crate) fn extents(
     bytes: &[u8],
     start: usize,
-    transfer_syntax: dcmkit_encoding::TransferSyntax,
-) -> Result<Vec<Extent>, dcmkit_parser::TokenError> {
+    transfer_syntax: dcmkit::encoding::TransferSyntax,
+) -> Result<Vec<Extent>, dcmkit::parser::TokenError> {
     let mut tokens = TokenReader::with_base_offset(
         bytes.get(start..).unwrap_or_default(),
         transfer_syntax,
@@ -252,9 +252,9 @@ mod tests {
     use std::borrow::Cow;
     use std::path::Path;
 
-    use dcmkit_core::Vr;
-    use dcmkit_object::{DataElement, DicomFile, Value};
-    use dcmkit_parser::read_file;
+    use dcmkit::core::Vr;
+    use dcmkit::object::{DataElement, DicomFile, Value};
+    use dcmkit::parser::read_file;
 
     use super::{Extent, check, check_cut, check_damage, dataset_start, extents};
     use crate::fetch::sha256_hex;

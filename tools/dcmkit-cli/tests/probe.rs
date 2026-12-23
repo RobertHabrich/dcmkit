@@ -12,18 +12,18 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use dcmkit_core::Uid;
-use dcmkit_dictionary::uids;
-use dcmkit_net::association::{Association, Message, Received};
-use dcmkit_net::dimse::{CEchoRsp, Command as Dimse, ErrorComment, Status, StatusDetail};
-use dcmkit_net::negotiation::{
+use dcmkit::core::Uid;
+use dcmkit::dictionary::uids;
+use dcmkit::net::association::{Association, Message, Received};
+use dcmkit::net::dimse::{CEchoRsp, Command as Dimse, ErrorComment, Status, StatusDetail};
+use dcmkit::net::negotiation::{
     Acceptor, AeTitle, Answer, AssociationRequest, AsynchronousOperations, ContextResult,
     Credentials, Name, Roles, ServerResponse,
 };
-use dcmkit_net::pdu::{AssociateRj, PresentationRejectReason, RejectResult, RejectSource};
-use dcmkit_net::server::{Connection, Handler, Server, ServerOptions, Shutdown};
-use dcmkit_parser::Implementation;
-use dcmkit_services::scp::Scp;
+use dcmkit::net::pdu::{AssociateRj, PresentationRejectReason, RejectResult, RejectSource};
+use dcmkit::net::server::{Connection, Handler, Server, ServerOptions, Shutdown};
+use dcmkit::parser::Implementation;
+use dcmkit::services::scp::Scp;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -353,7 +353,7 @@ impl Handler for Answering {
 
 /// The Storage SOP Classes of the registry that are not retired, which `--storage` proposes.
 fn storage_sop_classes() -> Vec<&'static str> {
-    dcmkit_dictionary::uid_entries()
+    dcmkit::dictionary::uid_entries()
         .iter()
         .filter(|entry| entry.is_storage_sop_class() && !entry.retired)
         .map(|entry| entry.value)

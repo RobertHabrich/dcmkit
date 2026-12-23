@@ -3,10 +3,10 @@
 
 use std::borrow::Cow;
 
-use dcmkit_core::Tag;
-use dcmkit_encoding::{TransferSyntax, inflate};
-use dcmkit_object::{Dataset, DicomFile, TagPath};
-use dcmkit_parser::{IllegalReason, WriteOptions, WriteWarning, WriteWarningKind};
+use dcmkit::core::Tag;
+use dcmkit::encoding::{TransferSyntax, inflate};
+use dcmkit::object::{Dataset, DicomFile, TagPath};
+use dcmkit::parser::{IllegalReason, WriteOptions, WriteWarning, WriteWarningKind};
 
 use crate::interop::Sink;
 
@@ -57,7 +57,7 @@ pub fn run(
     let Some(ts) = file.meta.transfer_syntax() else {
         return (Outcome::Unwritable("no transfer syntax".into()), Vec::new());
     };
-    let written = match dcmkit_parser::write_file(file, ts, WriteOptions::pass_through()) {
+    let written = match dcmkit::parser::write_file(file, ts, WriteOptions::pass_through()) {
         Ok(written) => written,
         Err(e) => return (Outcome::Unwritable(e.to_string()), Vec::new()),
     };
@@ -73,7 +73,7 @@ pub fn dropped(file: &DicomFile<'_>, kept: &[WriteWarning]) -> Option<String> {
     if kept.is_empty() {
         return None;
     }
-    let written = match dcmkit_parser::write_file(file, ts, WriteOptions::new()) {
+    let written = match dcmkit::parser::write_file(file, ts, WriteOptions::new()) {
         Ok(written) => written,
         Err(e) => return Some(format!("written with the defaults: {e}")),
     };
@@ -96,7 +96,7 @@ pub fn dropped(file: &DicomFile<'_>, kept: &[WriteWarning]) -> Option<String> {
             paths(kept, false)
         ));
     }
-    let read = match dcmkit_parser::read_file(&written.bytes) {
+    let read = match dcmkit::parser::read_file(&written.bytes) {
         Ok(read) => read,
         Err(e) => return Some(format!("written with the defaults, does not read: {e}")),
     };
@@ -130,7 +130,7 @@ pub fn compare(ts: TransferSyntax, written: &[u8], original: &[u8]) -> Outcome {
             return differs(written, original);
         }
         // The reader's default bound: these files were read under it already.
-        let limit = dcmkit_parser::Limits::DEFAULT_MAX_INFLATED_LEN;
+        let limit = dcmkit::parser::Limits::DEFAULT_MAX_INFLATED_LEN;
         return match (
             inflate(&written[end..], limit),
             inflate(&original[end..], limit),
@@ -161,7 +161,7 @@ pub fn data_set(ts: TransferSyntax, file: &[u8]) -> Option<Cow<'_, [u8]>> {
     if !ts.is_deflated() {
         return Some(Cow::Borrowed(bytes));
     }
-    let limit = dcmkit_parser::Limits::DEFAULT_MAX_INFLATED_LEN;
+    let limit = dcmkit::parser::Limits::DEFAULT_MAX_INFLATED_LEN;
     inflate(bytes, limit).ok().map(Cow::Owned)
 }
 

@@ -32,10 +32,10 @@
 //! empty groups at the end go with their delimiters (PS3.5 §6.2), and a value of empty groups
 //! alone is an empty value.
 
-use dcmkit_core::{CharacterRepertoire, Tag, Vr};
-use dcmkit_dictionary::tags;
-use dcmkit_object::json::{DecodeError, Json, JsonDecoder, JsonError, Reason};
-use dcmkit_object::{
+use dcmkit::core::{CharacterRepertoire, Tag, Vr};
+use dcmkit::dictionary::tags;
+use dcmkit::object::json::{DecodeError, Json, JsonDecoder, JsonError, Reason};
+use dcmkit::object::{
     DataElement, Dataset, TagPath, Value, parse_decimal_string, parse_integer_string, split_values,
 };
 
@@ -581,7 +581,7 @@ fn canonical_decimal(text: &str) -> String {
 
 /// The value field of encapsulated Pixel Data (PS3.5 Annex A.4): the Basic Offset Table item,
 /// an item per fragment, and the Sequence Delimitation Item.
-fn item_stream(data: &dcmkit_object::EncapsulatedPixelData<'_>) -> Vec<u8> {
+fn item_stream(data: &dcmkit::object::EncapsulatedPixelData<'_>) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut item = |tag: Tag, content: &[u8]| {
         bytes.extend_from_slice(&tag.group.to_le_bytes());
@@ -606,7 +606,7 @@ fn item_stream(data: &dcmkit_object::EncapsulatedPixelData<'_>) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::{Mode, same_field};
-    use dcmkit_core::Vr;
+    use dcmkit::core::Vr;
 
     #[test]
     fn person_names_are_the_same_as_the_value_form_carries_them_by_default() {

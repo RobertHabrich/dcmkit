@@ -14,11 +14,7 @@ description = "Test support: checks a minimal-change edit (REQ-PARSE-0014) again
 # dcmkit-parser in the layering, and dcmkit-parser takes it as a dev-dependency only.
 
 [dependencies]
-dcmkit-core = { path = "../dcmkit-core", version = "0.0.0" }
-dcmkit-dictionary = { path = "../dcmkit-dictionary", version = "0.0.0" }
-dcmkit-encoding = { path = "../dcmkit-encoding", version = "0.0.0" }
-dcmkit-object = { path = "../dcmkit-object", version = "0.0.0" }
-dcmkit-parser = { path = "../dcmkit-parser", version = "0.0.0" }
+dcmkit = { path = "../dcmkit", version = "0.0.0" }
 
 [lints]
 workspace = true

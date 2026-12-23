@@ -8,7 +8,7 @@
 //! uncompressed ones (PS3.5 §10, Annex A.1–A.3, A.5) by keyword or UID, or a supported private one
 //! by UID, which has no keyword (GE's 1.2.840.113619.5.2: Implicit VR Little Endian with
 //! big-endian Pixel Data), or in its own when `--ts` is absent. The conversion is
-//! `dcmkit_parser::transcode`: values do not change, and the writer stamps this library's
+//! `dcmkit::parser::transcode`: values do not change, and the writer stamps this library's
 //! implementation identity and a zero File Preamble on the new encoding. Elements of the groups
 //! 0000, 0002, 0001, 0003, 0005, 0007 and FFFF found in the data set, at any depth, which a stored
 //! data set shall not hold (PS3.10 §7.1; PS3.5 §7.1, §7.5.1), are left out, with a warning for
@@ -25,9 +25,9 @@
 //! [--bulk-data-dir <dir>] [--bulk-data-anywhere] <in.json> <out>` reads a DICOM JSON Model
 //! document (PS3.18 Annex F, §F.2) instead, the inverse of `dcmkit dump --format json`: a JSON
 //! object, one data set, or an array holding exactly one (§F.2.1). It is decoded by
-//! `dcmkit_object::json::JsonDecoder` and written by `dcmkit_parser::transcode`, as from an
+//! `dcmkit::object::json::JsonDecoder` and written by `dcmkit::parser::transcode`, as from an
 //! Explicit VR Little Endian file, since the model, like that encoding, names each VR and holds
-//! the values little endian; or, for an encapsulated target, by `dcmkit_parser::write_file`.
+//! the values little endian; or, for an encapsulated target, by `dcmkit::parser::write_file`.
 //!
 //! - **File Meta Information.** The group-0002 attributes of the document go into the File Meta
 //!   Information, not the data set. The writer computes the group length, the version, the Media
@@ -65,11 +65,11 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
-use dcmkit_dictionary::tags;
-use dcmkit_encoding::{DeflateLevel, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax};
-use dcmkit_object::json::JsonDecoder;
-use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Value};
-use dcmkit_parser::{ParseError, ReadOptions, TranscodeError, WriteOptions, Written};
+use dcmkit::dictionary::tags;
+use dcmkit::encoding::{DeflateLevel, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax};
+use dcmkit::object::json::JsonDecoder;
+use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta, Value};
+use dcmkit::parser::{ParseError, ReadOptions, TranscodeError, WriteOptions, Written};
 
 use bulk_data::BulkData;
 
@@ -177,7 +177,7 @@ fn parse_transfer_syntax(name: &str) -> Result<TransferSyntax, (u8, String)> {
     if name.is_empty() {
         return Err(usage_error("--ts needs a transfer syntax keyword or UID"));
     }
-    let entry = dcmkit_dictionary::transfer_syntaxes()
+    let entry = dcmkit::dictionary::transfer_syntaxes()
         .find(|entry| entry.value == name || entry.keyword.eq_ignore_ascii_case(name));
     let Some(entry) = entry else {
         // Not in the registry: a private syntax has its UID and no keyword.
@@ -199,7 +199,7 @@ fn cannot_write(uid: &str) -> String {
 /// The transfer syntax `uid` as a message names it: `Keyword (uid)` when the UID registry
 /// (PS3.6 Table A-1) has it, else the UID.
 fn syntax_name(uid: &str) -> String {
-    match dcmkit_dictionary::uid(uid) {
+    match dcmkit::dictionary::uid(uid) {
         Some(entry) => format!("{} ({uid})", entry.keyword),
         None => uid.to_owned(),
     }
@@ -350,13 +350,13 @@ fn run(args: &Args) -> Result<(), String> {
 fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, String> {
     let input = args.input.to_string_lossy();
 
-    let file = dcmkit_parser::read_file_with(bytes, ReadOptions::new().with_allow_raw(args.raw))
+    let file = dcmkit::parser::read_file_with(bytes, ReadOptions::new().with_allow_raw(args.raw))
         .map_err(|err| match err {
-            ParseError::Truncated { .. } | ParseError::MissingMagic { .. } if !args.raw => {
-                format!("dcmkit conv: {input}: {err}; to read a bare data set, use --raw")
-            }
-            err => format!("dcmkit conv: {input}: {err}"),
-        })?;
+        ParseError::Truncated { .. } | ParseError::MissingMagic { .. } if !args.raw => {
+            format!("dcmkit conv: {input}: {err}; to read a bare data set, use --raw")
+        }
+        err => format!("dcmkit conv: {input}: {err}"),
+    })?;
     for warning in &file.warnings {
         eprintln!("dcmkit conv: warning: {warning}");
     }
@@ -373,7 +373,7 @@ fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, String> {
     let options = WriteOptions::new()
         .with_encoding(args.encoding)
         .with_deflate_level(args.deflate_level);
-    dcmkit_parser::transcode(&file, to, options)
+    dcmkit::parser::transcode(&file, to, options)
         .map(warned)
         .map_err(|err| format!("dcmkit conv: cannot convert {input}: {err}"))
 }
@@ -456,7 +456,7 @@ fn convert_json(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, String> {
         // Annex A.4: Explicit VR Little Endian around the fragments, which are written as they
         // are; what a transcode adds concerns other encodings.
         let file = DicomFile::new(meta, dataset);
-        dcmkit_parser::write_file(&file, to, options).map_err(TranscodeError::from)
+        dcmkit::parser::write_file(&file, to, options).map_err(TranscodeError::from)
     } else {
         // The model names each VR and holds the values little endian, as Explicit VR Little
         // Endian does: transcoding from it puts a sequence that Implicit VR cannot type as SQ in
@@ -468,7 +468,7 @@ fn convert_json(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, String> {
         )
         .map_err(|err| failed(&err))?;
         let file = DicomFile::new(FileMeta::new(meta), dataset);
-        dcmkit_parser::transcode(&file, to, options)
+        dcmkit::parser::transcode(&file, to, options)
     };
     written
         .map(warned)
@@ -566,8 +566,8 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{Args, InputFormat, parse_args};
-    use dcmkit_dictionary::uids;
-    use dcmkit_encoding::{
+    use dcmkit::dictionary::uids;
+    use dcmkit::encoding::{
         DeflateLevel, EncodeOptions, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA,
         ReadLengths, SequenceLength, TransferSyntax,
     };

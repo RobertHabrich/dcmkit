@@ -14,8 +14,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use dcmkit_object::listing::Listing;
-use dcmkit_object::{DicomFile, SpecificCharacterSet};
+use dcmkit::object::listing::Listing;
+use dcmkit::object::{DicomFile, SpecificCharacterSet};
 
 /// Where the `dcmkit` binary is: `$DCMKIT`, else beside the harness's own executable.
 pub fn program() -> PathBuf {

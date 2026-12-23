@@ -88,20 +88,20 @@ use std::num::NonZeroU32;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use dcmkit_core::Uid;
-use dcmkit_dictionary::uids;
-use dcmkit_net::association::{
+use dcmkit::core::Uid;
+use dcmkit::dictionary::uids;
+use dcmkit::net::association::{
     AssociateError, Association, AssociationError, AssociationOptions, Timer,
 };
-use dcmkit_net::dimse::CEchoRsp;
-use dcmkit_net::negotiation::{
+use dcmkit::net::dimse::CEchoRsp;
+use dcmkit::net::negotiation::{
     AeTitle, AssociationAccept, AssociationRequest, AsynchronousOperations,
     CommonExtendedNegotiation, ContextResult, Credentials, ExtendedNegotiation, Name,
     ProposedContext, RoleSelection, Roles, UserIdentity,
 };
-use dcmkit_net::pdu::{Abort, AssociateRj};
-use dcmkit_parser::Implementation;
-use dcmkit_services::verification::{self, EchoError};
+use dcmkit::net::pdu::{Abort, AssociateRj};
+use dcmkit::parser::Implementation;
+use dcmkit::services::verification::{self, EchoError};
 
 use crate::args;
 use crate::json::{self, Object};
@@ -774,7 +774,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
 /// A context for every Storage SOP Class of the registry that is not retired (PS3.6 Annex A,
 /// PS3.4 Annex B), in the order of their UIDs, with the default list.
 fn storage_sop_classes() -> impl Iterator<Item = Spec> {
-    dcmkit_dictionary::uid_entries()
+    dcmkit::dictionary::uid_entries()
         .iter()
         .filter(|entry| entry.is_storage_sop_class() && !entry.retired)
         .filter_map(|entry| Uid::new(entry.value).ok())
@@ -1495,9 +1495,9 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 mod tests {
     use std::ffi::OsString;
 
-    use dcmkit_core::Uid;
-    use dcmkit_dictionary::uids;
-    use dcmkit_net::negotiation::{Name, Roles};
+    use dcmkit::core::Uid;
+    use dcmkit::dictionary::uids;
+    use dcmkit::net::negotiation::{Name, Roles};
 
     use super::{Kind, parse_args, parse_hex, parse_max_pdu, parse_spec, parse_window};
 
@@ -1713,7 +1713,7 @@ mod tests {
             "a",
             "1",
         ]);
-        let storage = dcmkit_dictionary::uid_entries()
+        let storage = dcmkit::dictionary::uid_entries()
             .iter()
             .filter(|entry| entry.is_storage_sop_class() && !entry.retired)
             .count();

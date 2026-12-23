@@ -25,14 +25,14 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
-use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::tags;
-use dcmkit_encoding::{
+use dcmkit::core::{Tag, Vr};
+use dcmkit::dictionary::tags;
+use dcmkit::encoding::{
     ByteOrder, Length, TransferSyntax, deflate, inflate, padding_for, swap_word_size,
     uses_long_length_form,
 };
-use dcmkit_object::{DataElement, Dataset, Origin, Value};
-use dcmkit_parser::{
+use dcmkit::object::{DataElement, Dataset, Origin, Value};
+use dcmkit::parser::{
     Edit, EditError, EditOptions, EncodingPart, ParseError, PathStep, ReadOptions, RecoveredFile,
     TagPath, Token, TokenReader, edit_file, edit_file_with, read_file_recovering,
 };
@@ -744,7 +744,7 @@ fn places(set: &Set) -> Vec<Place<'_>> {
 /// The dictionary's tags of one VR other than SQ, outside the command and File Meta groups: real
 /// tags, as an inserted element has.
 static INSERTABLE: LazyLock<Vec<(Tag, Vr)>> = LazyLock::new(|| {
-    dcmkit_dictionary::entries()
+    dcmkit::dictionary::entries()
         .iter()
         .filter(|entry| entry.vrs.len() == 1 && entry.vrs[0] != Vr::Sq)
         .filter(|entry| !matches!(entry.tag.group, 0x0000 | 0x0002 | 0xFFFE))
@@ -906,7 +906,7 @@ impl Aimed<'_> {
 /// The File Meta Information tags an edit of it may draw: one VR other than SQ, and neither of
 /// the two that describe the encoding.
 static META_TAGS: LazyLock<Vec<(Tag, Vr)>> = LazyLock::new(|| {
-    dcmkit_dictionary::entries()
+    dcmkit::dictionary::entries()
         .iter()
         .filter(|entry| entry.tag.group == 0x0002 && entry.vrs.len() == 1)
         .filter(|entry| entry.vrs[0] != Vr::Sq && !protected(entry.tag))
@@ -1876,7 +1876,7 @@ pub fn no_edit(bytes: &[u8], form: Form) -> Result<Outcome, String> {
         // Only what does not read as a Part-10 file up to its data set.
         Err(EditError::Read(error)) => {
             ensure!(
-                dcmkit_parser::read_file(bytes).is_err(),
+                dcmkit::parser::read_file(bytes).is_err(),
                 "refused without edits, yet it reads: {error}"
             );
             Ok(Outcome::Refused("Read"))
@@ -2107,10 +2107,10 @@ fn find<'t>(set: &'t Set, steps: &[PathStep]) -> Option<&'t Node> {
 mod tests {
     use std::path::Path;
 
-    use dcmkit_core::Tag;
-    use dcmkit_dictionary::{tags, uids};
+    use dcmkit::core::Tag;
+    use dcmkit::dictionary::{tags, uids};
 
-    use dcmkit_encoding::TransferSyntax;
+    use dcmkit::encoding::TransferSyntax;
 
     use super::{
         Damage, Draw, Form, Outcome, Subject, aim, check, damage, declared_meta_end, layout,

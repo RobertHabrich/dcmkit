@@ -8,8 +8,8 @@
 //! nothing is listed.
 //!
 //! `--format text`, the default, prints the human-readable listing of
-//! `dcmkit_object::listing`; `--format json` prints the data set as the DICOM JSON Model
-//! (PS3.18 Annex F) of `dcmkit_object::json`, on one line. With `--strict`, a value the JSON
+//! `dcmkit::object::listing`; `--format json` prints the data set as the DICOM JSON Model
+//! (PS3.18 Annex F) of `dcmkit::object::json`, on one line. With `--strict`, a value the JSON
 //! Model cannot carry as its VR's type fails too, and nothing is printed.
 //!
 //! `--lossless`, for `--format json` only, writes the values the model cannot carry at all, by
@@ -17,7 +17,7 @@
 //! (`Json::lossless`). Which values those are — text that does not decode or encode back in its
 //! character set, a binary value field that is not a whole number of values, a PN with empty or
 //! caret-only groups or spaces the `Value` form drops, a text value ending in a NUL — is listed
-//! under "Values the model cannot carry" in the rustdoc of `dcmkit_object::json::Json`. That
+//! under "Values the model cannot carry" in the rustdoc of `dcmkit::object::json::Json`. That
 //! departs from PS3.18 §F.2.2, which allows `InlineBinary` for OB, OD, OF, OL, OV, OW and UN
 //! only, so a consumer that follows it to the letter rejects those attributes; the library's
 //! `JsonDecoder` reads them back byte for byte. With `--strict`,
@@ -43,9 +43,9 @@
 use std::ffi::OsString;
 use std::process::ExitCode;
 
-use dcmkit_object::json::Json;
-use dcmkit_object::listing::Listing;
-use dcmkit_parser::ReadOptions;
+use dcmkit::object::json::Json;
+use dcmkit::object::listing::Listing;
+use dcmkit::parser::ReadOptions;
 
 use crate::args;
 use crate::out::Stdout;
@@ -202,7 +202,7 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let options = ReadOptions::new()
         .with_allow_raw(true)
         .with_strict(args.strict);
-    match dcmkit_parser::read_file_with(&bytes, options) {
+    match dcmkit::parser::read_file_with(&bytes, options) {
         Ok(file) => {
             // On stderr, so the listing itself stays comparable with DCMTK's.
             for warning in &file.warnings {

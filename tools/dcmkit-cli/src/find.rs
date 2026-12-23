@@ -6,7 +6,7 @@
 //! [--dimse-timeout S] [--format text|json] [--] <host> <port>`. It requests an association with
 //! the application entity at `<host>` and `<port>`, proposing the FIND SOP Class of the model
 //! (the Study Root one by default) in Explicit VR Little Endian and Implicit VR Little Endian,
-//! sends the query the options select with `dcmkit_services::query_retrieve::find_with`, prints
+//! sends the query the options select with `dcmkit::services::query_retrieve::find_with`, prints
 //! each match as its Pending response arrives, and releases the association.
 //!
 //! The query is `--level` (`STUDY` by default) and the keys of `-k`, read as
@@ -50,11 +50,11 @@
 use std::ffi::OsString;
 use std::process::ExitCode;
 
-use dcmkit_net::association::Association;
-use dcmkit_net::dimse::{CFindRsp, DimseService, Status, StatusClass};
-use dcmkit_object::json::Json;
-use dcmkit_object::listing::Listing;
-use dcmkit_services::query_retrieve::{self, FindError, FindOptions, Match};
+use dcmkit::net::association::Association;
+use dcmkit::net::dimse::{CFindRsp, DimseService, Status, StatusClass};
+use dcmkit::object::json::Json;
+use dcmkit::object::listing::Listing;
+use dcmkit::services::query_retrieve::{self, FindError, FindOptions, Match};
 use tokio::net::TcpStream;
 
 use crate::args;
@@ -385,13 +385,13 @@ mod tests {
     use std::ffi::OsString;
     use std::net::Ipv4Addr;
 
-    use dcmkit_core::Vr;
-    use dcmkit_dictionary::tags;
-    use dcmkit_net::server::{Server, ServerOptions};
-    use dcmkit_object::{DataElement, Dataset};
-    use dcmkit_parser::Implementation;
-    use dcmkit_services::query_retrieve::{Find, FindFailure, FindHandler, FindRequest, Matches};
-    use dcmkit_services::scp::Scp;
+    use dcmkit::core::Vr;
+    use dcmkit::dictionary::tags;
+    use dcmkit::net::server::{Server, ServerOptions};
+    use dcmkit::object::{DataElement, Dataset};
+    use dcmkit::parser::Implementation;
+    use dcmkit::services::query_retrieve::{Find, FindFailure, FindHandler, FindRequest, Matches};
+    use dcmkit::services::scp::Scp;
 
     use crate::network::{Format, Interrupts};
     use crate::query_retrieve::Log;

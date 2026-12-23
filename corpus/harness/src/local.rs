@@ -916,11 +916,11 @@ fn scratch_entry(id: &str, sha256: &str) -> Entry {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use dcmkit_core::Vr;
-    use dcmkit_dictionary::{tags, uids};
-    use dcmkit_encoding::TransferSyntax;
-    use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta};
-    use dcmkit_parser::{WriteOptions, write_file};
+    use dcmkit::core::Vr;
+    use dcmkit::dictionary::{tags, uids};
+    use dcmkit::encoding::TransferSyntax;
+    use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
+    use dcmkit::parser::{WriteOptions, write_file};
 
     use super::{MANIFEST, Scanned, run, scan_dir};
     use crate::manifest::Manifest;
@@ -985,12 +985,12 @@ mod tests {
     /// The same data set, without File Meta Information: a bare data set.
     fn bare(patient: &str) -> Vec<u8> {
         let bytes = part10(patient);
-        let file = dcmkit_parser::read_file(&bytes).expect("reads");
+        let file = dcmkit::parser::read_file(&bytes).expect("reads");
         let mut out = Vec::new();
-        dcmkit_parser::encode_dataset(
+        dcmkit::parser::encode_dataset(
             &file.dataset,
             TransferSyntax::ExplicitVrLittleEndian,
-            dcmkit_encoding::EncodeOptions::new(),
+            dcmkit::encoding::EncodeOptions::new(),
             &mut out,
         )
         .expect("encodes");

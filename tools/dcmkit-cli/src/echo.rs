@@ -5,7 +5,7 @@
 //! `<host>` (a name or an address) at `<port>`, requests an association with one presentation
 //! context, the Verification SOP Class (PS3.4 Annex A) in Implicit VR Little Endian or Explicit
 //! VR Little Endian, sends a C-ECHO request (PS3.7 §9.1.5) on it with
-//! `dcmkit_services::verification::echo`, and releases the association (PS3.8 §7.2). Our AE
+//! `dcmkit::services::verification::echo`, and releases the association (PS3.8 §7.2). Our AE
 //! title, the calling one, is `--ae-title` (`DCMKIT` by default), the peer's, the called one,
 //! `--called-ae` (`ANY-SCP` by default); each is 1 to 16 characters of printable ASCII without a
 //! backslash (PS3.8 §9.3.2).
@@ -50,16 +50,16 @@ use std::fmt::Write as _;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use dcmkit_core::Uid;
-use dcmkit_dictionary::uids;
-use dcmkit_net::association::{
+use dcmkit::core::Uid;
+use dcmkit::dictionary::uids;
+use dcmkit::net::association::{
     AssociateError, Association, AssociationError, AssociationOptions, Timer,
 };
-use dcmkit_net::dimse::{CEchoRsp, Status};
-use dcmkit_net::negotiation::{AeTitle, AssociationRequest, ContextResult, Name, ProposedContext};
-use dcmkit_net::pdu::{Abort, AssociateRj};
-use dcmkit_parser::Implementation;
-use dcmkit_services::verification::{self, EchoError};
+use dcmkit::net::dimse::{CEchoRsp, Status};
+use dcmkit::net::negotiation::{AeTitle, AssociationRequest, ContextResult, Name, ProposedContext};
+use dcmkit::net::pdu::{Abort, AssociateRj};
+use dcmkit::parser::Implementation;
+use dcmkit::services::verification::{self, EchoError};
 
 use crate::args;
 use crate::json::Object;

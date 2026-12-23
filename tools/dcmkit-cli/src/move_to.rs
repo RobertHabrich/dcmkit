@@ -7,7 +7,7 @@
 //! [--acse-timeout S] [--dimse-timeout S] [--format text|json] [--] <host> <port>`. It requests
 //! an association with the application entity at `<host>` and `<port>`, proposing the MOVE SOP
 //! Class of the model (the Study Root one by default) in Explicit VR Little Endian and Implicit
-//! VR Little Endian, sends a C-MOVE request with `dcmkit_services::query_retrieve::move_to_with`
+//! VR Little Endian, sends a C-MOVE request with `dcmkit::services::query_retrieve::move_to_with`
 //! whose Move Destination (0000,0600) is `--destination`, the AE title of a Storage SCP the peer
 //! knows, prints the progress of each Pending response, then the final status and the numbers of
 //! sub-operations, and releases the association. The instances go to the destination, over
@@ -60,10 +60,10 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use dcmkit_net::association::Association;
-use dcmkit_net::dimse::{CMoveRsp, DimseService};
-use dcmkit_net::negotiation::{AeTitle, Name};
-use dcmkit_services::query_retrieve::{self, MoveError, MoveOptions};
+use dcmkit::net::association::Association;
+use dcmkit::net::dimse::{CMoveRsp, DimseService};
+use dcmkit::net::negotiation::{AeTitle, Name};
+use dcmkit::services::query_retrieve::{self, MoveError, MoveOptions};
 use tokio::net::TcpStream;
 
 use crate::args;
@@ -362,21 +362,21 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 mod tests {
     use std::ffi::OsString;
 
-    use dcmkit_core::Uid;
-    use dcmkit_dictionary::tags;
-    use dcmkit_net::dimse::{DimseService, ErrorComment, Status, StatusDetail, SubOperations};
-    use dcmkit_net::negotiation::Name;
+    use dcmkit::core::Uid;
+    use dcmkit::dictionary::tags;
+    use dcmkit::net::dimse::{DimseService, ErrorComment, Status, StatusDetail, SubOperations};
+    use dcmkit::net::negotiation::Name;
 
     use std::net::Ipv4Addr;
     use std::sync::Arc;
 
-    use dcmkit_net::server::{Server, ServerOptions};
-    use dcmkit_parser::Implementation;
-    use dcmkit_services::query_retrieve::{
+    use dcmkit::net::server::{Server, ServerOptions};
+    use dcmkit::parser::Implementation;
+    use dcmkit::services::query_retrieve::{
         AeRegistry, Move, RetrieveFailure, RetrieveHandler, RetrieveRequest,
     };
-    use dcmkit_services::scp::Scp;
-    use dcmkit_services::storage::{Instance, Received, Storage, StoreHandler, StoreResponse};
+    use dcmkit::services::scp::Scp;
+    use dcmkit::services::storage::{Instance, Received, Storage, StoreHandler, StoreResponse};
     use tokio::sync::Notify;
 
     use crate::network::{Format, Interrupts};

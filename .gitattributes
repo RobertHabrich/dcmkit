@@ -4,14 +4,14 @@ standard/**/*.TXT linguist-vendored
 standard/**/*.txt linguist-vendored
 # ... and checked byte for byte against their SHA256SUMS (CI runs `sha256sum -c`): never converted.
 standard/*/** -text
-crates/dcmkit-dictionary/src/generated/*.rs linguist-generated
-crates/dcmkit-object/src/generated/*.rs linguist-generated
-crates/dcmkit-iod/src/generated/* linguist-generated
-crates/dcmkit-deid/src/generated/* linguist-generated
+crates/dcmkit/src/dictionary/generated/*.rs linguist-generated
+crates/dcmkit/src/object/generated/*.rs linguist-generated
+crates/dcmkit/src/iod/generated/* linguist-generated
+crates/dcmkit/src/deid/generated/* linguist-generated
 # Golden listings and JSON are compared byte for byte: LF on every platform.
-crates/dcmkit-parser/tests/golden/* text eol=lf
+crates/dcmkit/tests/integration/parser/golden/* text eol=lf
 # Generated tables are compared byte for byte by `codegen --check` and its test: LF everywhere.
-crates/*/src/generated/* text eol=lf
+crates/dcmkit/src/*/generated/* text eol=lf
 # Run by bash on the runners and in Git Bash: LF on every platform.
 *.sh text eol=lf
 # Fixture editions of `cargo xtask standard diff`: compared byte for byte, never converted.

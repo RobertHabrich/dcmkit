@@ -8,17 +8,17 @@
 //! [--naming LAYOUT]] [--format text|json]
 //! [--] <port>`. It listens on `<port>` of `--bind`
 //! (`0.0.0.0` by default; port 0 lets the operating system choose one) with the server of
-//! `dcmkit_net::server`, accepts associations that propose the Verification SOP Class (PS3.4
+//! `dcmkit::net::server`, accepts associations that propose the Verification SOP Class (PS3.4
 //! Annex A) in Implicit VR Little Endian or Explicit VR Little Endian, and answers each C-ECHO
 //! request with Success (PS3.7 §9.1.5), refusing any other request, as
-//! `dcmkit_services::scp::Scp` does with its defaults. Our AE title is `--ae-title`
+//! `dcmkit::services::scp::Scp` does with its defaults. Our AE title is `--ae-title`
 //! (`DCMKIT` by default), 1 to 16 characters of printable ASCII without a backslash (PS3.8
 //! §9.3.2). It answers to any called AE title, unless `--require-called-ae` is given: then a
 //! request that calls another title than ours is rejected as rejected-permanent by the
 //! service-user, called-AE-title-not-recognized (PS3.8 §9.3.4).
 //!
-//! `--output-dir DIR` adds the Storage SCP (PS3.4 Annex B), `dcmkit_services::storage::Storage`
-//! with its default handler, `dcmkit_services::storage::Directory`: it accepts the Storage SOP
+//! `--output-dir DIR` adds the Storage SCP (PS3.4 Annex B), `dcmkit::services::storage::Storage`
+//! with its default handler, `dcmkit::services::storage::Directory`: it accepts the Storage SOP
 //! Classes of the registry, retired ones included, in every transfer syntax of the registry, and
 //! writes each instance received into `DIR`, made if it does not exist, as a Part-10 file named
 //! `<SOP Instance UID>.dcm`, with a File Meta Information (PS3.10 §7.1) and the data set as it
@@ -79,7 +79,7 @@
 //! `sop_instance`; any other is escaped, in quotes. The file is `DIR`, as it was given, joined
 //! with the path `--naming` gives, or the numbered name `--on-collision unique` took; separators
 //! are the platform's, and `DIR`'s own stay as given. What is not Unicode in it is printed as
-//! U+FFFD. An event or a reason that a later version of `dcmkit_net` adds, which this command
+//! U+FFFD. An event or a reason that a later version of `dcmkit::net` adds, which this command
 //! does not know, is printed as `other` (in text, its `Debug` form; in JSON, `"event":"other"`
 //! or `"reason":"other"` with a `message`).
 //!
@@ -87,7 +87,7 @@
 //! Windows. It then stops accepting connections, lets the associations still open end, for at
 //! most the shutdown deadline, 10 seconds unless `--shutdown-deadline` gives another, after
 //! which it aborts them, and exits with status 0, as
-//! `dcmkit_net::server::Server::serve_with_abort` shuts down. `--shutdown-deadline` is a number
+//! `dcmkit::net::server::Server::serve_with_abort` shuts down. `--shutdown-deadline` is a number
 //! of seconds, `0` included, which aborts the associations at once, without waiting for any.
 //! A second signal while it waits ends the wait: every association still open is aborted
 //! with an A-ABORT at once, as at the deadline, and the exit status is 1, whenever a second
@@ -113,20 +113,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use dcmkit_core::Uid;
-use dcmkit_dictionary::UidEntry;
-use dcmkit_net::association::{Association, AssociationOptions};
-use dcmkit_net::dimse::{CEchoRq, Status};
-use dcmkit_net::negotiation::{AeTitle, Answer, AssociationRequest, Name};
-use dcmkit_net::server::{
+use dcmkit::core::Uid;
+use dcmkit::dictionary::UidEntry;
+use dcmkit::net::association::{Association, AssociationOptions};
+use dcmkit::net::dimse::{CEchoRq, Status};
+use dcmkit::net::negotiation::{AeTitle, Answer, AssociationRequest, Name};
+use dcmkit::net::server::{
     Connection, EndReason, Handler, RejectReason, Server, ServerEvent, ServerOptions, Shutdown,
 };
-use dcmkit_parser::Implementation;
-use dcmkit_services::scp::Scp;
-use dcmkit_services::storage::{
+use dcmkit::parser::Implementation;
+use dcmkit::services::scp::Scp;
+use dcmkit::services::storage::{
     Collision, Directory, Placement, Received, Storage, StoreHandler, StoreResponse, Stored,
 };
-use dcmkit_services::verification::{EchoHandler, Verification};
+use dcmkit::services::verification::{EchoHandler, Verification};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::args;
@@ -358,7 +358,7 @@ fn registry_kind(
 ) -> Result<Vec<Uid>, String> {
     let uids = network::parse_uids(value).map_err(|error| format!("{option}: {error}"))?;
     for uid in &uids {
-        if let Some(entry) = dcmkit_dictionary::uid(uid.as_str())
+        if let Some(entry) = dcmkit::dictionary::uid(uid.as_str())
             && !is_kind(entry)
         {
             return Err(format!(
@@ -1081,9 +1081,9 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 mod tests {
     use std::ffi::OsString;
 
-    use dcmkit_core::Uid;
-    use dcmkit_dictionary::uids;
-    use dcmkit_services::storage::Collision;
+    use dcmkit::core::Uid;
+    use dcmkit::dictionary::uids;
+    use dcmkit::services::storage::Collision;
 
     use super::parse_args;
 

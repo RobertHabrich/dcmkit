@@ -94,7 +94,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use dcmkit_dictionary::uids;
+use dcmkit::dictionary::uids;
 use serde_json::{Value, json};
 
 use ports::free_port;

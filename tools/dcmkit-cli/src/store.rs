@@ -3,9 +3,9 @@
 //! Usage: `dcmkit store [--ae-title T] [--called-ae T] [--priority low|medium|high]
 //! [--stop-on-failure] [--connect-timeout S] [--acse-timeout S] [--dimse-timeout S]
 //! [--format text|json] [--] <host> <port> <path>...`. Each path is a file or a directory. A
-//! file is opened with `dcmkit_services::storage::Instance::open`, which reads its File Meta
+//! file is opened with `dcmkit::services::storage::Instance::open`, which reads its File Meta
 //! Information (PS3.10 §7.1) and nothing of its data set; the instances are sent with
-//! `dcmkit_services::storage::StoreScu`, over as many associations with the application entity at
+//! `dcmkit::services::storage::StoreScu`, over as many associations with the application entity at
 //! `<host>` and `<port>` as their presentation contexts need (PS3.8 §9.3.2.2), one context per SOP
 //! Class and transfer syntax. Each data set is sent as it is stored, byte for byte, in its own
 //! transfer syntax, never converted (REQ-SVC-0007): an instance whose transfer syntax the peer
@@ -61,14 +61,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use dcmkit_core::UidError;
-use dcmkit_dictionary::uids;
-use dcmkit_net::association::{AssociateError, AssociationError, AssociationOptions, Timer};
-use dcmkit_net::dimse::{CStoreRsp, Priority, StatusClass};
-use dcmkit_net::negotiation::AeTitle;
-use dcmkit_net::pdu::{Abort, AssociateRj};
-use dcmkit_parser::Implementation;
-use dcmkit_services::storage::{Instance, NotSent, StoreError, StoreScu};
+use dcmkit::core::UidError;
+use dcmkit::dictionary::uids;
+use dcmkit::net::association::{AssociateError, AssociationError, AssociationOptions, Timer};
+use dcmkit::net::dimse::{CStoreRsp, Priority, StatusClass};
+use dcmkit::net::negotiation::AeTitle;
+use dcmkit::net::pdu::{Abort, AssociateRj};
+use dcmkit::parser::Implementation;
+use dcmkit::services::storage::{Instance, NotSent, StoreError, StoreScu};
 
 use crate::args;
 use crate::json::Object;
@@ -336,7 +336,7 @@ struct Entry<'a> {
     /// What it makes of the run: `None` for an instance stored or a file skipped.
     kind: Option<Kind>,
     /// Why the SOP Instance UID the request was sent with is malformed, where it is
-    /// ([`Outcome::malformed_sop_instance`](dcmkit_services::storage::Outcome::malformed_sop_instance)).
+    /// ([`Outcome::malformed_sop_instance`](dcmkit::services::storage::Outcome::malformed_sop_instance)).
     malformed_sop_instance: Option<UidError>,
 }
 
@@ -953,14 +953,14 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use dcmkit_core::{Tag, Uid};
-    use dcmkit_dictionary::{tags, uids};
-    use dcmkit_net::association::{AssociateError, AssociationError, Timer};
-    use dcmkit_net::dimse::{
+    use dcmkit::core::{Tag, Uid};
+    use dcmkit::dictionary::{tags, uids};
+    use dcmkit::net::association::{AssociateError, AssociationError, Timer};
+    use dcmkit::net::dimse::{
         CStoreRq, CStoreRsp, CommandField, ErrorComment, Priority, Status, StatusDetail,
     };
-    use dcmkit_net::pdu::{Abort, AssociateRj, RejectResult, RejectSource, UserRejectReason};
-    use dcmkit_services::storage::{Instance, NotSent, StoreError};
+    use dcmkit::net::pdu::{Abort, AssociateRj, RejectResult, RejectSource, UserRejectReason};
+    use dcmkit::services::storage::{Instance, NotSent, StoreError};
 
     use super::{Entry, FileResult, Kind, Report, answered, entry_json, entry_text, not_sent};
 
@@ -1115,7 +1115,7 @@ mod tests {
         let mut response = CStoreRsp::answering(&request, Status::from_code(0xA700));
         response.detail = StatusDetail::new()
             .with_error_comment(ErrorComment::new("disk full").expect("a comment"))
-            .with_offending_elements([dcmkit_dictionary::tags::PIXEL_DATA]);
+            .with_offending_elements([dcmkit::dictionary::tags::PIXEL_DATA]);
         let entry = answered(path, &instance, &response);
         assert_eq!(
             entry_text(&entry),

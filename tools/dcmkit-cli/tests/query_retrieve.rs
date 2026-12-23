@@ -7,19 +7,19 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use dcmkit_core::{Uid, Vr};
-use dcmkit_dictionary::{tags, uids};
-use dcmkit_net::dimse::Status;
-use dcmkit_net::negotiation::{AeTitle, Name};
-use dcmkit_net::server::{Server, ServerOptions};
-use dcmkit_object::{DataElement, Dataset};
-use dcmkit_parser::Implementation;
-use dcmkit_services::query_retrieve::{
+use dcmkit::core::{Uid, Vr};
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::net::dimse::Status;
+use dcmkit::net::negotiation::{AeTitle, Name};
+use dcmkit::net::server::{Server, ServerOptions};
+use dcmkit::object::{DataElement, Dataset};
+use dcmkit::parser::Implementation;
+use dcmkit::services::query_retrieve::{
     AeRegistry, Find, FindFailure, FindHandler, FindRequest, Get, Matches, Move, Records,
     RetrieveFailure, RetrieveHandler, RetrieveRequest,
 };
-use dcmkit_services::scp::Scp;
-use dcmkit_services::storage::{Instance, Received, Storage, StoreHandler, StoreResponse};
+use dcmkit::services::scp::Scp;
+use dcmkit::services::storage::{Instance, Received, Storage, StoreHandler, StoreResponse};
 use serde_json::Value;
 
 /// The timeouts of every command of the tests, so that none hangs.

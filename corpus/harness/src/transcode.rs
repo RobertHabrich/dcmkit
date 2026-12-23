@@ -12,12 +12,12 @@
 //! must be right by that measure, and a file is listed as corrected only where the original is
 //! wrong by it, in just the Group Lengths that changed.
 
-use dcmkit_core::{Tag, Vr};
-use dcmkit_dictionary::{tags, uids};
-use dcmkit_encoding::{ByteOrder, Length, TransferSyntax, implicit_vr, uses_long_length_form};
-use dcmkit_object::dicomdir::{Directory, DirectoryCode};
-use dcmkit_object::{DataElement, Dataset, DicomFile, Value};
-use dcmkit_parser::{
+use dcmkit::core::{Tag, Vr};
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::encoding::{ByteOrder, Length, TransferSyntax, implicit_vr, uses_long_length_form};
+use dcmkit::object::dicomdir::{Directory, DirectoryCode};
+use dcmkit::object::{DataElement, Dataset, DicomFile, Value};
+use dcmkit::parser::{
     Token, TokenReader, TranscodeError, WriteError, WriteOptions, read_file, transcode,
 };
 
@@ -546,7 +546,7 @@ impl Vrs {
             Vrs::LostToImplicit => to == implicit_vr(tag),
             Vrs::FromImplicit => {
                 to == implicit_vr(tag)
-                    || match dcmkit_dictionary::get(tag).map(|entry| entry.vrs) {
+                    || match dcmkit::dictionary::get(tag).map(|entry| entry.vrs) {
                         Some([Vr::Us, Vr::Ss]) => to == Vr::Ss && signed,
                         Some(vrs) => {
                             vrs.len() > 1
@@ -641,7 +641,7 @@ fn same_value(
 
 /// A transfer syntax's name in a problem.
 pub fn name(syntax: TransferSyntax) -> &'static str {
-    dcmkit_dictionary::uid(syntax.uid()).map_or_else(|| syntax.uid(), |entry| entry.keyword)
+    dcmkit::dictionary::uid(syntax.uid()).map_or_else(|| syntax.uid(), |entry| entry.keyword)
 }
 
 #[cfg(test)]
@@ -650,11 +650,11 @@ mod tests {
         Findings, Sink, Vrs, corrected_group_lengths_only, right_group_lengths, run, same_values,
         walk_group_lengths,
     };
-    use dcmkit_core::{Tag, Vr};
-    use dcmkit_dictionary::{tags, uids};
-    use dcmkit_encoding::{ReadLengths, SequenceLength, TransferSyntax};
-    use dcmkit_object::{DataElement, Dataset, DicomFile, FileMeta, Value};
-    use dcmkit_parser::{WriteOptions, read_file, transcode, write_file};
+    use dcmkit::core::{Tag, Vr};
+    use dcmkit::dictionary::{tags, uids};
+    use dcmkit::encoding::{ReadLengths, SequenceLength, TransferSyntax};
+    use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta, Value};
+    use dcmkit::parser::{WriteOptions, read_file, transcode, write_file};
 
     const GROUP_LENGTH: Tag = Tag::new(0x0028, 0x0000);
 
