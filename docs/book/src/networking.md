@@ -18,7 +18,7 @@ transfer syntax, and the identity the application announces in all of them.
 | `movescu` | `query_retrieve::move_to`, with a Storage SCP as the Move Destination | [Query/Retrieve services](query-retrieve-services.md#c-move-where-the-instances-go) | [`move`](query-retrieve-commands.md) |
 | `getscu` | `query_retrieve::get`, with a `StoreHandler` | [below](#querying-and-retrieving), [Query/Retrieve services](query-retrieve-services.md#c-get-the-instances-on-the-same-association) | [`get`](query-retrieve-commands.md) |
 
-All of it needs the facade's feature `tokio` and a tokio runtime (see [Writing an
+All of it needs the feature `tokio` and a tokio runtime (see [Writing an
 SCP](writing-an-scp.md) for the lines of `Cargo.toml`). Every example below runs the SCP and the
 SCU in one process, over `127.0.0.1` on a port the operating system chooses, so that it can be
 tried as it stands.

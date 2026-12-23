@@ -1,7 +1,7 @@
 # Data dictionary requirements
 
 The dictionary is **generated** from the official DICOM DocBook XML of a single, pinned edition
-that is vendored in the repository; the edition is recorded in the generated crate.
+that is vendored in the repository; the edition is recorded in the generated tables.
 
 ## REQ-DICT-0001 — Data element registry
 - status: implemented

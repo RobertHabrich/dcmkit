@@ -16,7 +16,7 @@ something of its own:
 This chapter takes them in that order, on one association at a time. The service classes of the
 library are services of this frame: [Checking a connection from the command
 line](echo-listen-commands.md) and [Storing from the command line](store-command.md) show the
-two that `dcmkit listen` registers. The frame needs the facade's feature `tokio` and a tokio
+two that `dcmkit listen` registers. The frame needs the feature `tokio` and a tokio
 runtime, as every part of the library that talks over the network does:
 
 ```text
@@ -665,6 +665,6 @@ not only a socket: `tokio::io::duplex` gives two ends in memory, `Handler::answe
 association from the request one end receives, and `Handler::serve` takes the requests on
 the accepted one, with a `Shutdown` from `Shutdown::channel` whose trigger ends it. Such a test
 needs no port and no timer of the server's. The API documentation of `dcmkit::services::scp` has
-the pieces, and [`crates/dcmkit-services/tests/scp.rs`](https://github.com/RobertHabrich/dcmkit/blob/main/crates/dcmkit-services/tests/scp.rs)
+the pieces, and [`crates/dcmkit/tests/integration/services/scp.rs`](https://github.com/RobertHabrich/dcmkit/blob/main/crates/dcmkit/tests/integration/services/scp.rs)
 of the repository does it for every hook
 of this chapter.
