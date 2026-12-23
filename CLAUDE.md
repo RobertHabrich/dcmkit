@@ -36,22 +36,21 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
 - Parsing: prefer zero-copy (borrow from the input buffer) where it doesn't hurt clarity.
 - Naming: the data-set concept is one word in code (`Dataset`, `dataset`, `read_dataset`), as in
   DCMTK/pydicom; prose keeps the standard's spelling "data set" (PS3.5 §7).
-- Tags: standard tags are `dcmkit_dictionary::tags::KEYWORD`, never a local constant or a
+- Tags: standard tags are `dcmkit::dictionary::tags::KEYWORD`, never a local constant or a
   `Tag::new(0x…, 0x…)` literal (`cargo xtask lint-tags` gates this). `Tag::new` is for tags the
   dictionary does not name: private tags, deliberately unknown tags, arbitrary group lengths.
-- UIDs: standard UIDs are `dcmkit_dictionary::uids::KEYWORD`, never a `"1.2.840.10008.…"` string
+- UIDs: standard UIDs are `dcmkit::dictionary::uids::KEYWORD`, never a `"1.2.840.10008.…"` string
   literal (`cargo xtask lint-uids` gates this). Literals are for UIDs the registry does not name:
   instance UIDs, private/made-up UIDs in tests.
 - Citations: cite the standard as `PS3.x §…`, `PS3.x Table …` or `PS3.x Annex …`; each must
   resolve in the vendored edition (`cargo xtask lint-citations` gates this, ADR 0004). Citations
   of parts not vendored are not checked.
-- Keep crates focused; respect the dependency layering (each depends only on those before it):
+- Keep the modules of `dcmkit` focused; respect their layering (each uses only those before it):
   core → dictionary → encoding → object → parser → net → services, and core → dictionary → iod
   (the PS3.3/PS3.4 tables) beside them; object and iod → validate (the validator) and → query
   (the Query/Retrieve models and matcher, PS3.4 Annex C), and query → services; parser and iod →
-  deid (de-identification, PS3.15) and → fileset (DICOMDIRs, PS3.3 Annex F); the `dcmkit` facade
-  sits on top and only re-exports them. `cargo xtask lint-layers` gates this in each crate's
-  `src/` (ADR 0009).
+  deid (de-identification, PS3.15) and → fileset (DICOMDIRs, PS3.3 Annex F). `cargo xtask
+  lint-layers` gates this in `crates/dcmkit/src/` (ADR 0009).
 
 ## Deferred work — no bare TODOs
 Deferred work is tracked as a **GitHub issue** (the backlog), never as a rotting `// TODO`. Where a
@@ -71,5 +70,6 @@ denied in CI) keep unfinished stubs out of `main`.
   — `REQ-IDs` in `spec/` (the standard-anchored "what") vs. GitHub-issue tasks (one branch/PR each).
 
 ## Repo map
-- `crates/` — library crates. `tools/` — native CLIs. `spec/` — requirements + traceability.
+- `crates/dcmkit` — the library, a module per layer; `crates/dcmkit-*` — helpers of its tests.
+- `tools/` — native CLIs. `spec/` — requirements + traceability.
 - `docs/` — mdBook guide + conformance statement. `xtask/` — codegen and local quality gate.
