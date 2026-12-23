@@ -1,6 +1,7 @@
 //! Source lints (`cargo xtask lint-tags`, `cargo xtask lint-uids`): the crates above
 //! `dcmkit-dictionary` name standard tags and UIDs through its generated constants, never as
-//! literals. And [`todo`] (`cargo xtask lint-todo`): deferred-work markers name their issue; and
+//! literals. And [`layers`] (`cargo xtask lint-layers`): a layer of the library uses only those
+//! below it; [`todo`] (`cargo xtask lint-todo`): deferred-work markers name their issue; and
 //! [`citations`] (`cargo xtask lint-citations`): citations of the standard resolve in the vendored
 //! edition.
 //!
@@ -13,6 +14,7 @@
 //! they police.
 
 pub mod citations;
+pub mod layers;
 pub(crate) mod markdown;
 pub mod tags;
 pub mod todo;
@@ -266,7 +268,7 @@ mod tests {
     use super::{CRATE_DIRS, EXEMPT_CRATES, is_exempt, linted_crates, relative, run_lint, scan};
 
     /// A scratch repository: `files` written under a fresh directory named after `name`.
-    fn scratch_repo(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    pub(super) fn scratch_repo(name: &str, files: &[(&str, &str)]) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("xtask-lint-roots-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
