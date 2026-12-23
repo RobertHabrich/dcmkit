@@ -88,6 +88,8 @@ jobs:
         run: cargo xtask lint-tags
       - name: Standard UIDs come from the dictionary
         run: cargo xtask lint-uids
+      - name: Each layer of the library uses only those below it
+        run: cargo xtask lint-layers
       - name: Citations of the standard resolve in the vendored edition
         run: cargo xtask lint-citations
       # Before the API docs below, as in the gate.

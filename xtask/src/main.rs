@@ -22,6 +22,8 @@
 //!   for tags that have a generated `dcmkit_dictionary::tags` constant.
 //! - `lint-uids` — likewise for `"1.2.840.10008.…"` string literals of UIDs that have a generated
 //!   `dcmkit_dictionary::uids` constant.
+//! - `lint-layers` — fail on a path from one layer of the library to another that the layering of
+//!   `CLAUDE.md` does not put below it (`lint/layers.rs`, ADR 0009).
 //! - `lint-citations` — fail on a `PS3.x` citation of a section, table or annex that the vendored
 //!   edition does not have, or of another edition (`lint/citations.rs`, ADR 0004).
 //! - `corpus <fetch | test | scan …>` — the conformance corpus harness (`corpus/README.md`). It lives in
@@ -69,6 +71,7 @@ fn main() -> ExitCode {
         Some("standard") => standard::run(&repo_root(), &args[1..]),
         Some("lint-tags") => lint::tags::run(&repo_root()),
         Some("lint-uids") => lint::uids::run(&repo_root()),
+        Some("lint-layers") => lint::layers::run(&repo_root()),
         Some("lint-citations") => lint::citations::run(&repo_root()),
         Some("lint-todo") => lint::todo::run(&repo_root()),
         Some("corpus") => run_corpus(&args[1..]),
@@ -76,8 +79,8 @@ fn main() -> ExitCode {
         _ => {
             eprintln!(
                 "usage: cargo xtask \
-                 <check|trace|codegen|standard|lint-tags|lint-uids|lint-citations|lint-todo|corpus|\
-                 fuzz-seeds> \
+                 <check|trace|codegen|standard|lint-tags|lint-uids|lint-layers|\
+                 lint-citations|lint-todo|corpus|fuzz-seeds> \
                  [--check]"
             );
             ExitCode::FAILURE

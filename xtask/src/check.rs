@@ -154,6 +154,7 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
     gate.step(machine, "generated tables", Task::Codegen)?;
     gate.step(machine, "standard tags", Task::Tags)?;
     gate.step(machine, "standard UIDs", Task::Uids)?;
+    gate.step(machine, "crate layering", Task::Layers)?;
     gate.step(machine, "citations of the standard", Task::Citations)?;
     // Before the API docs, which then leave `target/doc` with every feature.
     gate.step(
@@ -283,6 +284,8 @@ enum Task {
     Codegen,
     Tags,
     Uids,
+    /// `lint-layers`: the paths of each layer against the layering.
+    Layers,
     /// `lint-citations`: the PS3.x citations against the vendored edition.
     Citations,
     /// `cargo doc` with these arguments, without the dependencies, with rustdoc's warnings denied.
@@ -379,6 +382,7 @@ impl Machine for Local<'_> {
             Task::Codegen => codegen::run(self.root, true),
             Task::Tags => lint::tags::run(self.root),
             Task::Uids => lint::uids::run(self.root),
+            Task::Layers => lint::layers::run(self.root),
             Task::Citations => lint::citations::run(self.root),
             Task::Docs(args) => build_docs(self.root, args),
             Task::Book => build_book(self.root),
@@ -687,6 +691,7 @@ mod tests {
             Task::Codegen,
             Task::Tags,
             Task::Uids,
+            Task::Layers,
             Task::Citations,
             docs(&["-p", "dcmkit-net", "--no-default-features"]),
             docs(&["-p", "dcmkit"]),
