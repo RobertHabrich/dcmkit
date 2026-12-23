@@ -28,5 +28,6 @@ pub static DEIDENTIFICATION_METHOD: ContextGroup = ContextGroup {
     ],
 };
 
-/// Every generated context group, by CID number ascending.
+/// Every generated context group, by CID number ascending, for the tests over all of them.
+#[cfg(test)]
 pub(in crate::dictionary) static CONTEXT_GROUPS: [&ContextGroup; 1] = [&DEIDENTIFICATION_METHOD];

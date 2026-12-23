@@ -10,16 +10,17 @@
 //!
 //! # Examples
 //! ```
-//! use dcmkit::dictionary::cid::{self, ContextGroupType};
+//! use dcmkit::dictionary::cid::{ContextGroupType, DEIDENTIFICATION_METHOD};
 //!
-//! let group = cid::get(7050).expect("generated");
+//! let group = &DEIDENTIFICATION_METHOD;
+//! assert_eq!(group.cid, 7050);
 //! assert_eq!(group.name, "De-identification Method");
 //! assert_eq!(group.group_type, ContextGroupType::Extensible);
 //! let code = group.code("DCM", "113100").expect("in CID 7050");
 //! assert_eq!(code.meaning, "Basic Application Confidentiality Profile");
 //! ```
 
-// Every generated group's static, and `CONTEXT_GROUPS`, the module's index of them.
+// Every generated group's static, and for the tests `CONTEXT_GROUPS`, the list of them.
 pub use crate::dictionary::generated::context_groups::*;
 
 /// A coded concept: a code of a context group, as the Basic Code Sequence Macro conveys it in an
@@ -136,34 +137,9 @@ impl ContextGroup {
     }
 }
 
-/// The generated context group with the number `cid`, e.g. `7050`; `None` for a group the
-/// library does not generate.
-#[must_use]
-pub fn get(cid: u32) -> Option<&'static ContextGroup> {
-    CONTEXT_GROUPS
-        .binary_search_by_key(&cid, |group| group.cid)
-        .ok()
-        .and_then(|i| CONTEXT_GROUPS.get(i).copied())
-}
-
-/// The generated context group with the keyword `keyword`, e.g. `"DeidentificationMethod"`.
-#[must_use]
-pub fn by_keyword(keyword: &str) -> Option<&'static ContextGroup> {
-    CONTEXT_GROUPS
-        .iter()
-        .copied()
-        .find(|group| group.keyword == keyword)
-}
-
-/// Every generated context group, by CID number ascending.
-#[must_use]
-pub fn context_groups() -> &'static [&'static ContextGroup] {
-    &CONTEXT_GROUPS
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{CONTEXT_GROUPS, ContextGroupType, DEIDENTIFICATION_METHOD, by_keyword, get};
+    use super::{CONTEXT_GROUPS, ContextGroupType, DEIDENTIFICATION_METHOD};
 
     #[test]
     fn the_groups_are_sorted_and_their_codes_unique() {
@@ -184,9 +160,8 @@ mod tests {
 
     #[test]
     fn cid_7050_is_the_deidentification_method() {
-        let group = get(7050).expect("generated");
-        assert_eq!(group, &DEIDENTIFICATION_METHOD);
-        assert_eq!(by_keyword("DeidentificationMethod"), Some(group));
+        let group = &DEIDENTIFICATION_METHOD;
+        assert_eq!((group.cid, group.keyword), (7050, "DeidentificationMethod"));
         assert_eq!(group.uid, "1.2.840.10008.6.1.925");
         assert_eq!(group.group_type, ContextGroupType::Extensible);
         assert_eq!(group.codes.len(), 13, "DCM 113100 … 113112");
@@ -196,7 +171,5 @@ mod tests {
             (first.value, first.meaning),
             ("113100", "Basic Application Confidentiality Profile")
         );
-        assert!(get(7051).is_none());
-        assert!(by_keyword("Unknown").is_none());
     }
 }

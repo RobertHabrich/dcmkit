@@ -55,6 +55,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **parser:** the codes `ErrorCode::Decode` (P0199) and `ErrorCode::NonConformant` (P0399) are
   gone. They stood for an error without a code of its own, and every error has one, so nothing
   reported them. Their numbers stay retired (#816).
+- **dictionary:** `cid::get`, `cid::by_keyword` and `cid::context_groups` are gone: the library has
+  one context group, `cid::DEIDENTIFICATION_METHOD`. `NoPrivateDictionary`, which no function took,
+  is gone too; where a private dictionary is optional, leave it out (#816).
 - **services:** `storage::Instance::data_len` returns `Option<u64>`: `Some` with the length of
   the encoded data set for an instance made with `open`, `from_dataset` or `from_encoded`, and
   `None` for one made with the new `from_file`, whose data set is found only when it is sent.
