@@ -1,8 +1,8 @@
-# Hardening stage: Miri over the library crates' tests (#4), and fuzzing (#26).
+# Hardening stage: Miri over the library's tests (#4), and fuzzing (#26).
 #
 # Miri interprets the tests and reports undefined behaviour: out-of-bounds or misaligned access,
 # use of uninitialized memory, invalid values, data races. The library has no `unsafe` of its own
-# (the workspace denies `unsafe_code`; a crate that needs it opts in and must pass this job), so
+# (the workspace denies `unsafe_code`; a module that needs it opts in and must pass this job), so
 # today it mostly guards dependencies, std, and the test allocator — and stays in place for the
 # first `unsafe` the library takes on.
 #
@@ -14,15 +14,18 @@
 # jobs do not run (validate's integration tests but `miri_smoke`, tools/, xtask,
 # dcmkit-test-support, dcmkit-edit-oracle) starts them on a PR too, but is not interpreted.
 #
-# The tests are split over eight jobs (`cargo miri nextest --partition`, #215), the doc tests, which
-# nextest does not run, are a ninth. Of dcmkit-validate's integration tests only `miri_smoke`
-# runs: validating a data set takes many minutes under Miri, so the whole suite would take hours.
-# The crate has no `unsafe` and depends directly on workspace crates only; the third-party code
-# under them is what their own tests reach, which run in full, as do validate's unit tests (but
-# for three that scan the static tables). A new integration test of validate is left out without
-# a change here. Property tests run with few cases under Miri, and a test that works on megabytes
-# of data sizes it down under `cfg!(miri)` (one 40 MiB inflate took 84 minutes), keeping what it
-# proves: a buffer that must grow, values far larger than an allocation bound.
+# The tests are split over twelve jobs (`cargo miri nextest --partition`, #215), the doc tests,
+# which nextest does not run, are a thirteenth. That many, because nextest starts a process per
+# test, and Miri's start-up of one grows with the number of tests in its binary: the unit tests are
+# one binary and the integration tests another, about a thousand tests each (#815). Of the
+# integration tests of `validate` only `miri_smoke` runs: validating a data set takes many minutes
+# under Miri, so the whole suite would take hours. The module has no `unsafe` and uses other modules
+# of the library only; the third-party code under them is what their own tests reach, which run in
+# full, as do validate's unit tests (but for three that scan the static tables). A new integration
+# test of validate is left out without a change here. Property tests run with few cases under Miri,
+# and a test that works on megabytes of data sizes it down under `cfg!(miri)` (one 40 MiB inflate
+# took 84 minutes), keeping what it proves: a buffer that must grow, values far larger than an
+# allocation bound.
 #
 # The fuzz job runs each cargo-fuzz target (fuzz/README.md) in parallel, `read_file` seeded with
 # the committed seeds and the conformance corpus, `net` with its own committed seeds (#562):
@@ -133,12 +136,11 @@ jobs:
       fail-fast: false
       matrix:
         # The partitions of the tests, of `PARTITIONS`, and the doc tests.
-        leg: [1, 2, 3, 4, 5, 6, 7, 8, doc]
+        leg: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, doc]
     env:
-      PARTITIONS: 8
-      MIRI_PACKAGES: >-
-        -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object -p dcmkit-parser
-        -p dcmkit-iod -p dcmkit-query -p dcmkit-validate -p dcmkit-deid -p dcmkit-fileset -p dcmkit-net -p dcmkit-services -p dcmkit
+      PARTITIONS: 12
+      # With tokio, which the associations and the services need.
+      MIRI_PACKAGES: -p dcmkit --features tokio
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned nightly + Miri
@@ -153,14 +155,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: miri-${{ env.NIGHTLY_TOOLCHAIN }}${{ matrix.leg == 'doc' && '-doc' || '' }}
-      - name: Miri over the tests of the library crates
+      - name: Miri over the tests of the library
         if: matrix.leg != 'doc'
         run: |
-          # Of dcmkit-validate's integration tests, only the smoke test (see the header).
+          # Of the integration tests of `validate`, only the smoke test (see the header). They are
+          # those of the binary `integration` under its module `validate`; the unit tests, under
+          # the same name in the library's own binary, are of kind `lib`.
           cargo "+$NIGHTLY_TOOLCHAIN" miri nextest run $MIRI_PACKAGES \
-            -E 'not (package(dcmkit-validate) and kind(test)) or binary(miri_smoke)' \
+            -E 'not (kind(test) and test(/^validate::/)) or test(/^validate::miri_smoke::/)' \
             --partition "count:${{ matrix.leg }}/$PARTITIONS" --no-fail-fast
-      - name: Miri over the doc tests of the library crates
+      - name: Miri over the doc tests of the library
         if: matrix.leg == 'doc'
         run: cargo "+$NIGHTLY_TOOLCHAIN" miri test --doc $MIRI_PACKAGES --no-fail-fast
 

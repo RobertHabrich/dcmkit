@@ -40,7 +40,7 @@ jobs:
         with:
           sparse-checkout: |
             .github/scripts
-            crates/dcmkit-dictionary/src/generated
+            crates/dcmkit/src/dictionary/generated
           persist-credentials: false
       - name: Compare the current edition with the vendored one
         env:

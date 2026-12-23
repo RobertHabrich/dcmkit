@@ -30,8 +30,8 @@ esac
 root=$(cd "$(dirname "$0")/../.." && pwd)
 nema=https://dicom.nema.org/medical/dicom
 
-# The vendored edition: `dcmkit_dictionary::EDITION`.
-source_file=$root/crates/dcmkit-dictionary/src/generated/data_elements.rs
+# The vendored edition: `dcmkit::dictionary::EDITION`.
+source_file=$root/crates/dcmkit/src/dictionary/generated/data_elements.rs
 vendored=$(sed -nE 's/^pub const EDITION: &str = "(20[0-9]{2}[a-z])";$/\1/p' "$source_file")
 [[ $vendored =~ ^20[0-9]{2}[a-z]$ ]] || die "no single EDITION in $source_file"
 

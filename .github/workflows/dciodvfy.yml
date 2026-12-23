@@ -28,11 +28,11 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - crates/dcmkit-validate/src/values.rs
-      - crates/dcmkit-validate/src/enumerated.rs
-      - crates/dcmkit-validate/tests/corpus-values.tsv
-      - crates/dcmkit-validate/tests/corpus-enums.tsv
-      - crates/dcmkit-iod/src/generated/iod_tables.rs
+      - crates/dcmkit/src/validate/values.rs
+      - crates/dcmkit/src/validate/enumerated.rs
+      - crates/dcmkit/tests/integration/validate/corpus-values.tsv
+      - crates/dcmkit/tests/integration/validate/corpus-enums.tsv
+      - crates/dcmkit/src/iod/generated/iod_tables.rs
       - xtask/src/iod.rs
       - corpus/manifest.toml
       - corpus/harness/src/dciodvfy.rs
