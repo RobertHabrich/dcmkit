@@ -13,10 +13,11 @@
 #   - `check` runs the full static gate on Linux (fmt, clippy -D warnings, cargo-deny), and builds
 #     the API docs with rustdoc's warnings denied and the user guide (`mdbook build docs/book`),
 #     as pages.yml publishes them after merge; the guide's examples run as doc tests in `test`.
-#   - What `--all-features` cannot see, dcmkit-net without its feature `tokio` (#587), is split the
-#     same way: clippy and the docs in `check`, the tests in `test`, each beside the builds whose
-#     dependencies it shares, and no job of its own. `check` also builds the facade's docs with its
-#     default features.
+#   - What `--all-features` cannot see, `dcmkit` with none of its features and with each alone
+#     (ADR 0009, point 3), is split the same way: clippy and the docs in `check`, the tests in
+#     `test`, each beside the builds whose dependencies it shares, and no job of its own. A
+#     feature only adds items, so the suite does not run once per feature: without any, the
+#     tests of `net` run, whose protocol must work without tokio (#587), and the doc tests.
 #   - `test` runs the test suite once, on Linux, instrumented by cargo-llvm-cov under nextest, then
 #     the doc tests, which nextest does not run. From that run it produces an lcov artifact (wire
 #     up Codecov later if desired) and fails below a line-coverage floor, ratcheted up by hand as
@@ -74,9 +75,12 @@ jobs:
         run: cargo xtask lint-todo
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
-      # The protocol parts alone: a use of the driver or of tokio in a pure module fails here.
-      - name: Clippy, dcmkit-net without tokio
-        run: cargo clippy -p dcmkit-net --no-default-features --all-targets -- -D warnings
+      # A use of tokio or jiff, or of what needs one of them, outside its feature fails here.
+      - name: Clippy, dcmkit without features and with each alone
+        run: |
+          cargo clippy -p dcmkit --all-targets -- -D warnings
+          cargo clippy -p dcmkit --features jiff -- -D warnings
+          cargo clippy -p dcmkit --features tokio -- -D warnings
       - run: cargo deny check
       - name: Requirement/test traceability
         run: cargo xtask trace --check
@@ -93,22 +97,16 @@ jobs:
       - name: Citations of the standard resolve in the vendored edition
         run: cargo xtask lint-citations
       # Before the API docs below, as in the gate.
-      - name: API docs without tokio (dcmkit-net, and dcmkit with its default features)
+      - name: API docs, dcmkit without features
         env:
           RUSTDOCFLAGS: -D warnings
-        run: |
-          cargo doc --no-deps -p dcmkit-net --no-default-features
-          cargo doc --no-deps -p dcmkit
-      # The crates pages.yml publishes, built as it builds them: a broken intra-doc link fails here,
+        run: cargo doc --no-deps -p dcmkit
+      # The docs pages.yml publishes, built as it builds them: a broken intra-doc link fails here,
       # before it merges, not in the deployment after.
       - name: API docs build
         env:
           RUSTDOCFLAGS: -D warnings
-        run: >-
-          cargo doc --no-deps --all-features
-          -p dcmkit -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object
-          -p dcmkit-parser -p dcmkit-iod -p dcmkit-query -p dcmkit-validate -p dcmkit-deid -p dcmkit-fileset -p dcmkit-net
-          -p dcmkit-services
+        run: cargo doc --no-deps --all-features -p dcmkit
       - name: User guide builds
         run: mdbook build docs/book
 
@@ -203,7 +201,7 @@ jobs:
       # each side its own process under a timeout, whatever the corpus run did. Then C-STORE,
       # C-FIND, C-MOVE and C-GET, each with dcmkit as SCU and as SCP, against DCMTK (storescu,
       # storescp, findscu, movescu, getscu, dcmqrscp, all in the build above) and Orthanc, on
-      # corpus files fetched above; the SCP of C-FIND, C-MOVE and C-GET is dcmkit-services'
+      # corpus files fetched above; the SCP of C-FIND, C-MOVE and C-GET is dcmkit's
       # example query_retrieve_scp, which the harness builds. Orthanc is the Docker image
       # jodogne/orthanc 1.13.1, pinned by its digest (ORTHANC_IMAGE in
       # corpus/harness/src/net/services.rs), pulled by the harness and run as a container per
@@ -250,16 +248,16 @@ jobs:
         with:
           tool: cargo-llvm-cov,cargo-nextest
       # nextest's default targets are those of `--all-targets` here but for the benchmarks
-      # (dcmkit-object's `json_decode`), which clippy builds and `cargo bench` measures; the
-      # workspace's example has no tests. `--all-features` tests the optional features too
-      # (dcmkit-object's `jiff`), as clippy checks them.
+      # (`json_decode` and `operation` of dcmkit), which clippy builds and `cargo bench` measures;
+      # the examples have no tests. `--all-features` tests the optional features too (`jiff` and
+      # `tokio` of dcmkit), as clippy checks them.
       - run: cargo llvm-cov --no-report nextest --all-features
       - run: cargo test --doc --all-features
       # A plain build, as the doc tests above: not part of the coverage.
-      - name: Tests, dcmkit-net without tokio
-        run: cargo test -p dcmkit-net --no-default-features --all-targets
-      - name: Doc tests, dcmkit-net without tokio
-        run: cargo test -p dcmkit-net --no-default-features --doc
+      - name: Tests of net, dcmkit without features
+        run: cargo test -p dcmkit --lib --tests net::
+      - name: Doc tests, dcmkit without features
+        run: cargo test -p dcmkit --doc
       - run: cargo llvm-cov report --lcov --output-path lcov.info
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

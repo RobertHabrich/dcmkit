@@ -5,14 +5,13 @@
 #   - Runs on every push to `main`, so the site follows each merge, and on demand. Never on a PR:
 #     ci.yml's `check` job builds the guide and the API docs of a PR the same way, so a PR that
 #     breaks either fails there, before it merges.
-#   - The guide (`docs/book`, mdBook) is the site's root; the rustdoc of the library crates is
-#     under `/api/`, the `dcmkit` facade at `/api/dcmkit/`, and `/api/` redirects there.
-#   - The API docs are those of the facade and of the `dcmkit-*` crates it re-exports, documented
-#     together so that the links between them resolve. Not the CLI, xtask, the corpus harness,
-#     the guide's doc-test crate or the edit oracle: none is a library to use. `--no-deps` leaves
+#   - The guide (`docs/book`, mdBook) is the site's root; the rustdoc of the library is
+#     under `/api/dcmkit/`, and `/api/` redirects there.
+#   - The API docs are those of `dcmkit`. Not the CLI, xtask, the corpus harness, the guide's
+#     doc-test crate or the helpers of the tests: none is a library to use. `--no-deps` leaves
 #     out the third-party crates, whose docs are on docs.rs. Warnings fail the build, a broken
 #     intra-doc link among them. `--all-features` documents what the optional features add
-#     (dcmkit-object's `jiff`).
+#     (`jiff` and `tokio`).
 #   - Two jobs, each with only the permissions it needs: `build` reads the repository (and the
 #     Pages settings, which `configure-pages` checks) and uploads the site as an artifact;
 #     `deploy` publishes that artifact with GitHub's Pages actions, which need `pages: write` and
@@ -64,16 +63,12 @@ jobs:
       - name: Build the API docs
         env:
           RUSTDOCFLAGS: -D warnings
-        run: >-
-          cargo doc --no-deps --all-features
-          -p dcmkit -p dcmkit-core -p dcmkit-dictionary -p dcmkit-encoding -p dcmkit-object
-          -p dcmkit-parser -p dcmkit-iod -p dcmkit-query -p dcmkit-validate -p dcmkit-deid -p dcmkit-fileset -p dcmkit-net
-          -p dcmkit-services
+        run: cargo doc --no-deps --all-features -p dcmkit
       - name: Assemble the site
         run: |
           cp -R target/doc "$SITE/api"
-          # rustdoc writes no index of its own for several crates (stable has no
-          # `--enable-index-page`): `/api/` redirects to the facade.
+          # rustdoc writes no index above the crate's directory (stable has no
+          # `--enable-index-page`): `/api/` redirects to the crate.
           cat > "$SITE/api/index.html" <<'EOF'
           <!DOCTYPE html>
           <html lang="en">
