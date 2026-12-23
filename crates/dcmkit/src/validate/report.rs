@@ -36,7 +36,10 @@ pub struct Report {
 impl Report {
     /// The report of validating against `iod`, with `findings`.
     #[must_use]
-    pub(crate) const fn new(iod: Option<&'static Iod>, findings: Vec<Finding>) -> Self {
+    pub(in crate::validate) const fn new(
+        iod: Option<&'static Iod>,
+        findings: Vec<Finding>,
+    ) -> Self {
         Self { iod, findings }
     }
 

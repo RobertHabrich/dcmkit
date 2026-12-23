@@ -9,7 +9,7 @@ use crate::deid::ProfileOption::{CleanDescriptors, CleanGraphics, CleanStructure
 use crate::deid::{Rule, Target};
 
 /// PS3.15 Table E.1-1 "Application Level Confidentiality Profile Attributes", in the standard's order.
-pub(crate) static RULES: [Rule; 657] = [
+pub(in crate::deid) static RULES: [Rule; 657] = [
     Rule { name: "Accession Number", target: Target::Tag(tags::ACCESSION_NUMBER), retired: false, in_standard_composite_iod: true, basic: Zero, options: &[] },
     Rule { name: "Acquisition Comments", target: Target::Tag(tags::ACQUISITION_COMMENTS), retired: true, in_standard_composite_iod: false, basic: Remove, options: &[(CleanDescriptors, Clean)] },
     Rule { name: "Acquisition Context Description", target: Target::Tag(tags::ACQUISITION_CONTEXT_DESCRIPTION), retired: false, in_standard_composite_iod: true, basic: Remove, options: &[(CleanDescriptors, Clean)] },
@@ -670,7 +670,7 @@ pub(crate) static RULES: [Rule; 657] = [
 ];
 
 /// The rules of a single tag, sorted by tag: the tag and the rule's index in [`RULES`].
-pub(crate) static BY_TAG: [(Tag, u16); 653] = [
+pub(in crate::deid) static BY_TAG: [(Tag, u16); 653] = [
     (tags::AFFECTED_SOP_INSTANCE_UID, 19),
     (tags::REQUESTED_SOP_INSTANCE_UID, 456),
     (tags::MEDIA_STORAGE_SOP_INSTANCE_UID, 279),
@@ -1327,7 +1327,7 @@ pub(crate) static BY_TAG: [(Tag, u16); 653] = [
 ];
 
 /// The indices in [`RULES`] of the repeating-group rules, in the standard's order.
-pub(crate) static PATTERNS: [u16; 3] = [90, 321, 322];
+pub(in crate::deid) static PATTERNS: [u16; 3] = [90, 321, 322];
 
 /// The index in [`RULES`] of the rule of the private attributes.
-pub(crate) const PRIVATE: Option<u16> = Some(396);
+pub(in crate::deid) const PRIVATE: Option<u16> = Some(396);

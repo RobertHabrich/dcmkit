@@ -215,7 +215,7 @@ impl<'a> ValidateOptions<'a> {
     }
 
     /// Whether the data set is known to be encoded with explicit VRs (PS3.5 §7.1.2).
-    pub(crate) fn is_explicit_vr(&self) -> bool {
+    pub(in crate::validate) fn is_explicit_vr(&self) -> bool {
         self.transfer_syntax
             .is_some_and(TransferSyntax::is_explicit_vr)
     }

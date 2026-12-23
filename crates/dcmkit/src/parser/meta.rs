@@ -29,13 +29,13 @@ const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
 
 /// Where the File Meta Information of a Part-10 file ends, as [`locate`] finds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct MetaExtent {
+pub(in crate::parser) struct MetaExtent {
     /// The first byte after the group: where the data set starts.
-    pub(crate) end: u64,
+    pub(in crate::parser) end: u64,
     /// The encoding the group is in: Explicit VR Little Endian, unless it is damaged so.
-    pub(crate) encoding: TransferSyntax,
+    pub(in crate::parser) encoding: TransferSyntax,
     /// How the group departs from PS3.10 §7.1, if it does; `None` for one its Group Length ends.
-    pub(crate) damage: Option<ConformanceWarning>,
+    pub(in crate::parser) damage: Option<ConformanceWarning>,
 }
 
 /// Finds where the File Meta Information of `source` ends, which starts at `start`: after the
@@ -56,7 +56,7 @@ pub(crate) struct MetaExtent {
 /// that does not read in it, or runs past the end of the input; for a group cut short, a
 /// [`DecodeError::UnexpectedEof`] where its Group Length's value ends, as the reader reports it.
 /// [`ParseError::Io`] if the source fails.
-pub(crate) fn locate<'a, S: Source<'a>>(
+pub(in crate::parser) fn locate<'a, S: Source<'a>>(
     source: &mut S,
     start: u64,
 ) -> Result<MetaExtent, ParseError> {
@@ -201,7 +201,7 @@ fn first_reads_as_explicit<'a, S: Source<'a>>(
 /// Whether what `source` holds at `start` begins with a tag of group 0002, read little endian,
 /// as the File Meta Information is encoded (PS3.10 §7.1) in Explicit VR Little Endian, or, damaged
 /// so, in Implicit VR Little Endian.
-pub(crate) fn led_by_meta_group<'a, S: Source<'a>>(
+pub(in crate::parser) fn led_by_meta_group<'a, S: Source<'a>>(
     source: &mut S,
     start: u64,
 ) -> Result<bool, ParseError> {
@@ -244,14 +244,14 @@ fn first_tag<'a, S: Source<'a>>(source: &mut S, start: u64) -> Result<Tag, Parse
 }
 
 /// Why the element where the File Meta Information Group Length belongs could not be read.
-pub(crate) enum GroupLengthError {
+pub(in crate::parser) enum GroupLengthError {
     Decode(DecodeError),
     Io(io::Error),
 }
 
 impl GroupLengthError {
     /// The error of what starts at `offset`.
-    pub(crate) fn at(self, offset: u64) -> ParseError {
+    pub(in crate::parser) fn at(self, offset: u64) -> ParseError {
         match self {
             Self::Decode(source) => ParseError::Decode { offset, source },
             Self::Io(error) => io_error(offset, &error),
@@ -262,7 +262,7 @@ impl GroupLengthError {
 /// Reads the element at `start`, the start of the File Meta Information, moving past it: its tag,
 /// and, in its first four bytes, the group length (0002,0000) it should be, if it holds that many.
 /// Its value is checked against the input but no more of it is read, whatever it claims.
-pub(crate) fn read_group_length<'a, S: Source<'a>>(
+pub(in crate::parser) fn read_group_length<'a, S: Source<'a>>(
     source: &mut S,
     start: u64,
 ) -> Result<(Tag, Option<u32>), GroupLengthError> {

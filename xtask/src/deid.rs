@@ -658,7 +658,7 @@ impl Generator {
         let _ = writeln!(
             out,
             "/// PS3.15 Table E.1-1 \"Application Level Confidentiality Profile Attributes\", in \
-             the standard's order.\npub(crate) static RULES: [Rule; {count}] = ["
+             the standard's order.\npub(in crate::deid) static RULES: [Rule; {count}] = ["
         );
         for rule in &self.rules {
             let options: Vec<String> = rule
@@ -693,7 +693,7 @@ impl Generator {
         let _ = writeln!(
             out,
             "\n/// The rules of a single tag, sorted by tag: the tag and the rule's index in \
-             [`RULES`].\npub(crate) static BY_TAG: [(Tag, u16); {}] = [",
+             [`RULES`].\npub(in crate::deid) static BY_TAG: [(Tag, u16); {}] = [",
             tagged.len()
         );
         for (value, i) in &tagged {
@@ -711,7 +711,7 @@ impl Generator {
         let _ = writeln!(
             out,
             "\n/// The indices in [`RULES`] of the repeating-group rules, in the standard's order.\n\
-             pub(crate) static PATTERNS: [u16; {}] = [{}];",
+             pub(in crate::deid) static PATTERNS: [u16; {}] = [{}];",
             patterns.len(),
             patterns.join(", ")
         );
@@ -723,7 +723,7 @@ impl Generator {
         let _ = writeln!(
             out,
             "\n/// The index in [`RULES`] of the rule of the private attributes.\n\
-             pub(crate) const PRIVATE: Option<u16> = {private};"
+             pub(in crate::deid) const PRIVATE: Option<u16> = {private};"
         );
         Ok(out)
     }

@@ -668,7 +668,7 @@ impl<'a> DataElement<'a> {
 }
 
 /// `US`, `US or OW`, … for error messages.
-pub(crate) fn expected_vrs(vrs: &[Vr]) -> String {
+pub(in crate::object) fn expected_vrs(vrs: &[Vr]) -> String {
     vrs.iter()
         .map(|vr| vr.code())
         .collect::<Vec<_>>()

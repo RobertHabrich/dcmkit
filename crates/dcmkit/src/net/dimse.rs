@@ -94,7 +94,7 @@ mod status;
 pub use command_field::CommandField;
 pub use command_set::CommandSet;
 #[cfg(feature = "tokio")]
-pub(crate) use encode::{Head, write as encode_into};
+pub(in crate::net) use encode::{Head, write as encode_into};
 pub use error::{CommandEncodeError, CommandError, CommandSetError, FieldError};
 pub use messages::{
     CCancelRq, CEchoRq, CEchoRsp, CFindRq, CFindRsp, CGetRq, CGetRsp, CMoveRq, CMoveRsp, CStoreRq,

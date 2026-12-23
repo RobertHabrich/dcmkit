@@ -21,7 +21,7 @@ const INITIAL_CAPACITY_CAP: u64 = 64 * 1024;
 
 /// Why a source could not deliver what it was asked for.
 #[derive(Debug)]
-pub(crate) enum SourceError {
+pub(in crate::parser) enum SourceError {
     /// The bytes it holds do not decode as asked.
     Decode(DecodeError),
     /// Reading or seeking failed.
@@ -31,7 +31,7 @@ pub(crate) enum SourceError {
 /// A byte stream with a position, whose values live as long as `'a`.
 ///
 /// Positions count from the start of the stream.
-pub(crate) trait Source<'a> {
+pub(in crate::parser) trait Source<'a> {
     /// What reads on from this source's position: see [`cursor`](Self::cursor).
     type Cursor<'s>: Source<'a>
     where
@@ -136,13 +136,13 @@ impl<'a, S: Source<'a>> Source<'a> for &mut S {
 
 /// A slice, whose values are lent out without copying them. It never fails with an I/O error.
 #[derive(Debug, Clone)]
-pub(crate) struct SliceSource<'a> {
+pub(in crate::parser) struct SliceSource<'a> {
     bytes: &'a [u8],
     reader: ByteReader<'a>,
 }
 
 impl<'a> SliceSource<'a> {
-    pub(crate) const fn new(bytes: &'a [u8]) -> Self {
+    pub(in crate::parser) const fn new(bytes: &'a [u8]) -> Self {
         Self {
             bytes,
             reader: ByteReader::new(bytes),
@@ -150,13 +150,13 @@ impl<'a> SliceSource<'a> {
     }
 
     /// The number of bytes not yet read.
-    pub(crate) const fn remaining_len(&self) -> usize {
+    pub(in crate::parser) const fn remaining_len(&self) -> usize {
         self.reader.remaining()
     }
 
     /// Borrows `len` bytes at the position and advances past them.
     #[inline]
-    pub(crate) fn read_bytes(&mut self, len: u32) -> Result<&'a [u8], DecodeError> {
+    pub(in crate::parser) fn read_bytes(&mut self, len: u32) -> Result<&'a [u8], DecodeError> {
         let len = usize::try_from(len).map_err(|_| DecodeError::UnexpectedEof)?;
         self.reader.read_bytes(len)
     }
@@ -243,7 +243,7 @@ impl<'a> Source<'a> for SliceSource<'a> {
 /// caller's choice: a `BufReader` keeps its buffer across a skip inside it, and discards it on a
 /// longer one.
 #[derive(Debug)]
-pub(crate) struct SeekSource<'r, R> {
+pub(in crate::parser) struct SeekSource<'r, R> {
     reader: &'r mut R,
     /// The position reading is at, unless `desynced`.
     position: u64,
@@ -255,7 +255,7 @@ pub(crate) struct SeekSource<'r, R> {
 
 impl<'r, R: Read + Seek> SeekSource<'r, R> {
     /// The source `reader` is, rewound to its start. Offsets are absolute positions in it.
-    pub(crate) fn new(reader: &'r mut R) -> io::Result<Self> {
+    pub(in crate::parser) fn new(reader: &'r mut R) -> io::Result<Self> {
         let end = reader.seek(SeekFrom::End(0))?;
         reader.seek(SeekFrom::Start(0))?;
         Ok(Self {

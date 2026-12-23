@@ -74,7 +74,7 @@ const TYPE_ONE: [crate::core::Tag; 5] = [
 ];
 
 /// Collects the findings about the File Meta Information of `file`, until `found` is full.
-pub(crate) fn check(file: &DicomFile<'_>, found: &mut Collector<'_>) {
+pub(in crate::validate) fn check(file: &DicomFile<'_>, found: &mut Collector<'_>) {
     let meta = match file.origin {
         Origin::Raw {
             meta_group,

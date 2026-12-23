@@ -5,7 +5,7 @@ use crate::object::{Date, DateTime};
 
 /// The DA value `text` (`YYYYMMDD`, PS3.5 Table 6.2-1) moved by `days`; `None` if it is no date,
 /// or the result falls outside the years a DA can hold.
-pub(crate) fn shift_date(text: &str, days: i32) -> Option<String> {
+pub(in crate::deid) fn shift_date(text: &str, days: i32) -> Option<String> {
     let date: Date = text.parse().ok()?;
     shifted(date, days).map(|date| date.to_string())
 }
@@ -13,7 +13,7 @@ pub(crate) fn shift_date(text: &str, days: i32) -> Option<String> {
 /// The DT value `text` (`YYYYMMDDHHMMSS.FFFFFF&ZZXX`, PS3.5 Table 6.2-1) with its date moved by
 /// `days`, the time, fraction and offset as they are; `None` if it is no date time, or gives no
 /// day (a year, or a year and month, cannot move by days).
-pub(crate) fn shift_date_time(text: &str, days: i32) -> Option<String> {
+pub(in crate::deid) fn shift_date_time(text: &str, days: i32) -> Option<String> {
     let value: DateTime = text.parse().ok()?;
     let date = value.date()?;
     let rest = text.get(8..)?;

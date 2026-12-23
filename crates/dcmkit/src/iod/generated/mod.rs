@@ -7,5 +7,5 @@ mod iod_tables;
 #[rustfmt::skip]
 mod query_tables;
 
-pub(crate) use iod_tables::{IODS, MODULES, RETIRED_SOP_CLASSES, SOP_CLASSES};
-pub(crate) use query_tables::LEVEL_KEYS;
+pub(in crate::iod) use iod_tables::{IODS, MODULES, RETIRED_SOP_CLASSES, SOP_CLASSES};
+pub(in crate::iod) use query_tables::LEVEL_KEYS;

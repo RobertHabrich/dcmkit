@@ -101,7 +101,7 @@ pub fn split_values(vr: Vr, bytes: &[u8]) -> Option<Vec<&[u8]>> {
 
 /// [`split_values`] with `split` to split a backslash-delimited field, padding stripped, into
 /// its values.
-pub(crate) fn split_values_with<'b>(
+pub(in crate::object) fn split_values_with<'b>(
     vr: Vr,
     bytes: &'b [u8],
     split: impl FnOnce(&'b [u8]) -> Vec<&'b [u8]>,
@@ -155,7 +155,7 @@ fn trim_trailing(bytes: &[u8], is_padding: impl Fn(u8) -> bool) -> &[u8] {
 /// Strips the leading and trailing SPACEs that the VRs allowing them (DS, IS, AE, CS, LO, SH, …)
 /// treat as insignificant, returning the rest and its byte offset in `text` so that errors can
 /// still be reported against the original.
-pub(crate) fn trim_spaces(text: &str) -> (&str, usize) {
+pub(in crate::object) fn trim_spaces(text: &str) -> (&str, usize) {
     let trimmed = text.trim_matches(' ');
     let offset = text.len() - text.trim_start_matches(' ').len();
     (trimmed, offset)

@@ -744,7 +744,7 @@ pub struct Finding {
 impl Finding {
     /// A finding of `rule` at `path`, with the rule's severity and clause, and no module.
     #[must_use]
-    pub(crate) fn new(rule: Rule, path: TagPath, message: impl Into<String>) -> Self {
+    pub(in crate::validate) fn new(rule: Rule, path: TagPath, message: impl Into<String>) -> Self {
         Self {
             rule,
             severity: rule.severity(),
@@ -758,21 +758,21 @@ impl Finding {
 
     /// The finding, about a requirement of `module`.
     #[must_use]
-    pub(crate) const fn in_module(mut self, module: &'static Module) -> Self {
+    pub(in crate::validate) const fn in_module(mut self, module: &'static Module) -> Self {
         self.module = Some(module);
         self
     }
 
     /// The finding, enforcing `clause` rather than its rule's.
     #[must_use]
-    pub(crate) const fn with_clause(mut self, clause: &'static str) -> Self {
+    pub(in crate::validate) const fn with_clause(mut self, clause: &'static str) -> Self {
         self.clause = clause;
         self
     }
 
     /// The finding, in `part` of the file.
     #[must_use]
-    pub(crate) const fn in_part(mut self, part: Part) -> Self {
+    pub(in crate::validate) const fn in_part(mut self, part: Part) -> Self {
         self.part = part;
         self
     }

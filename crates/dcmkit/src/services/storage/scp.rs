@@ -160,7 +160,7 @@ pub struct Received<'a> {
 
 /// The facts of an association a [`Received`] gives, whichever side requested it.
 #[derive(Debug, Clone)]
-pub(crate) struct Facts {
+pub(in crate::services) struct Facts {
     connection: Connection,
     calling_ae_title: AeTitle,
     called_ae_title: AeTitle,
@@ -173,7 +173,7 @@ pub(crate) struct Facts {
 impl Facts {
     /// The facts of the association of `proposal` and `acceptance`, on `connection`, which this
     /// side requested if `requestor`.
-    pub(crate) fn of(
+    pub(in crate::services) fn of(
         connection: Connection,
         proposal: &AssociationRequest,
         acceptance: &AssociationAccept,
@@ -218,7 +218,7 @@ impl Facts {
 impl<'a> Received<'a> {
     /// The request `request`, on a context in `transfer_syntax`, of an association of `facts`,
     /// its data set read from `data`.
-    pub(crate) const fn new(
+    pub(in crate::services) const fn new(
         facts: Facts,
         request: CStoreRq,
         transfer_syntax: Uid,
@@ -233,7 +233,7 @@ impl<'a> Received<'a> {
     }
 
     /// The request, once the handler is done with it.
-    pub(crate) fn into_request(self) -> CStoreRq {
+    pub(in crate::services) fn into_request(self) -> CStoreRq {
         self.request
     }
 
@@ -669,7 +669,7 @@ impl<H: StoreHandler> Service for Storage<H> {
 /// The C-STORE response to `request` that sends `answer`, a handler's: its status and detail;
 /// Processing failure, 0110H, for a status no C-STORE response can have (PS3.4 Table B.2-1,
 /// PS3.7 §9.1.1.1.9), a Pending or a Cancel one.
-pub(crate) fn store_response(request: &CStoreRq, answer: StoreResponse) -> CStoreRsp {
+pub(in crate::services) fn store_response(request: &CStoreRq, answer: StoreResponse) -> CStoreRsp {
     let status = match answer.status.class() {
         StatusClass::Success | StatusClass::Warning | StatusClass::Failure => answer.status,
         StatusClass::Pending | StatusClass::Cancel | StatusClass::Unassigned => {
@@ -684,7 +684,7 @@ pub(crate) fn store_response(request: &CStoreRq, answer: StoreResponse) -> CStor
 }
 
 /// Every Storage SOP Class of the registry, retired ones included, in the order of their UIDs.
-pub(crate) fn registry_storage_sop_classes() -> Vec<Uid> {
+pub(in crate::services) fn registry_storage_sop_classes() -> Vec<Uid> {
     uid_entries()
         .iter()
         .filter(|entry| entry.is_storage_sop_class())
@@ -694,7 +694,7 @@ pub(crate) fn registry_storage_sop_classes() -> Vec<Uid> {
 
 /// Every transfer syntax of the registry: Explicit VR Little Endian, Implicit VR Little Endian,
 /// then the others in the order of their UIDs.
-pub(crate) fn registry_transfer_syntaxes() -> Vec<Uid> {
+pub(in crate::services) fn registry_transfer_syntaxes() -> Vec<Uid> {
     let ours = [
         standard_uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
         standard_uid(uids::IMPLICIT_VR_LITTLE_ENDIAN),

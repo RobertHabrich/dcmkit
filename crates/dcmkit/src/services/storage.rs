@@ -133,6 +133,6 @@ pub use scp::{
 };
 pub use scu::{ConvertError, StoreError, propose, store};
 
-pub(crate) use scp::{
+pub(in crate::services) use scp::{
     Facts, registry_storage_sop_classes, registry_transfer_syntaxes, store_response,
 };

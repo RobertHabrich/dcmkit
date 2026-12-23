@@ -422,7 +422,7 @@ fn render_tables(
     }
     let _ = writeln!(
         out,
-        "/// The keys of each level of each model.\npub(crate) static LEVEL_KEYS: [LevelKeys; {}] = [",
+        "/// The keys of each level of each model.\npub(in crate::iod) static LEVEL_KEYS: [LevelKeys; {}] = [",
         LEVELS.len()
     );
     for (model, level, label, section) in LEVELS {

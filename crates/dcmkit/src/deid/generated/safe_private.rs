@@ -7,7 +7,7 @@ use crate::dictionary::Vm;
 use crate::deid::SafePrivate;
 
 /// PS3.15 Table E.3.10-1 "Safe Private Attributes", in the standard's order.
-pub(crate) static SAFE_PRIVATE: [SafePrivate; 479] = [
+pub(in crate::deid) static SAFE_PRIVATE: [SafePrivate; 479] = [
     SafePrivate { creator: "Philips PET Private Group", group: 0x7053, element: 0x00, vrs: &[Vr::Ds], vm: Some(Vm::fixed(1)), meaning: "SUV Factor - Multiplying Stored Pixel Values by Rescale Slope then this factor results in SUVbw in g/l" },
     SafePrivate { creator: "Philips PET Private Group", group: 0x7053, element: 0x09, vrs: &[Vr::Ds], vm: Some(Vm::fixed(1)), meaning: "Activity Concentration Factor - Multiplying Stored Pixel Values by Rescale Slope then this factor results in MBq/ml." },
     SafePrivate { creator: "ELSCINT1", group: 0x00E1, element: 0x21, vrs: &[Vr::Ds], vm: Some(Vm::fixed(1)), meaning: "DLP" },
@@ -490,7 +490,7 @@ pub(crate) static SAFE_PRIVATE: [SafePrivate; 479] = [
 ];
 
 /// The rows of [`SAFE_PRIVATE`] sorted by private creator (byte-wise), group and element: the key and the row's index.
-pub(crate) static SAFE_PRIVATE_BY_KEY: [(&str, u16, u8, u16); 479] = [
+pub(in crate::deid) static SAFE_PRIVATE_BY_KEY: [(&str, u16, u8, u16); 479] = [
     ("ELSCINT1", 0x00E1, 0x21, 2),
     ("ELSCINT1", 0x00E1, 0x50, 3),
     ("ELSCINT1", 0x01E1, 0x26, 4),

@@ -138,7 +138,7 @@ impl CodeExtensions {
 
     /// The single-byte repertoire value 1 names, as a [`SpecificCharacterSet`] without code
     /// extensions: what a value without escape sequences is in. `None` for a multi-byte value 1.
-    pub(crate) const fn initial_repertoire(self) -> Option<SpecificCharacterSet> {
+    pub(in crate::object) const fn initial_repertoire(self) -> Option<SpecificCharacterSet> {
         match self.initial {
             None | Some(Term::Ir6) => Some(SpecificCharacterSet::Default),
             Some(term) => term.single_byte(),
@@ -193,7 +193,7 @@ impl CodeExtensions {
     /// Decodes one value (or, if `delimited`, a whole field of a backslash-delimited VR, value
     /// 1's sets restored at each delimiter). With `lossy`, each byte that cannot be decoded is
     /// U+FFFD instead of an error.
-    pub(crate) fn decode(
+    pub(in crate::object) fn decode(
         self,
         bytes: &[u8],
         delimited: bool,
@@ -309,7 +309,7 @@ impl CodeExtensions {
 
     /// Encodes one value; `pn` applies the resets of a PN at `^` and `=`, and `delimited` refuses
     /// a character that only encodes as the value delimiter of a single-byte set.
-    pub(crate) fn encode(
+    pub(in crate::object) fn encode(
         self,
         text: &str,
         pn: bool,
@@ -403,7 +403,7 @@ impl CodeExtensions {
     /// The values of the field `field` (padding stripped) of a backslash-delimited VR: split at
     /// each 0x5C that is a character of a single-byte set in G0, not at one inside a two-byte
     /// character of a multi-byte set in G0 (PS3.5 §6.1.2.3).
-    pub(crate) fn split(self, field: &[u8]) -> Vec<&[u8]> {
+    pub(in crate::object) fn split(self, field: &[u8]) -> Vec<&[u8]> {
         let mut values = Vec::new();
         let mut multi_byte = self.initial_state().g0.is_multi_byte();
         let mut rest = field;

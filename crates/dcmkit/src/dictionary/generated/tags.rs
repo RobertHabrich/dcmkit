@@ -10709,7 +10709,7 @@ pub const Z_OFFSET_IN_SLIDE_COORDINATE_SYSTEM: Tag = Tag::new(0x0040, 0x074A);
 
 /// Every constant above, in the same (name) order, for consistency tests.
 #[cfg(test)]
-pub(crate) static ALL: [(&str, Tag); 5350] = [
+pub(in crate::dictionary) static ALL: [(&str, Tag); 5350] = [
     ("AbortFlag", ABORT_FLAG),
     ("AbortReason", ABORT_REASON),
     ("AbsoluteChannelDisplayScale", ABSOLUTE_CHANNEL_DISPLAY_SCALE),

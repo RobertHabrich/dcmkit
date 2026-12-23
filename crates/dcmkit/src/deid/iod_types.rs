@@ -10,7 +10,7 @@ use crate::iod::{AttributeType, Entry, Iod, Macro};
 /// and 2C need the attribute present, Type 3 is optional. Conditions are not evaluated: a 1C
 /// counts as a 1 and a 2C as a 2, which is conformant whether the condition holds or not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Requirement {
+pub(in crate::deid) enum Requirement {
     /// Type 1 or 1C.
     Value,
     /// Type 2 or 2C.
@@ -33,7 +33,7 @@ impl From<AttributeType> for Requirement {
 /// IOD), or the items of a sequence (the item rows of that sequence's attribute, wherever along
 /// the path the IOD's tables define it). Macro inclusions are expanded.
 #[derive(Debug, Default)]
-pub(crate) struct Scope {
+pub(in crate::deid) struct Scope {
     /// Per tag, the strictest requirement among the rows that define it here, and the item rows
     /// of each of those rows.
     attributes: HashMap<Tag, (Requirement, Vec<&'static [Entry]>)>,
@@ -41,7 +41,7 @@ pub(crate) struct Scope {
 
 impl Scope {
     /// The top level of `iod`, or an empty scope without an IOD.
-    pub(crate) fn top(iod: Option<&'static Iod>) -> Scope {
+    pub(in crate::deid) fn top(iod: Option<&'static Iod>) -> Scope {
         let lists: Vec<&'static [Entry]> = iod
             .map(|iod| iod.modules.iter().map(|m| m.module.entries).collect())
             .unwrap_or_default();
@@ -49,14 +49,14 @@ impl Scope {
     }
 
     /// The items of the sequence `tag` of this scope; empty if the scope does not define it.
-    pub(crate) fn items(&self, tag: Tag) -> Scope {
+    pub(in crate::deid) fn items(&self, tag: Tag) -> Scope {
         self.attributes
             .get(&key(tag))
             .map_or_else(Scope::default, |(_, items)| Scope::of(items))
     }
 
     /// The strictest requirement this scope has for `tag`; `None` if it does not define it.
-    pub(crate) fn requirement(&self, tag: Tag) -> Option<Requirement> {
+    pub(in crate::deid) fn requirement(&self, tag: Tag) -> Option<Requirement> {
         self.attributes.get(&key(tag)).map(|&(r, _)| r)
     }
 

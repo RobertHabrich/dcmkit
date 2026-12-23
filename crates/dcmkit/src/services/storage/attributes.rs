@@ -40,7 +40,7 @@ pub struct Attributes {
 }
 
 /// No attributes, none asked for: those of [`Received::naming_input`](super::Received::naming_input).
-pub(crate) static NO_ATTRIBUTES: Attributes = Attributes::NONE;
+pub(in crate::services) static NO_ATTRIBUTES: Attributes = Attributes::NONE;
 
 /// Why the read of a data set's [`Attributes`] ended before the last tag asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,7 +59,7 @@ pub enum CutShort {
 impl Attributes {
     /// No attributes, none asked for: what a [`NamingInput`](super::NamingInput) has unless its
     /// [`Directory`](super::Directory) asked for some.
-    pub(crate) const NONE: Self = Self {
+    pub(in crate::services) const NONE: Self = Self {
         elements: Vec::new(),
         character_set: SpecificCharacterSet::Default,
         cut_short: None,
@@ -118,10 +118,10 @@ impl Attributes {
 /// The start of a data set, read before its file is named: its bytes as they arrived, and the
 /// attributes read from them.
 #[derive(Debug)]
-pub(crate) struct Prefix {
+pub(in crate::services) struct Prefix {
     /// The bytes read, as they arrived: deflated ones stay deflated.
-    pub(crate) bytes: Vec<u8>,
-    pub(crate) attributes: Attributes,
+    pub(in crate::services) bytes: Vec<u8>,
+    pub(in crate::services) attributes: Attributes,
 }
 
 /// How much of the data set is read at least before the start is parsed again.
@@ -136,7 +136,7 @@ const CHUNK: usize = 64 * 1024;
 /// # Errors
 ///
 /// The error of `data`, where it fails: the association ended.
-pub(crate) async fn read_prefix(
+pub(in crate::services) async fn read_prefix(
     data: &mut (impl AsyncRead + Unpin),
     transfer_syntax: Uid,
     wanted: &[Tag],

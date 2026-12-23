@@ -559,7 +559,7 @@ static KEYS_C_6_5: [KeyAttribute; 38] = [
 ];
 
 /// The keys of each level of each model.
-pub(crate) static LEVEL_KEYS: [LevelKeys; 7] = [
+pub(in crate::iod) static LEVEL_KEYS: [LevelKeys; 7] = [
     LevelKeys { model: PatientRoot, level: Patient, section: "C.6.1.1.2", table: "C.6-1", keys: &KEYS_C_6_1 },
     LevelKeys { model: PatientRoot, level: Study, section: "C.6.1.1.3", table: "C.6-2", keys: &KEYS_C_6_2 },
     LevelKeys { model: PatientRoot, level: Series, section: "C.6.1.1.4", table: "C.6-3", keys: &KEYS_C_6_3 },

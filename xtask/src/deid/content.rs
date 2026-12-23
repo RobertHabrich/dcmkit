@@ -302,7 +302,7 @@ impl Generator {
             "use crate::deid::ContentRule;\n\n\
              /// PS3.15 Table E.3.4-1 \"Application Level Confidentiality Profile Clean Structured \
              Content Option Content Item Concept Name Codes\", in the standard's order.\n\
-             pub(crate) static CONTENT_RULES: [ContentRule; {count}] = ["
+             pub(in crate::deid) static CONTENT_RULES: [ContentRule; {count}] = ["
         );
         for rule in &self.rules {
             render_rule(&mut out, rule);
@@ -316,7 +316,7 @@ impl Generator {
             out,
             "\n/// The rows of [`CONTENT_RULES`] sorted by coding scheme designator and code value \
              (byte-wise), the rows of one concept in the standard's order.\n\
-             pub(crate) static CONTENT_RULES_BY_CODE: [ContentRule; {count}] = ["
+             pub(in crate::deid) static CONTENT_RULES_BY_CODE: [ContentRule; {count}] = ["
         );
         for rule in sorted {
             render_rule(&mut out, rule);

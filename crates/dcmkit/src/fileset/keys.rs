@@ -20,7 +20,7 @@ const ESC: u8 = 0x1B;
 /// Selection Keys" of the Directory Record Sequence (0004,1220) selects by Directory Record Type
 /// (0004,1430) in the Directory Information Module (PS3.3 §F.3.2.2, Table F.3-3). `None` for
 /// PRIVATE, which has none.
-pub(crate) fn key_table(record_type: RecordType) -> Option<&'static Macro> {
+pub(in crate::fileset) fn key_table(record_type: RecordType) -> Option<&'static Macro> {
     let module = module_by_section("F.3.2.2")?;
     let records = module.entries.iter().find_map(|entry| match entry {
         Entry::Attribute(attribute) if attribute.tag == tags::DIRECTORY_RECORD_SEQUENCE => {
@@ -59,7 +59,7 @@ fn keys(record_type: RecordType) -> Vec<(Tag, AttributeType)> {
 
 /// Reads an element of the instance into the record: an owned copy, with its values left unread
 /// read, or the error that says why it cannot be.
-pub(crate) type Loader<'l> =
+pub(in crate::fileset) type Loader<'l> =
     dyn FnMut(&DataElement<'_>) -> Result<DataElement<'static>, InstanceError> + 'l;
 
 /// The keys of a record of `record_type` taken from `dataset`, the data set of an instance, by
@@ -80,7 +80,7 @@ pub(crate) type Loader<'l> =
 /// 0201 Romaji, [`ROMAJI_G0`]), any such value that is not empty. Otherwise it is left out, as a
 /// Type 1C attribute whose condition does not hold is (PS3.5 §7.4.2). An unread Relationship
 /// Type (0040,A010) in the Content Sequence is [`InstanceError::Unread`].
-pub(crate) fn record_keys(
+pub(in crate::fileset) fn record_keys(
     record_type: RecordType,
     dataset: &Dataset<'_>,
     load: &mut Loader<'_>,
@@ -201,7 +201,7 @@ fn empty(tag: Tag) -> DataElement<'static> {
 
 /// Whether `element` has no value: zero length, a character string of padding only, or a
 /// sequence without items (PS3.5 §7.4.1). A value left unread has one.
-pub(crate) fn is_empty(element: &DataElement<'_>) -> bool {
+pub(in crate::fileset) fn is_empty(element: &DataElement<'_>) -> bool {
     match &element.value {
         Value::Bytes(bytes) if element.vr.repertoire() != CharacterRepertoire::NotApplicable => {
             trim(bytes).is_empty()
@@ -214,7 +214,7 @@ pub(crate) fn is_empty(element: &DataElement<'_>) -> bool {
 
 /// `value` without the leading and trailing spaces and the trailing NULs that pad it (PS3.5
 /// §6.2).
-pub(crate) fn trim(value: &[u8]) -> &[u8] {
+pub(in crate::fileset) fn trim(value: &[u8]) -> &[u8] {
     let end = value
         .iter()
         .rposition(|&b| b != b' ' && b != 0)
@@ -240,7 +240,7 @@ fn uses_extended_characters(dataset: &Dataset<'_>) -> bool {
 }
 
 /// Whether `element`, or an element in its items at any depth, has a value left unread.
-pub(crate) fn has_unread(element: &DataElement<'_>) -> bool {
+pub(in crate::fileset) fn has_unread(element: &DataElement<'_>) -> bool {
     element.is_deferred()
         || element
             .items()
@@ -249,7 +249,7 @@ pub(crate) fn has_unread(element: &DataElement<'_>) -> bool {
 
 /// The offset in the source of the first value of `element` left unread, at any depth, in the
 /// order the source holds them: where loading it starts.
-pub(crate) fn first_unread_offset(element: &DataElement<'_>) -> Option<u64> {
+pub(in crate::fileset) fn first_unread_offset(element: &DataElement<'_>) -> Option<u64> {
     match &element.value {
         Value::Deferred(deferred) => Some(deferred.range.offset),
         Value::DeferredEncapsulated(deferred) => Some(deferred.offset_table.offset),
@@ -264,7 +264,7 @@ pub(crate) fn first_unread_offset(element: &DataElement<'_>) -> Option<u64> {
 /// An owned copy of `element`, its items, at any depth, no longer recording where they were read:
 /// where a writer places them is its own (PS3.3 §F.3.2.2), and the item offsets of an instance
 /// mean nothing in a DICOMDIR.
-pub(crate) fn detach(element: &DataElement<'_>) -> DataElement<'static> {
+pub(in crate::fileset) fn detach(element: &DataElement<'_>) -> DataElement<'static> {
     match element.items() {
         Some(items) => DataElement::sequence(element.tag, items.iter().map(detach_item).collect())
             .with_sequence_length(element.sequence_length()),

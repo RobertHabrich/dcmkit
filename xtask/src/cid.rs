@@ -369,7 +369,7 @@ fn render_tables(edition: &str, groups: &[Group]) -> Result<String, String> {
     let _ = writeln!(
         out,
         "\n/// Every generated context group, by CID number ascending.\n\
-         pub(crate) static CONTEXT_GROUPS: [&ContextGroup; {}] = [{}];",
+         pub(in crate::dictionary) static CONTEXT_GROUPS: [&ContextGroup; {}] = [{}];",
         sorted.len(),
         sorted
             .iter()
@@ -481,7 +481,7 @@ mod tests {
         ));
         assert!(out.contains("group_type: ContextGroupType::Extensible,"));
         assert!(out.contains(
-            "pub(crate) static CONTEXT_GROUPS: [&ContextGroup; 1] = [&DEIDENTIFICATION_METHOD];"
+            "pub(in crate::dictionary) static CONTEXT_GROUPS: [&ContextGroup; 1] = [&DEIDENTIFICATION_METHOD];"
         ));
         let report = render_report("2026c", &[group]);
         assert!(

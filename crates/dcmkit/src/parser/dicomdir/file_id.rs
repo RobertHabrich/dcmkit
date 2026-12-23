@@ -126,7 +126,7 @@ impl FileId {
     }
 
     /// A File ID known to be valid: components made by the builder.
-    pub(crate) fn from_valid(components: Vec<String>) -> Self {
+    pub(in crate::parser) fn from_valid(components: Vec<String>) -> Self {
         debug_assert!(Self::new(&components).is_ok(), "{components:?}");
         Self { components }
     }
@@ -137,7 +137,7 @@ impl FileId {
     }
 
     /// The components, as owned by the File ID.
-    pub(crate) fn parts(&self) -> &[String] {
+    pub(in crate::parser) fn parts(&self) -> &[String] {
         &self.components
     }
 
@@ -172,7 +172,7 @@ fn check_component(index: usize, component: &str) -> Result<&str, FileIdError> {
 }
 
 /// Whether `c` may be in a File ID or a File-set ID: `A`–`Z`, `0`–`9` or `_` (PS3.10 §8.5).
-pub(crate) const fn is_file_id_character(c: char) -> bool {
+pub(in crate::parser) const fn is_file_id_character(c: char) -> bool {
     c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'
 }
 

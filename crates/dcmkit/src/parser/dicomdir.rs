@@ -51,7 +51,7 @@ const RECORD_OFFSETS: [Tag; 2] = [
 /// Whether `file` is a Media Storage Directory: its data set holds a Directory Record Sequence
 /// (0004,1220), or (0002,0002) in its File Meta Information names the Media Storage Directory
 /// Storage SOP Class, as it still does when a recovering read has lost the sequence.
-pub(crate) fn is_media_storage_directory(file: &DicomFile<'_>) -> bool {
+pub(in crate::parser) fn is_media_storage_directory(file: &DicomFile<'_>) -> bool {
     file.dataset.get(tags::DIRECTORY_RECORD_SEQUENCE).is_some()
         || sop_uid(file.meta.elements(), tags::MEDIA_STORAGE_SOP_CLASS_UID)
             == Some(uids::MEDIA_STORAGE_DIRECTORY_STORAGE.as_bytes())
@@ -60,7 +60,7 @@ pub(crate) fn is_media_storage_directory(file: &DicomFile<'_>) -> bool {
 /// What holds an offset: the top-level data set, or the directory record with this index in the
 /// Directory Record Sequence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Holder {
+pub(in crate::parser) enum Holder {
     /// The top-level data set: (0004,1200) and (0004,1202).
     Root,
     /// A directory record: (0004,1400) and (0004,1420).
@@ -77,7 +77,7 @@ impl Holder {
     }
 
     /// Whether `tag` is an offset attribute of this holder.
-    pub(crate) fn has_offset(self, tag: Tag) -> bool {
+    pub(in crate::parser) fn has_offset(self, tag: Tag) -> bool {
         self.offsets().contains(&tag)
     }
 
@@ -92,7 +92,7 @@ impl Holder {
 
 /// The value of an offset attribute: one 4-byte UL value, little endian as a data set holds its
 /// values, or `None` if it is not that.
-pub(crate) fn offset_value(element: &DataElement<'_>) -> Option<u32> {
+pub(in crate::parser) fn offset_value(element: &DataElement<'_>) -> Option<u32> {
     match &element.value {
         Value::Bytes(bytes) if element.vr == Vr::Ul => {
             <[u8; 4]>::try_from(&bytes[..]).ok().map(u32::from_le_bytes)
@@ -104,24 +104,24 @@ pub(crate) fn offset_value(element: &DataElement<'_>) -> Option<u32> {
 /// One non-zero offset of a directory: who holds it, which attribute it is, and the index of the
 /// record it names. A zero offset names no record and stays zero, so it is not one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Link {
+pub(in crate::parser) struct Link {
     /// What holds the offset.
-    pub(crate) holder: Holder,
+    pub(in crate::parser) holder: Holder,
     /// The offset attribute.
-    pub(crate) tag: Tag,
+    pub(in crate::parser) tag: Tag,
     /// The index in the Directory Record Sequence of the record it names.
-    pub(crate) target: usize,
+    pub(in crate::parser) target: usize,
 }
 
 /// The non-zero offsets of a directory, each naming a record by its index.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Links {
+pub(in crate::parser) struct Links {
     links: Vec<Link>,
 }
 
 impl Links {
     /// The links `links`, each naming a record by its index in the Directory Record Sequence.
-    pub(crate) const fn new(links: Vec<Link>) -> Self {
+    pub(in crate::parser) const fn new(links: Vec<Link>) -> Self {
         Self { links }
     }
 
@@ -138,7 +138,7 @@ impl Links {
     /// not one 4-byte UL value, or that names no record read there, or several: broken in the
     /// input, or the record it named replaced by one built in memory, which has no position. No
     /// such offset is set to zero, nor guessed at.
-    pub(crate) fn resolve(dataset: &Dataset<'_>) -> Result<Self, WriteError> {
+    pub(in crate::parser) fn resolve(dataset: &Dataset<'_>) -> Result<Self, WriteError> {
         let records = match dataset
             .get(tags::DIRECTORY_RECORD_SEQUENCE)
             .map(|e| &e.value)
@@ -205,7 +205,11 @@ impl Links {
     /// placed where a 4-byte offset cannot name it, and with [`DirectoryOffsetProblem::NotOneUl`]
     /// for an offset the encoder did not place, as it places each one [`resolve`](Self::resolve)
     /// takes: not reached.
-    pub(crate) fn patch(&self, placement: &Placement, out: &mut [u8]) -> Result<(), WriteError> {
+    pub(in crate::parser) fn patch(
+        &self,
+        placement: &Placement,
+        out: &mut [u8],
+    ) -> Result<(), WriteError> {
         for link in &self.links {
             let refuse = |problem| WriteError::DirectoryOffset {
                 record: link.holder.record(),
@@ -235,11 +239,11 @@ impl Links {
 /// Where an encoding put what the offsets of a Media Storage Directory name and hold, as positions
 /// in the output: the encoder records it as it goes.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Placement {
+pub(in crate::parser) struct Placement {
     /// The position of each record's Item tag, in the order of the Directory Record Sequence.
-    pub(crate) records: Vec<usize>,
+    pub(in crate::parser) records: Vec<usize>,
     /// The position of the 4-byte value of each offset attribute that holds one UL value.
-    pub(crate) values: HashMap<(Holder, Tag), usize>,
+    pub(in crate::parser) values: HashMap<(Holder, Tag), usize>,
 }
 
 #[cfg(test)]

@@ -202,7 +202,11 @@ const PALETTE_DATA: [Tag; 3] = [
 
 /// Collects the findings about attribute and module presence in `dataset` against `iod`, until
 /// `found` is full.
-pub(crate) fn check(dataset: &Dataset<'_>, iod: &'static Iod, found: &mut Collector<'_>) {
+pub(in crate::validate) fn check(
+    dataset: &Dataset<'_>,
+    iod: &'static Iod,
+    found: &mut Collector<'_>,
+) {
     let listed = listed_by_modules(iod);
     let unread_from = found.unread_from(dataset);
     let modules = IodModules {
@@ -1542,7 +1546,7 @@ fn is_empty(element: &DataElement<'_>) -> bool {
 /// Padding is what [`split_values`] strips: trailing SPACEs, and for UI NULL. NULL at the end of
 /// a value field of another VR counts as padding too: an ACR-NEMA form the value checks report
 /// as [`Rule::LegacyForm`] and otherwise treat as the standard's.
-pub(crate) fn emptiness(element: &DataElement<'_>) -> Option<&'static str> {
+pub(in crate::validate) fn emptiness(element: &DataElement<'_>) -> Option<&'static str> {
     if let Some(items) = element.items() {
         return items.is_empty().then_some("is a sequence without items");
     }

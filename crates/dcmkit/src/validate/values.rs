@@ -81,7 +81,7 @@ const SHOWN: usize = 64;
 
 /// Collects the findings about value formats in `dataset`, nested items included, until `found`
 /// is full.
-pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
+pub(in crate::validate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
     let mut walk = Walk {
         found,
         path: Vec::new(),
@@ -93,7 +93,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
 /// Collects the findings about value formats in `meta`, the elements of a file's File Meta
 /// Information, until `found` is full: in [`Part::FileMeta`], under the Default Character
 /// Repertoire.
-pub(crate) fn check_meta(meta: &Dataset<'_>, found: &mut Collector<'_>) {
+pub(in crate::validate) fn check_meta(meta: &Dataset<'_>, found: &mut Collector<'_>) {
     let mut walk = Walk {
         found,
         path: Vec::new(),

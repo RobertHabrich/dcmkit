@@ -56,7 +56,7 @@ const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
 /// Part-10 file, the data set that follows need not share that encoding: it is read in the
 /// transfer syntax the group names or, if the group names none, in the encoding inferred from its
 /// own first elements.
-pub(crate) fn read_raw<'a, S: Source<'a>>(
+pub(in crate::parser) fn read_raw<'a, S: Source<'a>>(
     source: &mut S,
     inferred: TransferSyntax,
     located: Option<MetaExtent>,
@@ -106,7 +106,7 @@ pub(crate) fn read_raw<'a, S: Source<'a>>(
 /// and where the data set starts. A transfer syntax the group names is not resolved, so one the
 /// library cannot decode is no error; where it names none, the one [`read_raw`] infers for the
 /// data set is added, as it adds it.
-pub(crate) fn read_raw_header<'a, S: Source<'a>>(
+pub(in crate::parser) fn read_raw_header<'a, S: Source<'a>>(
     source: &mut S,
     inferred: TransferSyntax,
     located: Option<MetaExtent>,
@@ -251,7 +251,7 @@ const fn unrecognized_dataset(offset: u64) -> ParseError {
 /// a data set, if exactly one does; the position is left where it was. Each candidate reads only
 /// as far as it takes to tell, and values are skipped, not read, so this costs a few headers
 /// however long the input is. Fails only if the source does.
-pub(crate) fn infer<'a, S: Source<'a>>(
+pub(in crate::parser) fn infer<'a, S: Source<'a>>(
     source: &mut S,
 ) -> Result<Option<TransferSyntax>, ParseError> {
     let start = source.position();
@@ -346,7 +346,7 @@ fn plausible_next(previous: Option<Tag>, header: &ElementHeader) -> bool {
 /// The byte length of the group-0002 elements `source` begins with, read in `transfer_syntax`:
 /// up to the first top-level element of another group, whose header is left undecoded since it
 /// may be in another encoding. Zero when it begins with another group. Their values are skipped.
-pub(crate) fn meta_group_len<'a, S: Source<'a>>(
+pub(in crate::parser) fn meta_group_len<'a, S: Source<'a>>(
     source: &mut S,
     transfer_syntax: TransferSyntax,
 ) -> Result<u64, ParseError> {

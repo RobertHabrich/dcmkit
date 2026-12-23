@@ -31,11 +31,11 @@ const MAX_DEPTH: usize = 256;
 
 /// The group of the File Meta Information (PS3.10 §7.1), whose elements do not belong in the
 /// data set.
-pub(crate) const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
+pub(in crate::validate) const META_GROUP: u16 = tags::FILE_META_INFORMATION_GROUP_LENGTH.group;
 
 /// The group of the command elements (PS3.7 Annex E), which belong to the Command Set of a DIMSE
 /// message (PS3.7 §6.3), not to a data set.
-pub(crate) const COMMAND_GROUP: u16 = tags::COMMAND_GROUP_LENGTH.group;
+pub(in crate::validate) const COMMAND_GROUP: u16 = tags::COMMAND_GROUP_LENGTH.group;
 
 /// The groups whose elements shall not be in a sequence item (PS3.5 §7.5.1): the command
 /// elements of group 0000 (PS3.7), the File Meta Information, group 0002, and the Dynamic RTP
@@ -49,7 +49,7 @@ const NOT_IN_ITEMS: [u16; 3] = [
 /// Collects a finding for each data element of group 0002 at the top level of `dataset`, of
 /// group 0000, 0002 or 0006 in its sequence items, and of an illegal group anywhere, until
 /// `found` is full.
-pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
+pub(in crate::validate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
     walk(dataset, &mut Vec::new(), found);
 }
 

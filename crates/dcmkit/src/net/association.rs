@@ -176,7 +176,7 @@ pub struct Association<S> {
 
 /// How an association ended: its outcome, as an [`Association`] keeps it.
 #[derive(Debug)]
-pub(crate) enum Ending {
+pub(in crate::net) enum Ending {
     /// We have released it, and the peer has answered.
     ReleaseConfirmed,
     /// The peer has released it, and we have answered.
@@ -625,7 +625,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
 
     /// [`release`](Self::release), leaving the association in place: for the
     /// [server](crate::net::server), which owns it.
-    pub(crate) async fn release_in_place(&mut self) -> Result<(), AssociationError> {
+    pub(in crate::net) async fn release_in_place(&mut self) -> Result<(), AssociationError> {
         self.prepare()?;
         if self.link.outcome.is_none() && self.link.state() == State::Sta6 {
             self.link.handle(Event::ReleaseRequest, &[])?;
@@ -719,7 +719,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
     /// wait for the peer to close the connection: dropping the association closes it, as AA-2
     /// would. For the [server](crate::net::server) at its shutdown deadline, where neither the peer
     /// nor the ARTIM timer may hold it up.
-    pub(crate) async fn abort_at_once(&mut self, grace: std::time::Duration) {
+    pub(in crate::net) async fn abort_at_once(&mut self, grace: std::time::Duration) {
         // A message a cancelled call has cut off is seen to, as anywhere: an error is no matter.
         let _ = self.prepare();
         self.ended = true;
@@ -768,12 +768,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Association<S> {
 
 impl<S> Association<S> {
     /// Whether a call has found the end of the association: nothing more can be done with it.
-    pub(crate) const fn is_over(&self) -> bool {
+    pub(in crate::net) const fn is_over(&self) -> bool {
         self.ended
     }
 
     /// How the association ended, if a call has found that out.
-    pub(crate) const fn take_ending(&mut self) -> Option<Ending> {
+    pub(in crate::net) const fn take_ending(&mut self) -> Option<Ending> {
         self.ending.take()
     }
 

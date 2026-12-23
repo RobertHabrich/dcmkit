@@ -106,7 +106,7 @@ pub(crate) fn render(dir: &Path) -> Result<String, String> {
          // themselves in every table, whether its file lists them or not.\n\
          \n\
          /// A byte the repertoire does not define.\n\
-         pub(crate) const UNMAPPED: u16 = 0xFFFF;\n",
+         pub(in crate::object) const UNMAPPED: u16 = 0xFFFF;\n",
     );
     for (term, name, file, description) in TABLES {
         let path = dir.join(file);
@@ -117,7 +117,7 @@ pub(crate) fn render(dir: &Path) -> Result<String, String> {
             out,
             "\n/// `{term}` — {description} (`{file}`).\n\
              #[rustfmt::skip]\n\
-             pub(crate) const {name}: [u16; 256] = [\n"
+             pub(in crate::object) const {name}: [u16; 256] = [\n"
         );
         for row in table.chunks(8) {
             out.push_str("   ");

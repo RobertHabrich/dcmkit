@@ -39,14 +39,14 @@ const SHOWN: usize = 64;
 
 /// The first breach of a rule by an element's values, and how many values breach it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Breach {
+pub(in crate::validate) struct Breach {
     /// [`Rule::NotEnumeratedValue`] or [`Rule::NotDefinedTerm`].
-    pub(crate) rule: Rule,
+    pub(in crate::validate) rule: Rule,
     /// What the first value breaching the rule is not: `value 2 "XX" is none of the Defined
     /// Terms for Value 2 of {owner}: A, B`, without the element's name.
-    pub(crate) message: String,
+    pub(in crate::validate) message: String,
     /// How many values breach the rule, the first included.
-    pub(crate) count: usize,
+    pub(in crate::validate) count: usize,
 }
 
 /// One value of an element, to compare with the terms.
@@ -102,7 +102,7 @@ impl Item<'_> {
 /// The breaches of `lists`, the value lists of the module or macro `owner` (named for the
 /// message, e.g. `the CT Image Module (PS3.3 §C.8.2.1)`), by the values of `element`, whose tag
 /// is `tag`: at most one per rule, ordered by rule.
-pub(crate) fn breaches(
+pub(in crate::validate) fn breaches(
     tag: Tag,
     element: &DataElement<'_>,
     lists: &[ValueSet],
@@ -248,7 +248,7 @@ fn message(value: Item<'_>, position: usize, many: bool, list: &ValueSet, owner:
 }
 
 /// An integer term: decimal with an optional sign, or hexadecimal with a trailing `H`.
-pub(crate) fn parse_integer_term(term: &str) -> Option<i128> {
+pub(in crate::validate) fn parse_integer_term(term: &str) -> Option<i128> {
     if let Some(hex) = term.strip_suffix('H') {
         if hex.is_empty() || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return None;

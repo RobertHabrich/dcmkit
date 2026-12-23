@@ -370,7 +370,7 @@ fn person_name(value: &str) -> String {
 /// Whether `text` matches `pattern`, where `*` matches any run of characters, none included, and
 /// `?` any one character (PS3.4 §C.2.2.2.4). Runs in time proportional to the product of their
 /// lengths at most.
-pub(crate) fn wild_card(pattern: &str, text: &str) -> bool {
+pub(in crate::query) fn wild_card(pattern: &str, text: &str) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
     let text: Vec<char> = text.chars().collect();
     let (mut p, mut t) = (0, 0);

@@ -9,7 +9,7 @@ use crate::deid::ProfileOption::{CleanDescriptors, RetainDeviceIdentity, RetainI
 use crate::deid::ContentRule;
 
 /// PS3.15 Table E.3.4-1 "Application Level Confidentiality Profile Clean Structured Content Option Content Item Concept Name Codes", in the standard's order.
-pub(crate) static CONTENT_RULES: [ContentRule; 214] = [
+pub(in crate::deid) static CONTENT_RULES: [ContentRule; 214] = [
     ContentRule { code: Code::new("DCM", "121022", "Accession Number"), value_type: ValueType::Text, retired: false, in_standard_template: true, basic: Remove, options: &[] },
     ContentRule { code: Code::new("DCM", "113795", "Acquired Image"), value_type: ValueType::Image, retired: false, in_standard_template: true, basic: Dummy, options: &[(RetainUids, Keep)] },
     ContentRule { code: Code::new("DCM", "126201", "Acquisition Date"), value_type: ValueType::Date, retired: false, in_standard_template: true, basic: Remove, options: &[(RetainLongitudinalFullDates, Keep), (RetainLongitudinalModifiedDates, Clean)] },
@@ -227,7 +227,7 @@ pub(crate) static CONTENT_RULES: [ContentRule; 214] = [
 ];
 
 /// The rows of [`CONTENT_RULES`] sorted by coding scheme designator and code value (byte-wise), the rows of one concept in the standard's order.
-pub(crate) static CONTENT_RULES_BY_CODE: [ContentRule; 214] = [
+pub(in crate::deid) static CONTENT_RULES_BY_CODE: [ContentRule; 214] = [
     ContentRule { code: Code::new("DCM", "109054", "Patient State"), value_type: ValueType::Text, retired: false, in_standard_template: true, basic: Remove, options: &[(CleanDescriptors, Clean)] },
     ContentRule { code: Code::new("DCM", "109056", "Stress Protocol"), value_type: ValueType::Text, retired: false, in_standard_template: true, basic: Remove, options: &[(CleanDescriptors, Clean)] },
     ContentRule { code: Code::new("DCM", "110119", "Station AE Title"), value_type: ValueType::Text, retired: false, in_standard_template: true, basic: Remove, options: &[(RetainDeviceIdentity, Keep)] },

@@ -449,7 +449,7 @@ struct Selected {
 
 /// Collects the findings about VRs and VMs in `dataset`, nested items included, until `found`
 /// is full.
-pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
+pub(in crate::validate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
     let in_band = found
         .in_band_private_dictionary()
         .then(|| InBandPrivateDictionary::from_dataset(dataset));
@@ -496,7 +496,7 @@ pub(crate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
 /// Collects the findings about VRs and VMs in `meta`, the elements of a file's File Meta
 /// Information (PS3.10 §7.1), until `found` is full: in [`Part::FileMeta`], against the data
 /// dictionary alone. UN is a [`Rule::VrMismatch`] there for every tag the dictionary knows.
-pub(crate) fn check_meta(meta: &Dataset<'_>, found: &mut Collector<'_>) {
+pub(in crate::validate) fn check_meta(meta: &Dataset<'_>, found: &mut Collector<'_>) {
     let mut walk = Walk {
         private: None,
         in_band: None,

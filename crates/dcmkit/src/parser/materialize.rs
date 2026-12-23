@@ -28,15 +28,15 @@ use crate::parser::token::{self, Token, Tokens};
 /// A byte stream reading met a defect in: what it is, for the diagnostic's wording, and where it
 /// ends, where a diagnostic of input that ends too soon is located.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Stream {
-    pub(crate) kind: StreamKind,
+pub(in crate::parser) struct Stream {
+    pub(in crate::parser) kind: StreamKind,
     /// The offset just past the stream's last byte.
-    pub(crate) end: u64,
+    pub(in crate::parser) end: u64,
 }
 
 impl Stream {
     /// The input from some offset on, ending at `end`.
-    pub(crate) const fn input(end: u64) -> Self {
+    pub(in crate::parser) const fn input(end: u64) -> Self {
         Self {
             kind: StreamKind::Input,
             end,
@@ -46,7 +46,7 @@ impl Stream {
 
 /// What a [`Stream`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StreamKind {
+pub(in crate::parser) enum StreamKind {
     /// The input, from some offset to its end.
     Input,
     /// The File Meta Information group, as long as (0002,0000) declares it.
@@ -60,19 +60,24 @@ pub(crate) enum StreamKind {
 
 /// A defect reading stopped at.
 #[derive(Debug)]
-pub(crate) struct Stop {
+pub(in crate::parser) struct Stop {
     /// What a read that does not recover fails with.
-    pub(crate) error: ParseError,
+    pub(in crate::parser) error: ParseError,
     /// What a recovering read reports.
-    pub(crate) diagnostic: Diagnostic,
+    pub(in crate::parser) diagnostic: Diagnostic,
     /// The offset of the first input not decoded: of the element, item or delimiter at fault, or
     /// where the stream ended.
-    pub(crate) stopped_at: u64,
+    pub(in crate::parser) stopped_at: u64,
 }
 
 impl Stop {
     /// The stop at `error`, met in `stream` while decoding what `path` names.
-    pub(crate) fn new(error: ParseError, path: TagPath, stopped_at: u64, stream: Stream) -> Self {
+    pub(in crate::parser) fn new(
+        error: ParseError,
+        path: TagPath,
+        stopped_at: u64,
+        stream: Stream,
+    ) -> Self {
         let diagnostic = Diagnostic::of(&error, path, stream);
         Self {
             error,
@@ -84,16 +89,16 @@ impl Stop {
 
 /// A structure decoded up to the defect that stopped reading it.
 #[derive(Debug)]
-pub(crate) struct Stopped<T> {
+pub(in crate::parser) struct Stopped<T> {
     /// What was decoded before the defect.
-    pub(crate) partial: T,
+    pub(in crate::parser) partial: T,
     /// Boxed: stops are rare, and the results that carry one stay small.
-    pub(crate) stop: Box<Stop>,
+    pub(in crate::parser) stop: Box<Stop>,
 }
 
 impl<T> Stopped<T> {
     /// `partial`, stopped at `stop`.
-    pub(crate) fn new(partial: T, stop: Stop) -> Self {
+    pub(in crate::parser) fn new(partial: T, stop: Stop) -> Self {
         Self {
             partial,
             stop: Box::new(stop),
@@ -101,7 +106,7 @@ impl<T> Stopped<T> {
     }
 
     /// The same stop, with `f` applied to what was decoded.
-    pub(crate) fn map<U>(self, f: impl FnOnce(T) -> U) -> Stopped<U> {
+    pub(in crate::parser) fn map<U>(self, f: impl FnOnce(T) -> U) -> Stopped<U> {
         Stopped {
             partial: f(self.partial),
             stop: self.stop,
@@ -121,7 +126,7 @@ fn split<T>(result: Result<T, Stopped<T>>) -> (T, Option<Box<Stop>>) {
 const LOWEST: Tag = COMMAND_GROUP_LENGTH;
 
 /// The data set of a stream of which nothing was read.
-pub(crate) fn unread_dataset<'a>() -> Dataset<'a> {
+pub(in crate::parser) fn unread_dataset<'a>() -> Dataset<'a> {
     let mut set = Dataset::new();
     set.set_unread_from(Some(LOWEST));
     set
@@ -267,16 +272,16 @@ fn cut_inside(set: Dataset<'_>, order: Order, tag: Tag, stop: Box<Stop>) -> Stop
 /// What of an element stream is left unread (REQ-PARSE-0013). Only the main data set of a file
 /// that is not deflated has anything left unread; the default reads all of a stream.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Unread {
+pub(in crate::parser) struct Unread {
     /// Values longer than this many bytes, and encapsulated Pixel Data, are recorded as where
     /// they are in the source.
-    pub(crate) defer_above: Option<u32>,
+    pub(in crate::parser) defer_above: Option<u32>,
     /// The stream ends before the first top-level element whose tag is at least this one.
-    pub(crate) stop_before: Option<Tag>,
+    pub(in crate::parser) stop_before: Option<Tag>,
 }
 
 /// The context of materializing one element stream.
-pub(crate) struct Walk<'d> {
+pub(in crate::parser) struct Walk<'d> {
     /// The stream's kind and end, for the diagnostics of defects in it.
     stream: Stream,
     /// The steps to the innermost open sequence, item or encapsulated Pixel Data.
@@ -294,7 +299,7 @@ impl<'d> Walk<'d> {
     /// The context of materializing `stream`. Defects that can be read past are recorded in
     /// `read_past`, if given, and so are departures from the encoding rules if `strict`; without
     /// `read_past`, every defect stops the materialization.
-    pub(crate) fn new(
+    pub(in crate::parser) fn new(
         stream: Stream,
         read_past: Option<&'d mut Vec<Diagnostic>>,
         strict: bool,
@@ -427,7 +432,7 @@ impl<'d> Walk<'d> {
 /// ends, or, at the top level, until the element `walk` stops before. Sequences are descended into
 /// recursively; the token reader bounds the depth. A data set or item not read to its end, by a
 /// defect or a stop asked for, is marked so.
-pub(crate) fn read_dataset<'a, S: Source<'a>>(
+pub(in crate::parser) fn read_dataset<'a, S: Source<'a>>(
     tokens: &mut Tokens<S>,
     in_item: Option<SpecificCharacterSet>,
     walk: &mut Walk<'_>,

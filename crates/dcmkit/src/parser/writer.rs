@@ -281,7 +281,7 @@ pub struct WriteWarning {
 
 impl WriteWarning {
     /// A warning of `kind` about the element at `path`.
-    pub(crate) const fn new(path: TagPath, kind: WriteWarningKind) -> Self {
+    pub(in crate::parser) const fn new(path: TagPath, kind: WriteWarningKind) -> Self {
         Self { path, kind }
     }
 }
@@ -349,7 +349,7 @@ pub struct Written {
 
 impl Written {
     /// `bytes`, written with `warnings`.
-    pub(crate) const fn new(bytes: Vec<u8>, warnings: Vec<WriteWarning>) -> Self {
+    pub(in crate::parser) const fn new(bytes: Vec<u8>, warnings: Vec<WriteWarning>) -> Self {
         Self { bytes, warnings }
     }
 }
@@ -437,7 +437,7 @@ pub fn write_file(
 /// [`write_file`], with the data set encoded as a transcode asks if `transcoding` says so, and,
 /// with `links`, the offsets of a Media Storage Directory written as those say rather than as
 /// [`Links::resolve`] finds them: for a directory built in memory, whose records were not read.
-pub(crate) fn write_file_with(
+pub(in crate::parser) fn write_file_with(
     file: &DicomFile<'_>,
     transfer_syntax: TransferSyntax,
     options: WriteOptions,
@@ -637,7 +637,7 @@ fn append_dataset(
 ///
 /// # Errors
 /// [`WriteError::DirectoryTransferSyntax`] for a directory and another transfer syntax.
-pub(crate) fn check_directory_syntax(
+pub(in crate::parser) fn check_directory_syntax(
     file: &DicomFile<'_>,
     transfer_syntax: TransferSyntax,
 ) -> Result<bool, WriteError> {
@@ -653,7 +653,7 @@ pub(crate) fn check_directory_syntax(
 ///
 /// # Errors
 /// [`WriteError::DirectoryTransferSyntax`] for a directory and another transfer syntax.
-pub(crate) fn check_bare_directory_syntax(
+pub(in crate::parser) fn check_bare_directory_syntax(
     dataset: &Dataset<'_>,
     transfer_syntax: TransferSyntax,
 ) -> Result<(), WriteError> {
@@ -679,7 +679,7 @@ fn refuse_directory_syntax(
 /// compressed at `level` and followed by a single trailing NULL byte if the stream has an odd
 /// number of bytes, as PS3.5 Annex A.5 requires. The pad comes after the end of the stream, so
 /// inflating ignores it.
-pub(crate) fn append_deflated(dataset: &[u8], level: DeflateLevel, out: &mut Vec<u8>) {
+pub(in crate::parser) fn append_deflated(dataset: &[u8], level: DeflateLevel, out: &mut Vec<u8>) {
     let stream = deflate_with(dataset, level);
     out.extend_from_slice(&stream);
     if stream.len() % 2 == 1 {
@@ -719,7 +719,7 @@ fn check_parts(parts: &[&Dataset<'_>], transfer_syntax: TransferSyntax) -> Resul
 /// `options.deflate_level` for a deflated `transfer_syntax`, padded to an even length (PS3.5
 /// Annex A.5). No File Preamble, no File Meta Information, and the offsets of a Media Storage
 /// Directory written as they are.
-pub(crate) fn write_dataset_with(
+pub(in crate::parser) fn write_dataset_with(
     dataset: &Dataset<'_>,
     transfer_syntax: TransferSyntax,
     options: WriteOptions,
@@ -745,7 +745,7 @@ pub(crate) fn write_dataset_with(
 
 /// The value of the UID element `tag` of `dataset` with its padding trimmed, or `None` if it is
 /// absent, not a plain value, or empty. The writer pads it again (PS3.5 §6.2).
-pub(crate) fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]> {
+pub(in crate::parser) fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Option<&'s [u8]> {
     let value = dataset.get(tag)?.value_bytes()?;
     let end = value
         .iter()
@@ -820,7 +820,7 @@ pub fn encode_dataset(
 /// [`encode_dataset`], for a data set that goes where `depth` frames — sequences and items —
 /// enclose it in the stream, as an edit's does: the limit on nesting a value under a sequence tag
 /// is checked against counts from the root of the stream.
-pub(crate) fn encode_dataset_at(
+pub(in crate::parser) fn encode_dataset_at(
     dataset: &Dataset<'_>,
     transfer_syntax: TransferSyntax,
     options: EncodeOptions,
@@ -950,7 +950,7 @@ fn check_value_under_sequence_tag(
 ///   when `implicit_source` says that is where the data set came from: see
 ///   [`Encoder::vr_to_write`].
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Transcoding {
+pub(in crate::parser) struct Transcoding {
     /// Whether the data set was read from Implicit VR Little Endian.
     implicit_source: bool,
     /// Whether the nearest enclosing data set that has a Pixel Representation (0028,0103) says
@@ -960,7 +960,7 @@ pub(crate) struct Transcoding {
 
 impl Transcoding {
     /// Transcoding a data set read from `source`.
-    pub(crate) fn new(source: TransferSyntax) -> Self {
+    pub(in crate::parser) fn new(source: TransferSyntax) -> Self {
         Self {
             implicit_source: !source.is_explicit_vr(),
             signed_pixels: false,

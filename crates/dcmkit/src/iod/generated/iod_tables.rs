@@ -15136,7 +15136,7 @@ static MODULE_F_3_2_1: Module = Module { name: "File-set Identification Module",
 static MODULE_F_3_2_2: Module = Module { name: "Directory Information Module", section: "F.3.2.2", entries: &ENTRIES_F_3_3 };
 
 /// Every module an IOD uses, sorted by section.
-pub(crate) static MODULES: [&Module; 371] = [
+pub(in crate::iod) static MODULES: [&Module; 371] = [
     &MODULE_C_10_10,
     &MODULE_C_10_11,
     &MODULE_C_10_4,
@@ -15511,7 +15511,7 @@ pub(crate) static MODULES: [&Module; 371] = [
 ];
 
 /// PS3.3 Annex A (and §F.3), in the standard's order.
-pub(crate) static IODS: [Iod; 175] = [
+pub(in crate::iod) static IODS: [Iod; 175] = [
     // Table A.2-1
     Iod { name: "Computed Radiography Image IOD", section: "A.2", modules: &[
         ModuleUse { ie: "Patient", module: &MODULE_C_7_1_1, usage: Usage::Mandatory, note: None },
@@ -19390,7 +19390,7 @@ pub(crate) static IODS: [Iod; 175] = [
 ];
 
 /// PS3.4 Tables B.5-1, GG.3-1 and I.4-1: SOP Class UID → index into [`IODS`], sorted by UID.
-pub(crate) static SOP_CLASSES: [(&str, u16); 183] = [
+pub(in crate::iod) static SOP_CLASSES: [(&str, u16); 183] = [
     (uids::MEDIA_STORAGE_DIRECTORY_STORAGE, 174),
     (uids::COMPUTED_RADIOGRAPHY_IMAGE_STORAGE, 0),
     (uids::DIGITAL_X_RAY_IMAGE_STORAGE_FOR_PRESENTATION, 18),
@@ -19577,7 +19577,7 @@ pub(crate) static SOP_CLASSES: [(&str, u16); 183] = [
 ];
 
 /// PS3.4 Table B.6-1: retired SOP Class UID → the UID of the SOP Class of Table B.5-1 that replaces it, sorted by the retired UID.
-pub(crate) static RETIRED_SOP_CLASSES: [(&str, &str); 3] = [
+pub(in crate::iod) static RETIRED_SOP_CLASSES: [(&str, &str); 3] = [
     (uids::ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE_RETIRED, uids::ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE),
     (uids::NUCLEAR_MEDICINE_IMAGE_STORAGE_RETIRED, uids::NUCLEAR_MEDICINE_IMAGE_STORAGE),
     (uids::ULTRASOUND_IMAGE_STORAGE_RETIRED, uids::ULTRASOUND_IMAGE_STORAGE),

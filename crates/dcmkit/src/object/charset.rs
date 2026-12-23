@@ -296,7 +296,11 @@ impl SpecificCharacterSet {
     /// [backslash-delimited](Vr::is_backslash_delimited) VR (PS3.5 §6.1.2.3), is
     /// [`EncodeError::Delimiter`]; under GB18030 and GBK that is the backslash alone, since a
     /// 05/12 that is the trail byte of a two-byte character is none.
-    pub(crate) fn encode_value(self, vr: Vr, text: &str) -> Result<Cow<'_, [u8]>, EncodeError> {
+    pub(in crate::object) fn encode_value(
+        self,
+        vr: Vr,
+        text: &str,
+    ) -> Result<Cow<'_, [u8]>, EncodeError> {
         let delimited = vr.is_backslash_delimited();
         if let Self::CodeExtensions(extensions) = self {
             return extensions.encode(text, vr == Vr::Pn, delimited);
@@ -332,7 +336,11 @@ impl SpecificCharacterSet {
     /// The whole value field (padding stripped) of the charset-sensitive VR `vr` as text: as
     /// [`decode`](Self::decode), but under code extensions a delimited field goes back to value
     /// 1's sets at each delimiter, as at the start of each value (PS3.5 §6.1.2.5.3).
-    pub(crate) fn decode_field(self, vr: Vr, bytes: &[u8]) -> Result<Cow<'_, str>, CharsetError> {
+    pub(in crate::object) fn decode_field(
+        self,
+        vr: Vr,
+        bytes: &[u8],
+    ) -> Result<Cow<'_, str>, CharsetError> {
         match self {
             Self::CodeExtensions(extensions) => {
                 extensions.decode(bytes, vr.is_backslash_delimited(), false)
@@ -346,7 +354,7 @@ impl SpecificCharacterSet {
     /// in G0 is a delimiter (PS3.5 §6.1.2.3): a two-byte character in G0 may hold that byte; and
     /// under GB18030 and GBK only a 05/12 that is a character of its own, not the trail byte of
     /// a two-byte one (PS3.5 §6.1.2.3). `None` if `vr` has no character repertoire.
-    pub(crate) fn split_values(self, vr: Vr, bytes: &[u8]) -> Option<Vec<&[u8]>> {
+    pub(in crate::object) fn split_values(self, vr: Vr, bytes: &[u8]) -> Option<Vec<&[u8]>> {
         if !(vr.uses_specific_character_set() && vr.is_backslash_delimited()) {
             return split_values(vr, bytes);
         }
@@ -366,7 +374,7 @@ impl SpecificCharacterSet {
 
     /// `bytes` decoded leniently, each byte that cannot be as U+FFFD; under an unsupported set,
     /// as ASCII.
-    pub(crate) fn decode_lossy(self, bytes: &[u8]) -> Cow<'_, str> {
+    pub(in crate::object) fn decode_lossy(self, bytes: &[u8]) -> Cow<'_, str> {
         match self {
             Self::IsoIr192 => String::from_utf8_lossy(bytes),
             Self::CodeExtensions(extensions) => extensions
@@ -437,7 +445,7 @@ fn table_byte(table: &[u16; 256], c: char) -> Option<u8> {
 /// A value without escape sequences is all in that repertoire, G0 and G1. Of use where other
 /// values make the set [`Unsupported`](SpecificCharacterSet::Unsupported); it is the same as
 /// the [`CodeExtensions`] of a value field that has them.
-pub(crate) fn initial_repertoire(bytes: &[u8]) -> Option<SpecificCharacterSet> {
+pub(in crate::object) fn initial_repertoire(bytes: &[u8]) -> Option<SpecificCharacterSet> {
     let field = crate::object::text::trim_padding(Vr::Cs, bytes)?;
     let first = field.split(|&b| b == DELIMITER).next().unwrap_or_default();
     let term = std::str::from_utf8(first).ok()?;
@@ -449,7 +457,7 @@ const DELIMITER: u8 = b'\\';
 
 /// Why one value could not be encoded by [`SpecificCharacterSet::encode_value`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EncodeError {
+pub(in crate::object) enum EncodeError {
     /// The character set is one this library cannot encode.
     Unsupported,
     /// A character the set cannot encode (none of them, under code extensions), at this byte

@@ -56,7 +56,7 @@ le_value!(
 /// `size_of::<T>()`.
 ///
 /// Borrows when the host is little endian and `bytes` is aligned for `T`; copies otherwise.
-pub(crate) fn values<T: LeValue>(bytes: &[u8]) -> Option<Cow<'_, [T]>> {
+pub(in crate::object) fn values<T: LeValue>(bytes: &[u8]) -> Option<Cow<'_, [T]>> {
     let size = size_of::<T>();
     if !bytes.len().is_multiple_of(size) {
         return None;
