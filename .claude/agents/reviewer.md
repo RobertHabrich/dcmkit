@@ -43,11 +43,11 @@ repository: other agents may share the scratchpad at the same time.
    - `unsafe` without a `// SAFETY:` comment and the Miri run, or a dependency outside
      MIT/Apache/BSD/ISC/Zlib.
 5. **The rules:**
-   - tags and UIDs from `dcmkit_dictionary`, never literals for registered ones;
-   - the crate layering (core → dictionary → encoding → object → parser → net → services, and
+   - tags and UIDs from `dcmkit::dictionary`, never literals for registered ones;
+   - the module layering (core → dictionary → encoding → object → parser → net → services, and
      core → dictionary → iod beside them; object and iod → validate and → query, and
-     query → services; parser and iod → deid and → fileset; with the `dcmkit` facade on top,
-     re-exports only), which `cargo xtask lint-layers` gates;
+     query → services; parser and iod → deid and → fileset),
+     which `cargo xtask lint-layers` gates;
    - typed errors (`thiserror`), no `unwrap`/`panic` on parser input;
    - every public item documented, examples that compile;
    - `Dataset` as one word; PS3.x cited in code and specs;
