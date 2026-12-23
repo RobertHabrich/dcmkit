@@ -12,29 +12,30 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 
 | Path | Contents |
 |------|----------|
-| `crates/dcmkit` | The library in one dependency: re-exports each crate below as a module (`dcmkit::parser`, `dcmkit::object`, …) |
-| `crates/dcmkit-core` | Primitives: data-element tags, Value Representations and UIDs |
-| `crates/dcmkit-dictionary` | Data dictionary (PS3.6), the command elements of PS3.7, the context groups of PS3.16 the library uses (`cid`) and the Value Types of SR Content Items (`sr`, PS3.3), generated from the vendored standard |
-| `crates/dcmkit-encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
-| `crates/dcmkit-object` | In-memory model: data sets, file meta, files; their human-readable listing and DICOM JSON Model |
-| `crates/dcmkit-parser` | Reading Part-10 DICOM files |
-| `crates/dcmkit-iod` | IOD, module and macro tables (PS3.3), SOP Class → IOD mapping and the keys of the Query/Retrieve Information Models (PS3.4), generated from the vendored standard |
-| `crates/dcmkit-query` | Queries of the Query/Retrieve Service Class (PS3.4 Annex C) without the network: the Patient and Study Root models with the keys of each level, typed matching keys read from and written to Identifiers, and an in-memory matcher |
-| `crates/dcmkit-validate` | Validation of a data set against the IOD of its SOP Class (PS3.3, PS3.5 §7.4), with findings by rule, severity and tag path, as JSON too |
-| `crates/dcmkit-deid` | De-identification of data sets by the Basic Application Level Confidentiality Profile and its attribute-level options (PS3.15 Annex E), with replacements consistent across a run and the method recorded (CID 7050); the profile's actions (Table E.1-1), the concept names of the Clean Structured Content Option (Table E.3.4-1) and the safe private attributes (Table E.3.10-1), generated from the vendored standard |
-| `crates/dcmkit-fileset` | File-sets (PS3.10 §8, PS3.3 Annex F): the directory records of a DICOMDIR filled from the instances of a set of files, each instance filed under its patient, study and series with the record type and keys PS3.3 §F.5 gives its SOP Class |
-| `crates/dcmkit-net` | Network protocol (PS3.7, PS3.8): PDUs, association negotiation, the Upper Layer state machine, DIMSE-C command sets and their fragments, without any I/O; with the feature `tokio` (on by default here, off in the `dcmkit` facade), associations over tokio as requestor and acceptor, and a server of many at once |
-| `crates/dcmkit-services` | Service classes (PS3.4) over those associations, as SCU and SCP: the Verification Service Class (C-ECHO); always on tokio, so in the `dcmkit` facade only with its feature `tokio` |
+| `crates/dcmkit` | The library, one crate; the directories below are its modules (`dcmkit::parser`, `dcmkit::object`, …) |
+| `crates/dcmkit/src/core` | Primitives: data-element tags, Value Representations and UIDs |
+| `crates/dcmkit/src/dictionary` | Data dictionary (PS3.6), the command elements of PS3.7, the context groups of PS3.16 the library uses (`cid`) and the Value Types of SR Content Items (`sr`, PS3.3), generated from the vendored standard |
+| `crates/dcmkit/src/encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
+| `crates/dcmkit/src/object` | In-memory model: data sets, file meta, files; their human-readable listing and DICOM JSON Model |
+| `crates/dcmkit/src/parser` | Reading Part-10 DICOM files |
+| `crates/dcmkit/src/iod` | IOD, module and macro tables (PS3.3), SOP Class → IOD mapping and the keys of the Query/Retrieve Information Models (PS3.4), generated from the vendored standard |
+| `crates/dcmkit/src/query` | Queries of the Query/Retrieve Service Class (PS3.4 Annex C) without the network: the Patient and Study Root models with the keys of each level, typed matching keys read from and written to Identifiers, and an in-memory matcher |
+| `crates/dcmkit/src/validate` | Validation of a data set against the IOD of its SOP Class (PS3.3, PS3.5 §7.4), with findings by rule, severity and tag path, as JSON too |
+| `crates/dcmkit/src/deid` | De-identification of data sets by the Basic Application Level Confidentiality Profile and its attribute-level options (PS3.15 Annex E), with replacements consistent across a run and the method recorded (CID 7050); the profile's actions (Table E.1-1), the concept names of the Clean Structured Content Option (Table E.3.4-1) and the safe private attributes (Table E.3.10-1), generated from the vendored standard |
+| `crates/dcmkit/src/fileset` | File-sets (PS3.10 §8, PS3.3 Annex F): the directory records of a DICOMDIR filled from the instances of a set of files, each instance filed under its patient, study and series with the record type and keys PS3.3 §F.5 gives its SOP Class |
+| `crates/dcmkit/src/net` | Network protocol (PS3.7, PS3.8): PDUs, association negotiation, the Upper Layer state machine, DIMSE-C command sets and their fragments, without any I/O; with the feature `tokio`, associations over tokio as requestor and acceptor, and a server of many at once |
+| `crates/dcmkit/src/services` | Service classes (PS3.4) over those associations, as SCU and SCP: the Verification Service Class (C-ECHO); always on tokio, so only with the feature `tokio` |
+| `crates/dcmkit-edit-oracle`, `crates/dcmkit-test-support` | Helpers of the tests, never published |
 | `tools/dcmkit-cli` | The `dcmkit` CLI: `dcmkit dump` prints the elements of a DICOM file, `dcmkit conv` converts one between the uncompressed transfer syntaxes or writes one from the DICOM JSON Model, `dcmkit validate` validates files against the IOD of their SOP Class, `dcmkit echo` checks that a DICOM application entity answers a C-ECHO, `dcmkit listen` answers C-ECHO requests as a Verification SCP and with `--output-dir` stores what it receives, `dcmkit probe` tells which presentation contexts and negotiation items a DICOM application entity accepts, `dcmkit store` sends files to one by C-STORE, `dcmkit find` queries one by C-FIND, `dcmkit move` and `dcmkit get` retrieve from one by C-MOVE and C-GET |
 | `docs/book` | The user guide, an mdBook (`mdbook build docs/book`) whose examples run as doc tests |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
 | `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
 
-To use the library, depend on `dcmkit`, which gives every library crate through one dependency
-line (`dcmkit = { git = "https://github.com/RobertHabrich/dcmkit" }`; it is not on crates.io
-yet). A `dcmkit-*` crate can still be depended on directly; its types are the same as through
-`dcmkit`. The [user guide](https://roberthabrich.github.io/dcmkit/) starts from there (its source
-is [`docs/book`](docs/book/)), and the
+To use the library, depend on `dcmkit`
+(`dcmkit = { git = "https://github.com/RobertHabrich/dcmkit" }`; it is not on crates.io yet), with
+the feature `tokio` for the network and `jiff` for conversions to that crate's date-time types;
+both are off by default. The [user guide](https://roberthabrich.github.io/dcmkit/) starts from
+there (its source is [`docs/book`](docs/book/)), and the
 [API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/) document every public item; both
 are published from `main` on each merge.
 
@@ -64,7 +65,7 @@ time. `PROPTEST_CASES` raises it for a soak run, for every property test of the 
 ```bash
 # 5000 cases per property instead of the 48 to 1024 the tests default to.
 PROPTEST_CASES=5000 cargo test --workspace --all-features
-PROPTEST_CASES=20000 cargo test -p dcmkit-object -- json
+PROPTEST_CASES=20000 cargo test -p dcmkit -- object::json
 ```
 
 Under Miri the tests' own small counts always apply and the variable is ignored

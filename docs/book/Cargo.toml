@@ -9,13 +9,13 @@ publish = false
 description = "The user guide (docs/book), whose Rust examples run as doc tests of this crate."
 
 # Not a library to use: `lib.rs` includes each chapter as the documentation of a module, so that
-# `cargo test --doc` compiles and runs every Rust block of the book against the crates of this
+# `cargo test --doc` compiles and runs every Rust block of the book against the library of this
 # workspace. `mdbook build docs/book` renders the same Markdown.
 [lib]
 path = "lib.rs"
 
-# Only the doc tests link it; the crate itself uses none of it. The guide recommends the
-# facade, so its examples use the `dcmkit::…` paths. Its feature `tokio` is on for the chapters
+# Only the doc tests link it; the crate itself uses none of it. Its examples
+# use the `dcmkit::…` paths. The feature `tokio` is on for the chapters
 # on the network (`dcmkit::net::association`, `dcmkit::services`), whose examples run a server
 # and a client in one process over 127.0.0.1, on the tokio runtime of their own.
 [dev-dependencies]

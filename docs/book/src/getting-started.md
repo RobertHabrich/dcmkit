@@ -5,37 +5,36 @@
 values that do not conform, and it never repairs a value silently. It is implemented from the
 standard; each rule it applies cites its part and section of PS3.x.
 
-## The crates
+## The modules
 
-The library is a stack of small crates, each depending only on those before it. The `dcmkit`
-crate re-exports each of them as a module, so one dependency gives all of them:
+The library is one crate, `dcmkit`. Each layer of it is a module, which uses only layers below it:
 
-| Module | Crate | What it holds |
-|--------|-------|---------------|
-| `dcmkit::core` | `dcmkit-core` | Tags (`Tag`), Value Representations (`Vr`), UIDs |
-| `dcmkit::dictionary` | `dcmkit-dictionary` | The data dictionary of PS3.6, with the command elements of PS3.7: a constant for every tag (`tags::PATIENT_NAME`) and UID (`uids::CT_IMAGE_STORAGE`); the context groups of PS3.16 the library uses (`cid::DEIDENTIFICATION_METHOD`); the Value Types of SR Content Items (`sr::ValueType`) |
-| `dcmkit::encoding` | `dcmkit-encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
-| `dcmkit::object` | `dcmkit-object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
-| `dcmkit::parser` | `dcmkit-parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file`, `read_for_edit` |
-| `dcmkit::iod` | `dcmkit-iod` | The IODs of PS3.3 with their modules and attributes, the IOD of each storage SOP Class (`iod_for_sop_class`), and the levels and keys of the Query/Retrieve Information Models (`query`) |
-| `dcmkit::validate` | `dcmkit-validate` | Validation of a data set or file against the IOD of its SOP Class (`validate`, `validate_file`), with findings by rule, severity and tag path, as JSON too |
-| `dcmkit::query` | `dcmkit-query` | Queries of the Query/Retrieve Service Class without the network: the Patient and Study Root models and their levels (`Model`, `Level`), typed matching keys read from and written to Identifiers (`Query`, `Key`, `Matching`), and a matcher that applies a query to a data set and builds the response (`Query::matches`, `Query::response`) |
-| `dcmkit::deid` | `dcmkit-deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`) and per SR concept name (`content_rules_for`), and the safe private attributes (`safe_private_tag`) |
-| `dcmkit::fileset` | `dcmkit-fileset` | File-sets: the directory records of a DICOMDIR filled from the instances of a set of files, by the record types and keys of PS3.3 Annex F (`FileSetBuilder`), and the record type of each SOP Class (`record_type_for_sop_class`) |
-| `dcmkit::net` | `dcmkit-net` | The network protocol of PS3.7 and PS3.8: the PDUs, the negotiation of associations, the Upper Layer state machine, the DIMSE-C command sets and their fragments, without any I/O; with the facade's feature `tokio`, associations over tokio as requestor and acceptor (`association::Association`), and a server of many at once (`server::Server`) |
-| `dcmkit::services` | `dcmkit-services` | With the facade's feature `tokio` only: the service classes of PS3.4 over those associations, as SCU and SCP; the frame of an SCP (`scp::Scp`, with its `Service`, `AcceptancePolicy` and `ContextSelector` hooks), the Verification Service Class, C-ECHO (`verification::echo`, `verification::Verification`), and the Storage Service Class as SCU, which sends stored data sets unchanged (`storage::Instance`, `storage::store`, `storage::StoreScu`), and as SCP, which gives received instances to an asynchronous handler (`storage::Storage`, `storage::StoreHandler`), by default one that writes Part-10 files (`storage::Directory`); C-FIND of the Query/Retrieve Service Class as SCU, which streams the matches (`query_retrieve::find`, `query_retrieve::FindRun`), and as SCP, which gives typed queries to an asynchronous handler (`query_retrieve::Find`, `query_retrieve::FindHandler`), by default one that matches records in memory (`query_retrieve::Records`); C-MOVE as SCU, which streams the progress of the sub-operations (`query_retrieve::move_to`, `query_retrieve::MoveRun`), and as SCP, which sends the instances an asynchronous handler names to the destination an AE registry resolves (`query_retrieve::Move`, `query_retrieve::RetrieveHandler`, `query_retrieve::AeRegistry`); C-GET as SCU, which takes the instances on the same association (`query_retrieve::get`, `query_retrieve::GetRun`), and as SCP (`query_retrieve::Get`) |
+| Module | What it holds |
+|--------|---------------|
+| `dcmkit::core` | Tags (`Tag`), Value Representations (`Vr`), UIDs |
+| `dcmkit::dictionary` | The data dictionary of PS3.6, with the command elements of PS3.7: a constant for every tag (`tags::PATIENT_NAME`) and UID (`uids::CT_IMAGE_STORAGE`); the context groups of PS3.16 the library uses (`cid::DEIDENTIFICATION_METHOD`); the Value Types of SR Content Items (`sr::ValueType`) |
+| `dcmkit::encoding` | Transfer syntaxes (`TransferSyntax`), element headers, deflate (`DeflateLevel`) |
+| `dcmkit::object` | The in-memory model: `Dataset`, `DataElement`, `DicomFile`; typed values, character sets, the DICOM JSON Model, DICOMDIR |
+| `dcmkit::parser` | Reading and writing files: `read_file`, `write_file`, `transcode`, `edit_file`, `read_for_edit` |
+| `dcmkit::iod` | The IODs of PS3.3 with their modules and attributes, the IOD of each storage SOP Class (`iod_for_sop_class`), and the levels and keys of the Query/Retrieve Information Models (`query`) |
+| `dcmkit::validate` | Validation of a data set or file against the IOD of its SOP Class (`validate`, `validate_file`), with findings by rule, severity and tag path, as JSON too |
+| `dcmkit::query` | Queries of the Query/Retrieve Service Class without the network: the Patient and Study Root models and their levels (`Model`, `Level`), typed matching keys read from and written to Identifiers (`Query`, `Key`, `Matching`), and a matcher that applies a query to a data set and builds the response (`Query::matches`, `Query::response`) |
+| `dcmkit::deid` | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`) and per SR concept name (`content_rules_for`), and the safe private attributes (`safe_private_tag`) |
+| `dcmkit::fileset` | File-sets: the directory records of a DICOMDIR filled from the instances of a set of files, by the record types and keys of PS3.3 Annex F (`FileSetBuilder`), and the record type of each SOP Class (`record_type_for_sop_class`) |
+| `dcmkit::net` | The network protocol of PS3.7 and PS3.8: the PDUs, the negotiation of associations, the Upper Layer state machine, the DIMSE-C command sets and their fragments, without any I/O; with the feature `tokio`, associations over tokio as requestor and acceptor (`association::Association`), and a server of many at once (`server::Server`) |
+| `dcmkit::services` | With the feature `tokio` only: the service classes of PS3.4 over those associations, as SCU and SCP; the frame of an SCP (`scp::Scp`, with its `Service`, `AcceptancePolicy` and `ContextSelector` hooks), the Verification Service Class, C-ECHO (`verification::echo`, `verification::Verification`), and the Storage Service Class as SCU, which sends stored data sets unchanged (`storage::Instance`, `storage::store`, `storage::StoreScu`), and as SCP, which gives received instances to an asynchronous handler (`storage::Storage`, `storage::StoreHandler`), by default one that writes Part-10 files (`storage::Directory`); C-FIND of the Query/Retrieve Service Class as SCU, which streams the matches (`query_retrieve::find`, `query_retrieve::FindRun`), and as SCP, which gives typed queries to an asynchronous handler (`query_retrieve::Find`, `query_retrieve::FindHandler`), by default one that matches records in memory (`query_retrieve::Records`); C-MOVE as SCU, which streams the progress of the sub-operations (`query_retrieve::move_to`, `query_retrieve::MoveRun`), and as SCP, which sends the instances an asynchronous handler names to the destination an AE registry resolves (`query_retrieve::Move`, `query_retrieve::RetrieveHandler`, `query_retrieve::AeRegistry`); C-GET as SCU, which takes the instances on the same association (`query_retrieve::get`, `query_retrieve::GetRun`), and as SCP (`query_retrieve::Get`) |
 
-The crates are not published on crates.io yet; depend on `dcmkit` from the repository:
+`dcmkit` is not published on crates.io yet; depend on it from the repository:
 
 ```toml
 [dependencies]
 dcmkit = { git = "https://github.com/RobertHabrich/dcmkit" }
 ```
 
-The `dcmkit-*` crates can still be depended on one by one, for a smaller build; their types are
-the same as through `dcmkit` (`dcmkit::object::Dataset` is `dcmkit_object::Dataset`), so the two
-mix freely. This guide uses the `dcmkit::…` paths throughout; the
-[API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/) describe every item they name.
+Two features, both off by default, bring a dependency each: `tokio`, for associations and the
+service classes, and `jiff`, for conversions to and from that crate's date-time types. The
+[API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/) describe every item this guide
+names.
 
 Pin a `rev` for builds that must not change under you.
 

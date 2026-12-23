@@ -6,7 +6,7 @@ an Identifier, a matcher that applies a query to a data set, and the response Id
 match. An SCP reads the Identifier of a C-FIND request as a `Query`, then either translates it to
 its own database or matches its data sets with it; an SCU builds a `Query` and writes its
 Identifier. The C-FIND and C-MOVE messages that carry the Identifiers are in
-`dcmkit::services::query_retrieve` (with the facade's feature `tokio`), which takes and gives the
+`dcmkit::services::query_retrieve` (with the feature `tokio`), which takes and gives the
 same `Query`.
 
 ## Models, levels and keys

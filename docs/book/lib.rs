@@ -2,7 +2,7 @@
 //!
 //! The guide is an mdBook (`docs/book/src`, rendered by `mdbook build docs/book`). Each chapter is
 //! the documentation of one module here, so that `cargo test --doc` compiles and runs every Rust
-//! block of it against the crates of this workspace: an example that no longer matches the API
+//! block of it against the library of this workspace: an example that no longer matches the API
 //! fails the tests instead of misleading a reader. The modules hold nothing else.
 
 #![allow(

@@ -17,7 +17,7 @@ SCP](writing-an-scp.md) describes:
 The queries are those of [Querying](query.md): a `Query` is written into the Identifier of the
 request, and an SCP reads it back from there, so that neither side handles an Identifier by hand.
 Only the baseline behavior is implemented (PS3.4 §C.4.1.2.1): the extended behaviors, relational
-queries among them, are neither negotiated nor performed. The services need the facade's feature
+queries among them, are neither negotiated nor performed. The services need the feature
 `tokio` and a tokio runtime, as the rest of the network does (see [Writing an
 SCP](writing-an-scp.md)); every example below runs a server and a client in one process, over
 `127.0.0.1` on a port the operating system chooses, so that it can be tried as it stands.
@@ -726,9 +726,9 @@ serving.await?;
 ## Where to go on
 
 The repository's tests of the three operations,
-[`query_retrieve.rs`](https://github.com/RobertHabrich/dcmkit/blob/main/crates/dcmkit-services/tests/query_retrieve.rs),
-[`query_retrieve_move.rs`](https://github.com/RobertHabrich/dcmkit/blob/main/crates/dcmkit-services/tests/query_retrieve_move.rs)
+[`query_retrieve.rs`](https://github.com/RobertHabrich/dcmkit/blob/main/crates/dcmkit/tests/integration/services/query_retrieve.rs),
+[`query_retrieve_move.rs`](https://github.com/RobertHabrich/dcmkit/blob/main/crates/dcmkit/tests/integration/services/query_retrieve_move.rs)
 and
-[`query_retrieve_get.rs`](https://github.com/RobertHabrich/dcmkit/blob/main/crates/dcmkit-services/tests/query_retrieve_get.rs),
+[`query_retrieve_get.rs`](https://github.com/RobertHabrich/dcmkit/blob/main/crates/dcmkit/tests/integration/services/query_retrieve_get.rs),
 show every status above, and the cases this chapter leaves out. The API documentation of
 `dcmkit::services::query_retrieve` has the details of each item.

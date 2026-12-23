@@ -31,7 +31,7 @@ into range.
 | 0.5 – 1.0 | not started; 0.5 (#49) and 0.6 (#679) decomposed into issues, 0.7 – 1.0 issues as they came up |
 
 Tags: `v0.1.0`, `v0.2.0`, `v0.3.0` and `v0.4.0` mark the commits that completed them. The
-crates' own version is still 0.0.0; nothing is published to crates.io yet.
+crates' version is still 0.0.0; nothing is published to crates.io yet.
 
 Requirements: 78 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented
 ones), and 26 draft (storage and query/retrieve services, their commands and DICOMDIR writing
@@ -101,7 +101,7 @@ to any user of the library: no application-specific hook or API.
 **Theme:** a parser that handles real-world uncompressed files correctly, fast, and without panics.
 
 **Scope**
-- `dcmkit-dictionary`: data elements, repeating groups, File Meta/Directory elements, and the UID
+- `dcmkit::dictionary`: data elements, repeating groups, File Meta/Directory elements, and the UID
   registry generated from the **vendored, edition-pinned PS3.6 DocBook XML** (`REQ-DICT-*`).
 - Transfer syntaxes: Implicit VR Little Endian, Explicit VR Big Endian (read-only until 0.2, legacy),
   Deflated Explicit VR Little Endian; data-set decoding driven by (0002,0010)
@@ -188,7 +188,7 @@ to any user of the library: no application-specific hook or API.
 **Theme:** a correct, async DICOM Upper Layer.
 
 **Scope**
-- `dcmkit-net`: PDU codec, association negotiation items, UL state machine with ARTIM timer,
+- `dcmkit::net`: PDU codec, association negotiation items, UL state machine with ARTIM timer,
   DIMSE-C message codec, PDV fragmentation/reassembly, tokio-based association handling
   (`REQ-NET-0001…0006`).
 - Verification SOP Class (C-ECHO) SCU and SCP (`REQ-SVC-0001`); `dcmkit echo`, and C-ECHO in
@@ -206,7 +206,7 @@ to any user of the library: no application-specific hook or API.
 **Theme:** the storage workflow, end to end, extensible by trait.
 
 **Scope**
-- `dcmkit-services`: Storage (C-STORE), Query/Retrieve (C-FIND, C-MOVE, C-GET) SCU and SCP with
+- `dcmkit::services`: Storage (C-STORE), Query/Retrieve (C-FIND, C-MOVE, C-GET) SCU and SCP with
   the standard information models; SCP behavior as async traits with default implementations;
   association-acceptance and presentation-context policies as hooks (`REQ-SVC-0002…0006`).
 - `dcmkit store`, `find`, `move`, `get`, Storage SCP in `dcmkit listen`; `dcmkit probe`

@@ -586,8 +586,8 @@ The lists are generated from PS3.3 with the IOD tables (`dcmkit::iod`, `Attribut
 in an attribute's description and those in the section it refers to, such as the Defined Terms
 of Modality (0008,0060) in §C.7.3.1.1.1, each for every value or for one ("Enumerated Values for
 Value 1" of Image Type). Lists that apply under a condition ("Enumerated Values if Segmentation
-Type (0062,0001) is BINARY") are not in the tables, nor checked; `UNPARSED.md` of the `dcmkit-iod`
-crate lists them. Each value of a multi-valued element is compared with the lists for its
+Type (0062,0001) is BINARY") are not in the tables, nor checked; `UNPARSED.md` of the `dcmkit::iod`
+module lists them. Each value of a multi-valued element is compared with the lists for its
 position: a character string exactly, case included, without its padding (for an AE, CS, LO or
 SH its leading spaces too, PS3.5 Table 6.2-1); a number by its value, so that a DS `1.0` is the Enumerated Value
 `1` and a US `0` the Enumerated Value `0000H`. An empty value is not checked. An attribute that

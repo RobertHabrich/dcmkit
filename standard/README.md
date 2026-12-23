@@ -24,7 +24,7 @@ vendored files `-text`, so that git never converts their line endings.
 
 A new edition is noticed by `.github/workflows/edition.yml`: monthly, and on demand, it compares
 the edition that `https://dicom.nema.org/medical/dicom/current/` serves with
-`dcmkit_dictionary::EDITION`, and opens the issue "Bump the standard to <edition>" if the former is
+`dcmkit::dictionary::EDITION`, and opens the issue "Bump the standard to <edition>" if the former is
 newer and no issue of that title exists. `.github/scripts/check-edition.sh --dry-run` shows locally
 what it would do.
 
@@ -118,51 +118,51 @@ Microsoft), licensed under a [Creative Commons Attribution 4.0 International
 License](https://creativecommons.org/licenses/by/4.0/); they are vendored unmodified, and the
 generated tables are derived from them. The standard licenses the portions of it incorporated
 into source code under the BSD 3-Clause License instead, so the generated tables in
-`crates/dcmkit-object/src/generated/multibyte_tables.rs` and `gb18030_tables.rs` are BSD-3-Clause,
+`crates/dcmkit/src/object/generated/multibyte_tables.rs` and `gb18030_tables.rs` are BSD-3-Clause,
 a license CLAUDE.md allows. The CC BY 4.0 files themselves are vendored data, not a dependency, as
 the DICOM XML is (owner decision on #41, 2026-11-12).
 
 ## What is generated from it
-- `crates/dcmkit-dictionary/src/generated/data_elements.rs` — PS3.6 Tables 6-1 (data elements),
+- `crates/dcmkit/src/dictionary/generated/data_elements.rs` — PS3.6 Tables 6-1 (data elements),
   7-1 (File Meta elements), 8-1 (directory structuring elements), 9-1 (Dynamic RTP Payload
   elements); PS3.7 Tables E.1-1 (command fields) and E.2-1 (retired command fields): the command
   elements, group 0000.
-- `crates/dcmkit-dictionary/src/generated/tags.rs` — one `Tag` constant per keyword
+- `crates/dcmkit/src/dictionary/generated/tags.rs` — one `Tag` constant per keyword
   (`tags::PATIENT_NAME`).
-- `crates/dcmkit-dictionary/src/generated/uid_registry.rs` — PS3.6 Table A-1 (UID values: transfer
+- `crates/dcmkit/src/dictionary/generated/uid_registry.rs` — PS3.6 Table A-1 (UID values: transfer
   syntaxes, SOP Classes, well-known instances, …).
-- `crates/dcmkit-dictionary/src/generated/uids.rs` — one `&str` constant per UID keyword
+- `crates/dcmkit/src/dictionary/generated/uids.rs` — one `&str` constant per UID keyword
   (`uids::EXPLICIT_VR_LITTLE_ENDIAN`).
-- `crates/dcmkit-object/src/generated/charset_tables.rs` — one `[u16; 256]` byte-to-code-point
+- `crates/dcmkit/src/object/generated/charset_tables.rs` — one `[u16; 256]` byte-to-code-point
   table per single-byte repertoire, from `standard/unicode-mappings/`.
-- `crates/dcmkit-object/src/generated/multibyte_tables.rs` — one `[u16; 8836]` (94 × 94)
+- `crates/dcmkit/src/object/generated/multibyte_tables.rs` — one `[u16; 8836]` (94 × 94)
   table per multi-byte set of ISO 2022 code extensions (JIS X 0208, JIS X 0212, KS X 1001,
   GB 2312), from `standard/unicode-mappings/` and `standard/whatwg-encoding/`.
-- `crates/dcmkit-object/src/generated/gb18030_tables.rs` — the two-byte codes of GB18030 and GBK
+- `crates/dcmkit/src/object/generated/gb18030_tables.rs` — the two-byte codes of GB18030 and GBK
   (`[u16; 23940]`), and the runs of GB18030's four-byte codes in the BMP with the 19 pointers
   outside them, from `standard/whatwg-encoding/`.
-- `crates/dcmkit-iod/src/generated/iod_tables.rs` — from PS3.3: the module table of every IOD of
+- `crates/dcmkit/src/iod/generated/iod_tables.rs` — from PS3.3: the module table of every IOD of
   Annex A and of the Basic Directory IOD (§F.3), with each module's Information Entity and usage
   (M, C with its condition, U); the attribute table of each module those tables reference (Annex
   C, Annex F) and of each macro an attribute table includes (Section 10, Annex C, …), with each
   attribute's tag, type (1, 1C, 2, 2C, 3), the condition of a 1C/2C attribute, and the nesting of
   sequence items. From PS3.4: Tables B.5-1, GG.3-1 and I.4-1 (Storage, Non-Patient Object Storage
   and Media Storage Directory Storage), SOP Class UID → IOD.
-- `crates/dcmkit-iod/src/generated/UNPARSED.md` — every IOD table, module, row and SOP Class of
+- `crates/dcmkit/src/iod/generated/UNPARSED.md` — every IOD table, module, row and SOP Class of
   those that the generator could not read cleanly, with what it did instead: generated beside the
   tables, so that nothing is dropped silently.
-- `crates/dcmkit-deid/src/generated/profile_tables.rs` — from PS3.15: Table E.1-1 (Application
+- `crates/dcmkit/src/deid/generated/profile_tables.rs` — from PS3.15: Table E.1-1 (Application
   Level Confidentiality Profile Attributes), each row's attribute name, tag (one tag, a repeating
   group, or the private attributes), Retd. and In Std. Comp. IOD flags, and the action code
   (PS3.15 Table E.1-1a) of the Basic Profile and of each option column that has one.
-- `crates/dcmkit-deid/src/generated/UNPARSED.md` — every row of Table E.1-1 that the generator
+- `crates/dcmkit/src/deid/generated/UNPARSED.md` — every row of Table E.1-1 that the generator
   could not read cleanly, or that does not match the dictionary (a tag it does not name, a name
   or retired flag that differs), with what it did instead.
-- `crates/dcmkit-dictionary/src/generated/context_groups.rs` — from PS3.16 Annex B: the context
+- `crates/dcmkit/src/dictionary/generated/context_groups.rs` — from PS3.16 Annex B: the context
   groups the library uses (listed in `xtask/src/cid.rs`; CID 7050, De-identification Method),
   each with its keyword, name, UID, type, version, and codes (Coding Scheme Designator, Code
   Value, Code Meaning).
-- `crates/dcmkit-dictionary/src/generated/UNPARSED.md` — every row of those context groups that
+- `crates/dcmkit/src/dictionary/generated/UNPARSED.md` — every row of those context groups that
   the generator left out (such as a row that includes another group), with the reason.
 
 Regenerate with `cargo xtask codegen`; CI runs `cargo xtask codegen --check` to prove the
