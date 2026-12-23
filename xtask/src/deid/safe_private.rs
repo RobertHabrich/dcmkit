@@ -1,5 +1,5 @@
 //! PS3.15 Table E.3.10-1 "Safe Private Attributes" (§E.3.10, the Retain Safe Private Option),
-//! into `crates/dcmkit-deid/src/generated/safe_private.rs`.
+//! into `crates/dcmkit/src/deid/generated/safe_private.rs`.
 //!
 //! Per row: the Data Element `(gggg,xxee)` as its group and the offset `ee` within the block its
 //! Private Creator reserves (the block number `xx` is assigned per data set, PS3.5 §7.8.1), the
@@ -22,7 +22,7 @@ use crate::standard::diff::Record;
 pub(super) const TABLE: &str = "table_E.3.10-1";
 /// The columns of Table E.3.10-1.
 const HEADER: [&str; 5] = ["Data Element", "Private Creator", "VR", "VM", "Meaning"];
-/// The VRs of PS3.5 Table 6.2-1, each a `dcmkit_core::Vr` variant.
+/// The VRs of PS3.5 Table 6.2-1, each a `dcmkit::core::Vr` variant.
 const VRS: [&str; 34] = [
     "AE", "AS", "AT", "CS", "DA", "DS", "DT", "FD", "FL", "IS", "LO", "LT", "OB", "OD", "OF", "OL",
     "OV", "OW", "PN", "SH", "SL", "SQ", "SS", "ST", "SV", "TM", "UC", "UI", "UL", "UN", "UR", "US",
@@ -40,7 +40,7 @@ pub(super) fn check_header(header: &[String]) -> Result<(), String> {
     } else {
         Err(format!(
             "part15.xml: Table E.3.10-1 has the columns {header:?}, expected {HEADER:?}; update \
-             the generator and dcmkit_deid::SafePrivate"
+             the generator and dcmkit::deid::SafePrivate"
         ))
     }
 }
@@ -223,14 +223,14 @@ impl Generator {
              // Do not edit; regenerate instead. What was not read cleanly is in UNPARSED.md.\n"
         );
         if self.rows.iter().any(|r| !r.vrs.is_empty()) {
-            let _ = writeln!(out, "use dcmkit_core::Vr;");
+            let _ = writeln!(out, "use crate::core::Vr;");
         }
         if self.rows.iter().any(|r| r.vm.is_some()) {
-            let _ = writeln!(out, "use dcmkit_dictionary::Vm;");
+            let _ = writeln!(out, "use crate::dictionary::Vm;");
         }
         let _ = writeln!(
             out,
-            "\nuse crate::SafePrivate;\n\n\
+            "\nuse crate::deid::SafePrivate;\n\n\
              /// PS3.15 Table E.3.10-1 \"Safe Private Attributes\", in the standard's order.\n\
              pub(crate) static SAFE_PRIVATE: [SafePrivate; {count}] = ["
         );
@@ -470,7 +470,7 @@ mod tests {
         g.read_row(&row(&["(0019,xx0a)", "ELSCINT1", "", "", ""]));
         let out = g.render("2026c").unwrap();
         assert!(out.starts_with("// @generated"), "{out}");
-        assert!(out.contains("use dcmkit_core::Vr;\nuse dcmkit_dictionary::Vm;\n"));
+        assert!(out.contains("use crate::core::Vr;\nuse crate::dictionary::Vm;\n"));
         assert!(out.contains(
             "    SafePrivate { creator: \"Philips PET\", group: 0x7053, element: 0x00, vrs: \
              &[Vr::Ds], vm: Some(Vm::fixed(1)), meaning: \"SUV \\\"Factor\\\"\" },\n"
@@ -489,8 +489,8 @@ mod tests {
         let mut bare = Generator::default();
         bare.read_row(&row(&["(0019,xx0a)", "ELSCINT1", "", "", ""]));
         let out = bare.render("2026c").unwrap();
-        assert!(!out.contains("use dcmkit_core::Vr;"), "{out}");
-        assert!(!out.contains("use dcmkit_dictionary::Vm;"), "{out}");
+        assert!(!out.contains("use crate::core::Vr;"), "{out}");
+        assert!(!out.contains("use crate::dictionary::Vm;"), "{out}");
     }
 
     #[test]

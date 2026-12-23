@@ -1,10 +1,10 @@
 //! Repository automation (`cargo xtask`).
 //!
 //! Commands:
-//! - `codegen [--check]` — generate `dcmkit-dictionary` tables (the context groups of PS3.16
-//!   and the Value Types of PS3.3 among them), `dcmkit-iod`'s IOD tables and `dcmkit-deid`'s
+//! - `codegen [--check]` — generate `dcmkit::dictionary` tables (the context groups of PS3.16
+//!   and the Value Types of PS3.3 among them), `dcmkit::iod`'s IOD tables and `dcmkit::deid`'s
 //!   de-identification tables from the vendored standard under `standard/`, and
-//!   `dcmkit-object`'s character-set tables from the vendored Unicode mapping files. With
+//!   `dcmkit::object`'s character-set tables from the vendored Unicode mapping files. With
 //!   `--check`, fails if the checked-in output is not what would be generated.
 //! - `standard fetch <edition>` — vendor the parts of one edition of the standard under
 //!   `standard/`, with their `SHA256SUMS` and the table of `standard/README.md` (`standard/`,
@@ -18,17 +18,17 @@
 //!   compiles, and only if `docs/book/lib.rs` includes the chapter. With `--check`,
 //!   exits non-zero if an `accepted`/`implemented` requirement has no covering reference, or a
 //!   reference is undefined.
-//! - `lint-tags` — fail on `Tag::new(0x…, 0x…)` literals in the crates above `dcmkit-dictionary`
-//!   for tags that have a generated `dcmkit_dictionary::tags` constant.
+//! - `lint-tags` — fail on `Tag::new(0x…, 0x…)` literals in the code above `dcmkit::dictionary`
+//!   for tags that have a generated `dcmkit::dictionary::tags` constant.
 //! - `lint-uids` — likewise for `"1.2.840.10008.…"` string literals of UIDs that have a generated
-//!   `dcmkit_dictionary::uids` constant.
+//!   `dcmkit::dictionary::uids` constant.
 //! - `lint-layers` — fail on a path from one layer of the library to another that the layering of
 //!   `CLAUDE.md` does not put below it (`lint/layers.rs`, ADR 0009).
 //! - `lint-citations` — fail on a `PS3.x` citation of a section, table or annex that the vendored
 //!   edition does not have, or of another edition (`lint/citations.rs`, ADR 0004).
 //! - `corpus <fetch | test | scan …>` — the conformance corpus harness (`corpus/README.md`). It lives in
-//!   its own crate, `corpus-harness`, because it links the library crates, which `codegen`
-//!   must be able to regenerate even when they do not compile; this only runs it, in the
+//!   its own crate, `corpus-harness`, because it links the library, which `codegen`
+//!   must be able to regenerate even when it does not compile; this only runs it, in the
 //!   `harness` profile (`dev` with our crates optimized, its debug checks kept on), and for
 //!   `test` builds the `dcmkit` binary first, which the harness runs (`dcmkit dump --raw`);
 //!   `--dir`/`--local` run it on a local collection of files (`corpus/README.md`). `corpus net`
@@ -36,9 +36,8 @@
 //!   pynetdicom, C-ECHO in both directions, the probe against their SCPs, skipping a peer that
 //!   is not installed unless `--require-peers` is given (`corpus/README.md`, "Network interoperability").
 //! - `fuzz-seeds` — regenerate the fuzzers' seed inputs (`fuzz/README.md`): those of the reader in
-//!   `fuzz/seeds/` with the `fuzz_seeds` example of `dcmkit-parser`, and those of the network
-//!   protocol in `fuzz/seeds-net/` with the `net_fuzz_seeds` example of `dcmkit-net`, which link the
-//!   library for the same reason.
+//!   `fuzz/seeds/` with the example `fuzz_seeds` of `dcmkit`, and those of the network protocol in
+//!   `fuzz/seeds-net/` with its example `net_fuzz_seeds`: examples, for the same reason.
 //! - `lint-todo` — fail on a deferred-work marker that references no issue (`lint/todo.rs`).
 //! - `check` — the local gate: every check of a pull request's CI, in one command (`check.rs`).
 
@@ -132,14 +131,11 @@ fn run_corpus(args: &[String]) -> ExitCode {
     run_cargo(&command, "the corpus harness")
 }
 
-/// Regenerates `fuzz/seeds/` with the `fuzz_seeds` example of `dcmkit-parser`, and
-/// `fuzz/seeds-net/` with the `net_fuzz_seeds` example of `dcmkit-net`.
+/// Regenerates `fuzz/seeds/` with the example `fuzz_seeds` of `dcmkit`, and `fuzz/seeds-net/` with
+/// its example `net_fuzz_seeds`.
 fn run_fuzz_seeds() -> ExitCode {
     let fuzz = repo_root().join("fuzz");
-    for (package, example, dir) in [
-        ("dcmkit-parser", "fuzz_seeds", "seeds"),
-        ("dcmkit-net", "net_fuzz_seeds", "seeds-net"),
-    ] {
+    for (example, dir) in [("fuzz_seeds", "seeds"), ("net_fuzz_seeds", "seeds-net")] {
         let dir = fuzz.join(dir);
         let dir = dir.to_string_lossy();
         let status = run_cargo(
@@ -147,7 +143,7 @@ fn run_fuzz_seeds() -> ExitCode {
                 "run",
                 "--quiet",
                 "--package",
-                package,
+                "dcmkit",
                 "--example",
                 example,
                 "--",
@@ -230,7 +226,7 @@ fn run_trace(check: bool) -> ExitCode {
     }
 }
 
-/// The directories `trace` scans for `// Covers: REQ-…` lines: the library crates, the tools, the
+/// The directories `trace` scans for `// Covers: REQ-…` lines: the library, the tools, the
 /// corpus harness, whose checks cover requirements too, and the user guide, whose chapters are
 /// doc tests.
 fn trace_roots(root: &Path) -> Vec<PathBuf> {

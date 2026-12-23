@@ -1,5 +1,5 @@
-//! Source lints (`cargo xtask lint-tags`, `cargo xtask lint-uids`): the crates above
-//! `dcmkit-dictionary` name standard tags and UIDs through its generated constants, never as
+//! Source lints (`cargo xtask lint-tags`, `cargo xtask lint-uids`): the code above
+//! `dcmkit::dictionary` names standard tags and UIDs through its generated constants, never as
 //! literals. And [`layers`] (`cargo xtask lint-layers`): a layer of the library uses only those
 //! below it; [`todo`] (`cargo xtask lint-todo`): deferred-work markers name their issue; and
 //! [`citations`] (`cargo xtask lint-citations`): citations of the standard resolve in the vendored
@@ -9,9 +9,9 @@
 //! `crates/` and `tools/` — present and future — and the others by their path (the corpus harness,
 //! the user guide, the fuzzers' workspace). In a crate they read its Rust files and the Rust code
 //! blocks of its Markdown files ([`markdown`]): the guide's chapters are doc tests, and an example
-//! there teaches the reader what to write. A crate that cannot follow the rule is exempt, with its
-//! reason. The lints read the generated tables textually, so they have no dependency on the crate
-//! they police.
+//! there teaches the reader what to write. A crate, or a module of the library, that cannot follow
+//! the rule is exempt, with its reason. The lints read the generated tables textually, so they have
+//! no dependency on the library they police.
 
 pub mod citations;
 pub mod layers;
@@ -30,15 +30,16 @@ const CRATE_ROOTS: &[&str] = &["crates", "tools"];
 /// The crates outside [`CRATE_ROOTS`], by their directory. Every entry must exist.
 const CRATE_DIRS: &[&str] = &["corpus/harness", "docs/book", "fuzz", "xtask"];
 
-/// Crates exempt from the lints, each with its reason. Every entry must exist, so that a renamed
-/// or removed crate does not leave a stale exemption behind.
-const EXEMPT_CRATES: &[(&str, &str)] = &[
+/// Directories exempt from the lints, a crate or a module of the library, each with its reason.
+/// Every entry must exist, so that a renamed or removed one does not leave a stale exemption
+/// behind.
+const EXEMPT_DIRS: &[(&str, &str)] = &[
     (
-        "crates/dcmkit-core",
+        "crates/dcmkit/src/core",
         "sits below the dictionary in the layering",
     ),
     (
-        "crates/dcmkit-dictionary",
+        "crates/dcmkit/src/dictionary",
         "defines the constants; its tests verify them against literals",
     ),
     (
@@ -130,17 +131,17 @@ fn run_lint<T>(
 /// Runs `check` over every line of Rust code of the linted crates under `root`: each line of a
 /// Rust file, and each line of a Markdown file's Rust code blocks, by its line in the file.
 fn scan(root: &Path, check: impl Fn(&str) -> Vec<String>) -> Result<Scan, String> {
-    for (crate_dir, _) in EXEMPT_CRATES {
-        if !root.join(crate_dir).is_dir() {
+    for (dir, _) in EXEMPT_DIRS {
+        if !root.join(dir).is_dir() {
             return Err(format!(
-                "exempt crate {crate_dir} does not exist; update EXEMPT_CRATES"
+                "exempt directory {dir} does not exist; update EXEMPT_DIRS"
             ));
         }
     }
     let crates = linted_crates(root)?;
     let mut files = Vec::new();
     for crate_dir in &crates {
-        collect_source_files(crate_dir, &mut files);
+        collect_source_files(root, crate_dir, &mut files);
     }
     files.sort();
 
@@ -196,8 +197,9 @@ fn scanned_roots() -> Vec<String> {
         .collect()
 }
 
-fn is_exempt(crate_dir: &str) -> bool {
-    EXEMPT_CRATES.iter().any(|(exempt, _)| *exempt == crate_dir)
+/// Whether the directory `dir`, relative to the root, is exempt.
+fn is_exempt(dir: &str) -> bool {
+    EXEMPT_DIRS.iter().any(|(exempt, _)| *exempt == dir)
 }
 
 /// Every crate directory under [`CRATE_ROOTS`] or in [`CRATE_DIRS`] that is not exempt, sorted.
@@ -239,18 +241,19 @@ fn is_markdown(path: &Path) -> bool {
     path.extension().is_some_and(|x| x == "md")
 }
 
-/// The Rust and Markdown files under `dir`, build output excluded.
-fn collect_source_files(dir: &Path, out: &mut Vec<PathBuf>) {
+/// The Rust and Markdown files under `dir`, without build output and the exempt directories.
+fn collect_source_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if path.file_name().is_some_and(|n| n == "target") {
+            if path.file_name().is_some_and(|n| n == "target") || is_exempt(&relative(root, &path))
+            {
                 continue;
             }
-            collect_source_files(&path, out);
+            collect_source_files(root, &path, out);
         } else if path.extension().is_some_and(|x| x == "rs") || is_markdown(&path) {
             out.push(path);
         }
@@ -265,7 +268,7 @@ mod tests {
 
     use std::process::ExitCode;
 
-    use super::{CRATE_DIRS, EXEMPT_CRATES, is_exempt, linted_crates, relative, run_lint, scan};
+    use super::{CRATE_DIRS, is_exempt, linted_crates, relative, run_lint, scan};
 
     /// A scratch repository: `files` written under a fresh directory named after `name`.
     pub(super) fn scratch_repo(name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -281,12 +284,17 @@ mod tests {
         dir
     }
 
-    /// The crates every scratch repository has: the exempt ones, which must exist, and one under
-    /// each root and in each crate directory.
+    /// The crates every scratch repository has: the library with the exempt modules, which must
+    /// exist, beside others, and one crate under each root and in each crate directory.
     const LAYOUT: &[(&str, &str)] = &[
-        ("crates/dcmkit-core/Cargo.toml", ""),
-        ("crates/dcmkit-core/src/lib.rs", "FLAG exempt\n"),
-        ("crates/dcmkit-dictionary/Cargo.toml", ""),
+        ("crates/dcmkit/Cargo.toml", ""),
+        ("crates/dcmkit/src/lib.rs", "FLAG root\n"),
+        ("crates/dcmkit/src/core/mod.rs", "FLAG exempt\n"),
+        ("crates/dcmkit/src/core/uid/tests.rs", "FLAG exempt\n"),
+        ("crates/dcmkit/src/dictionary/mod.rs", "FLAG exempt\n"),
+        ("crates/dcmkit/src/object/mod.rs", "FLAG module\n"),
+        ("crates/dcmkit/src/object/core/mod.rs", "FLAG inner\n"),
+        ("crates/dcmkit/tests/integration/core/t.rs", "FLAG test\n"),
         ("crates/a/Cargo.toml", ""),
         ("crates/a/src/lib.rs", "ok\nFLAG crates\n"),
         (
@@ -342,6 +350,10 @@ mod tests {
             ("corpus/harness/src/main.rs", 1, "FLAG harness"),
             ("crates/a/README.md", 3, "FLAG readme"),
             ("crates/a/src/lib.rs", 2, "FLAG crates"),
+            ("crates/dcmkit/src/lib.rs", 1, "FLAG root"),
+            ("crates/dcmkit/src/object/core/mod.rs", 1, "FLAG inner"),
+            ("crates/dcmkit/src/object/mod.rs", 1, "FLAG module"),
+            ("crates/dcmkit/tests/integration/core/t.rs", 1, "FLAG test"),
             ("docs/book/lib.rs", 2, "FLAG book"),
             ("docs/book/src/chapter.md", 7, "FLAG hidden"),
             ("docs/book/src/chapter.md", 8, "FLAG shown"),
@@ -350,9 +362,9 @@ mod tests {
         ]
         .map(|(file, line, message)| (file.to_string(), line, message.to_string()));
         assert_eq!(found, expected);
-        // a, b, the harness, the book, the fuzzers.
-        assert_eq!(scan.crates, 5);
-        assert_eq!(scan.rust_files, 5);
+        // The library, a, b, the harness, the book, the fuzzers.
+        assert_eq!(scan.crates, 6);
+        assert_eq!(scan.rust_files, 9);
         assert_eq!(scan.markdown_files, 2);
     }
 
@@ -392,10 +404,13 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_crate_is_an_error() {
-        for missing in [
-            "corpus/harness/Cargo.toml",
-            "crates/dcmkit-dictionary/Cargo.toml",
+    fn a_missing_crate_or_exempt_module_is_an_error() {
+        for (missing, dir) in [
+            ("corpus/harness/Cargo.toml", "corpus/harness"),
+            (
+                "crates/dcmkit/src/dictionary/mod.rs",
+                "crates/dcmkit/src/dictionary",
+            ),
         ] {
             let files: Vec<(&str, &str)> = LAYOUT
                 .iter()
@@ -405,9 +420,8 @@ mod tests {
             let root = scratch_repo("missing", &files);
             let result = scan(&root, flag);
             let _ = fs::remove_dir_all(&root);
-            let crate_dir = missing.trim_end_matches("/Cargo.toml");
             assert!(
-                result.as_ref().is_err_and(|e| e.contains(crate_dir)),
+                result.as_ref().is_err_and(|e| e.contains(dir)),
                 "{missing}: {:?}",
                 result.map(|s| s.crates)
             );
@@ -445,10 +459,11 @@ mod tests {
             let crate_dir = manifest.trim_end_matches("/Cargo.toml");
             assert!(
                 linted.contains(&root.join(crate_dir)) || is_exempt(crate_dir),
-                "{crate_dir} is neither linted nor exempt: add it to CRATE_DIRS or EXEMPT_CRATES"
+                "{crate_dir} is neither linted nor exempt: add it to CRATE_DIRS or EXEMPT_DIRS"
             );
             crates += 1;
         }
-        assert!(crates >= CRATE_DIRS.len() + EXEMPT_CRATES.len());
+        // Those, the library and the command at least.
+        assert!(crates >= CRATE_DIRS.len() + 2);
     }
 }

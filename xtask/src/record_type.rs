@@ -1,10 +1,10 @@
-//! The `RecordType` enum of `dcmkit-object`'s `dicomdir` module, from PS3.3 (`cargo xtask
+//! The `RecordType` enum of `dcmkit::object`'s `dicomdir` module, from PS3.3 (`cargo xtask
 //! codegen`).
 //!
 //! Input: Table F.4-1 "Relationship Between Directory Records" of PS3.3 §F.4 (`part03.xml`): one
 //! row per Directory Record Type (0004,1430), with the section defining it and the types that may
 //! be included in its lower-level directory entity, and a first row for the root directory entity.
-//! Output: `crates/dcmkit-object/src/generated/record_types.rs`: the enum, one variant per row in
+//! Output: `crates/dcmkit/src/object/generated/record_types.rs`: the enum, one variant per row in
 //! the table's order, and its `ALL`, `ROOT_ENTITY`, `from_code`, `as_str` and `lower_level`.
 //!
 //! A variant's name is its Defined Term in upper camel case (`RT DOSE`: `RtDose`). A list names
@@ -233,7 +233,7 @@ fn render_types(edition: &str, table: &Table) -> String {
          ///\n\
          /// # Examples\n\
          /// ```\n\
-         /// use dcmkit_object::dicomdir::RecordType;\n\
+         /// use dcmkit::object::dicomdir::RecordType;\n\
          ///\n\
          /// assert_eq!(RecordType::from_code(\"RT DOSE\"), Some(RecordType::RtDose));\n\
          /// assert_eq!(RecordType::Patient.as_str(), \"PATIENT\");\n\

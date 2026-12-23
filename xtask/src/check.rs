@@ -24,7 +24,7 @@
 //!   peers found, the cases of a missing one skipped and named. Its storage services (#550) also
 //!   need DCMTK's `storescu`, `findscu`, `movescu`, `getscu`, `dcmqrscp` and `dcmqridx`, the
 //!   corpus cache, Docker on Linux for Orthanc, and the example `query_retrieve_scp` of
-//!   dcmkit-services, which the harness builds; their cases skip, named, without them. CI runs it
+//!   `dcmkit`, which the harness builds; their cases skip, named, without them. CI runs it
 //!   with every peer, in the corpus job, where a missing one fails it (`--require-peers`);
 //! - comparing the validator's value-format and enumerated-value findings with dicom3tools'
 //!   dciodvfy (`--dciodvfy`) needs it in `DCIODVFY` or on the PATH; CI runs it in
@@ -32,17 +32,19 @@
 //! - the vendored standard's checksums need `sha256sum` (Git for Windows ships one);
 //! - building the user guide (`docs/book`) needs `mdbook` on the PATH, the version CI pins.
 //!
-//! The API docs of the library crates are built with rustdoc's warnings denied, as `pages.yml`
+//! The API docs of the library are built with rustdoc's warnings denied, as `pages.yml`
 //! builds them for the site, so that a broken intra-doc link fails before it merges.
 //!
 //! Clippy, the tests, the doc tests and the API docs run with `--all-features`, and cargo-deny
-//! checks the dependencies of every feature (`deny.toml`): the optional features of the crates
-//! (dcmkit-object's `jiff`) are checked as their default code is.
+//! checks the dependencies of every feature (`deny.toml`): the code behind the optional features
+//! of `dcmkit`, `tokio` and `jiff`, is checked as the rest is.
 //!
-//! What `--all-features` cannot see is checked apart: dcmkit-net without its feature `tokio`,
-//! where it has the protocol parts only (clippy, the tests, the doc tests and the API docs), so
-//! no pure module comes to use the driver or tokio; and the `dcmkit` facade's API docs with its
-//! default features, as an application that asks for none reads them.
+//! What `--all-features` cannot see is checked apart, on `dcmkit` alone (ADR 0009, point 3).
+//! Without any feature, as an application that asks for none has it: clippy over every target, the
+//! doc tests, the API docs, and the tests of `net`, the one module that has code without `tokio`
+//! that is used otherwise with it, so that no pure module comes to use the driver or tokio. With
+//! each feature alone: clippy over the library. The other tests do not run again: a feature adds
+//! modules and conversions, and changes nothing else they see.
 //!
 //! The Windows, macOS and ARM64 Linux test legs (`.github/workflows/cross.yml`), Miri and fuzzing
 //! (`hardening.yml`) are not part of this gate: it runs the tests on this machine only.
@@ -62,24 +64,9 @@ const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 /// The variable of [`CI_WORKFLOW`] that holds the floor, in percent of lines.
 const FLOOR_VARIABLE: &str = "COVERAGE_MIN_LINES:";
 
-/// The crates whose API docs are published (`.github/workflows/pages.yml`): the `dcmkit` facade
-/// and the crates it re-exports, documented together so that the links between them resolve.
-/// ci.yml and pages.yml name the same crates.
-const API_CRATES: [&str; 13] = [
-    "dcmkit",
-    "dcmkit-core",
-    "dcmkit-dictionary",
-    "dcmkit-encoding",
-    "dcmkit-object",
-    "dcmkit-parser",
-    "dcmkit-iod",
-    "dcmkit-query",
-    "dcmkit-validate",
-    "dcmkit-deid",
-    "dcmkit-fileset",
-    "dcmkit-net",
-    "dcmkit-services",
-];
+/// The optional features of `dcmkit`, each of which is checked alone too. ci.yml names the same
+/// ones, and a test here compares them with the manifest.
+const FEATURES: [&str; 2] = ["jiff", "tokio"];
 
 pub fn run(root: &Path) -> ExitCode {
     run_on(root, &mut Local { root })
@@ -122,20 +109,11 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
             "warnings",
         ]),
     )?;
-    gate.step(
-        machine,
-        "clippy, dcmkit-net without tokio",
-        cargo(&[
-            "clippy",
-            "-p",
-            "dcmkit-net",
-            "--no-default-features",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ]),
-    )?;
+    gate.step(machine, "clippy, dcmkit without features", clippy_bare())?;
+    for feature in FEATURES {
+        let name = format!("clippy, dcmkit with {feature} alone");
+        gate.step(machine, &name, clippy_with(feature))?;
+    }
     gate.step(
         machine,
         "licenses and advisories",
@@ -159,12 +137,7 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
     // Before the API docs, which then leave `target/doc` with every feature.
     gate.step(
         machine,
-        "API docs, dcmkit-net without tokio",
-        docs(&["-p", "dcmkit-net", "--no-default-features"]),
-    )?;
-    gate.step(
-        machine,
-        "API docs, dcmkit with its default features",
+        "API docs, dcmkit without features",
         docs(&["-p", "dcmkit"]),
     )?;
     gate.step(machine, "API docs", api_docs_task())?;
@@ -183,8 +156,8 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
             "doc tests",
             cargo(&["test", "--workspace", "--all-features", "--doc"]),
         )?;
-        gate.step(machine, TESTS_WITHOUT_TOKIO, tests_without_tokio())?;
-        gate.step(machine, DOC_TESTS_WITHOUT_TOKIO, doc_tests_without_tokio())?;
+        gate.step(machine, TESTS_BARE, tests_bare())?;
+        gate.step(machine, DOC_TESTS_BARE, doc_tests_bare())?;
         let report = cargo(&[
             "llvm-cov",
             "report",
@@ -201,8 +174,8 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
             "doc tests",
             cargo(&["test", "--workspace", "--all-features", "--doc"]),
         )?;
-        gate.step(machine, TESTS_WITHOUT_TOKIO, tests_without_tokio())?;
-        gate.step(machine, DOC_TESTS_WITHOUT_TOKIO, doc_tests_without_tokio())?;
+        gate.step(machine, TESTS_BARE, tests_bare())?;
+        gate.step(machine, DOC_TESTS_BARE, doc_tests_bare())?;
         gate.skip("the coverage floor: needs cargo-llvm-cov (`cargo install cargo-llvm-cov`)");
     }
 
@@ -305,35 +278,53 @@ fn docs(args: &[&str]) -> Task {
     Task::Docs(args.iter().map(|arg| (*arg).to_string()).collect())
 }
 
-/// The published API docs: those of [`API_CRATES`] with every feature.
+/// The published API docs: the library with every feature.
 fn api_docs_task() -> Task {
-    let mut args = vec!["--all-features"];
-    for name in API_CRATES {
-        args.extend(["-p", name]);
-    }
-    docs(&args)
+    docs(&["--all-features", "-p", "dcmkit"])
 }
 
-/// The name of the step of [`tests_without_tokio`].
-const TESTS_WITHOUT_TOKIO: &str = "tests, dcmkit-net without tokio";
-
-/// The tests of dcmkit-net's protocol parts, built without the feature `tokio`.
-fn tests_without_tokio() -> Task {
+/// Clippy over every target of `dcmkit` without any feature.
+fn clippy_bare() -> Task {
     cargo(&[
-        "test",
+        "clippy",
         "-p",
-        "dcmkit-net",
-        "--no-default-features",
+        "dcmkit",
         "--all-targets",
+        "--",
+        "-D",
+        "warnings",
     ])
 }
 
-/// The name of the step of [`doc_tests_without_tokio`].
-const DOC_TESTS_WITHOUT_TOKIO: &str = "doc tests, dcmkit-net without tokio";
+/// Clippy over the library with `feature` alone.
+fn clippy_with(feature: &str) -> Task {
+    cargo(&[
+        "clippy",
+        "-p",
+        "dcmkit",
+        "--features",
+        feature,
+        "--",
+        "-D",
+        "warnings",
+    ])
+}
 
-/// The doc tests of the same, which `--all-targets` leaves out.
-fn doc_tests_without_tokio() -> Task {
-    cargo(&["test", "-p", "dcmkit-net", "--no-default-features", "--doc"])
+/// The name of the step of [`tests_bare`].
+const TESTS_BARE: &str = "tests of net, dcmkit without features";
+
+/// The unit and integration tests of the module `net`, its protocol parts, without the feature
+/// `tokio`: those whose name holds `net::`.
+fn tests_bare() -> Task {
+    cargo(&["test", "-p", "dcmkit", "--lib", "--tests", "net::"])
+}
+
+/// The name of the step of [`doc_tests_bare`].
+const DOC_TESTS_BARE: &str = "doc tests, dcmkit without features";
+
+/// The doc tests of `dcmkit` without any feature: seconds, so all of them.
+fn doc_tests_bare() -> Task {
+    cargo(&["test", "-p", "dcmkit", "--doc"])
 }
 
 /// A tool or data that a step needs and a machine may lack.
@@ -614,9 +605,9 @@ mod tests {
     use std::process::ExitCode;
 
     use super::{
-        Gate, Machine, Need, Task, api_docs_task, cargo, cargo_program, coverage_floor,
-        doc_tests_without_tokio, docs, floor_in, run_on, runs, standard_editions, steps,
-        tests_without_tokio,
+        FEATURES, Gate, Machine, Need, Task, api_docs_task, cargo, cargo_program, clippy_bare,
+        clippy_with, coverage_floor, doc_tests_bare, docs, floor_in, run_on, runs,
+        standard_editions, steps, tests_bare,
     };
 
     /// A machine that has what it is given, records what it is asked to do, and fails `fails`.
@@ -669,16 +660,9 @@ mod tests {
             Task::Markers,
             cargo(&["fmt", "--all", "--check"]),
             clippy(),
-            cargo(&[
-                "clippy",
-                "-p",
-                "dcmkit-net",
-                "--no-default-features",
-                "--all-targets",
-                "--",
-                "-D",
-                "warnings",
-            ]),
+            clippy_bare(),
+            clippy_with("jiff"),
+            clippy_with("tokio"),
             cargo(&["deny", "check"]),
             Task::Trace,
         ];
@@ -693,7 +677,6 @@ mod tests {
             Task::Uids,
             Task::Layers,
             Task::Citations,
-            docs(&["-p", "dcmkit-net", "--no-default-features"]),
             docs(&["-p", "dcmkit"]),
             api_docs_task(),
         ]);
@@ -727,8 +710,8 @@ mod tests {
         expected.extend([
             cargo(&["llvm-cov", "--no-report", "--workspace", "--all-features"]),
             cargo(&["test", "--workspace", "--all-features", "--doc"]),
-            tests_without_tokio(),
-            doc_tests_without_tokio(),
+            tests_bare(),
+            doc_tests_bare(),
             cargo(&[
                 "llvm-cov",
                 "report",
@@ -761,8 +744,8 @@ mod tests {
         expected.extend([
             cargo(&["test", "--workspace", "--all-targets", "--all-features"]),
             cargo(&["test", "--workspace", "--all-features", "--doc"]),
-            tests_without_tokio(),
-            doc_tests_without_tokio(),
+            tests_bare(),
+            doc_tests_bare(),
         ]);
         assert_eq!(machine.ran, expected);
         assert_eq!(gate.skipped.len(), 6, "{:?}", gate.skipped);
@@ -853,6 +836,23 @@ mod tests {
         let mut machine = Fake::with(&[]);
         steps(&root, &mut machine, &mut Gate::default()).expect("every step passes");
         assert!(!machine.ran.contains(&net), "{:?}", machine.ran);
+    }
+
+    /// Every feature of the library's manifest is checked alone, and none is on by default.
+    #[test]
+    fn checks_each_feature_of_the_library() {
+        let manifest = crate::repo_root().join("crates/dcmkit/Cargo.toml");
+        let manifest = std::fs::read_to_string(manifest).expect("the library's manifest");
+        let features: Vec<&str> = manifest
+            .lines()
+            .skip_while(|line| *line != "[features]")
+            .skip(1)
+            .take_while(|line| !line.starts_with('['))
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.split_once('='))
+            .map(|(name, _)| name.trim())
+            .collect();
+        assert_eq!(features, FEATURES);
     }
 
     /// The gate stops at the first failing step, and fails.

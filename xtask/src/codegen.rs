@@ -2,7 +2,7 @@
 //!
 //! Input: the single edition directory under `standard/` (e.g. `standard/2026e/part06.xml`), each
 //! of whose parts must have a subtitle naming it and the edition (see [`crate::standard`]).
-//! Output, under `crates/dcmkit-dictionary/src/generated/`:
+//! Output, under `crates/dcmkit/src/dictionary/generated/`:
 //! - `data_elements.rs` / `tags.rs` — PS3.6 Tables 6-1 (data elements), 7-1 (File Meta
 //!   Information elements), 8-1 (directory structuring elements) and 9-1 (Dynamic RTP Payload
 //!   elements), PS3.7 Tables E.1-1 (command fields) and E.2-1 (retired command fields) from
@@ -10,28 +10,28 @@
 //! - `uid_registry.rs` / `uids.rs` — PS3.6 Table A-1 (UID values), and one `&str` constant per
 //!   keyword.
 //!
-//! Also `crates/dcmkit-object/src/generated/charset_tables.rs` from the Unicode mapping files under
+//! Also `crates/dcmkit/src/object/generated/charset_tables.rs` from the Unicode mapping files under
 //! `standard/unicode-mappings/` (see [`crate::charsets`]), `multibyte_tables.rs` beside it from
 //! those and the WHATWG index under `standard/whatwg-encoding/` (see [`crate::multibyte`]), and
 //! `gb18030_tables.rs` from the WHATWG indexes (see [`crate::gb18030`]).
 //!
-//! And `crates/dcmkit-iod/src/generated/iod_tables.rs`, with `UNPARSED.md` beside it, from PS3.3
+//! And `crates/dcmkit/src/iod/generated/iod_tables.rs`, with `UNPARSED.md` beside it, from PS3.3
 //! and PS3.4 (`part03.xml`, `part04.xml`; see [`crate::iod`]).
 //!
-//! And `crates/dcmkit-iod/src/generated/query_tables.rs`, the keys of the Query/Retrieve
+//! And `crates/dcmkit/src/iod/generated/query_tables.rs`, the keys of the Query/Retrieve
 //! Information Models, from PS3.4 Tables C.6-1 to C.6-5 (`part04.xml`; see [`crate::query_keys`]).
 //!
-//! And `crates/dcmkit-deid/src/generated/profile_tables.rs`, `content_rules.rs` and
+//! And `crates/dcmkit/src/deid/generated/profile_tables.rs`, `content_rules.rs` and
 //! `safe_private.rs`, with `UNPARSED.md` beside them, from PS3.15 Tables E.1-1, E.3.4-1 and
 //! E.3.10-1 (`part15.xml`; see [`crate::deid`]).
 //!
-//! And `crates/dcmkit-dictionary/src/generated/value_types.rs`, the Value Types of SR Content
+//! And `crates/dcmkit/src/dictionary/generated/value_types.rs`, the Value Types of SR Content
 //! Items, from PS3.3 Table C.17.3-7 (`part03.xml`; see [`crate::value_type`]).
 //!
-//! And `crates/dcmkit-object/src/generated/record_types.rs`, the Directory Record Types of a
+//! And `crates/dcmkit/src/object/generated/record_types.rs`, the Directory Record Types of a
 //! DICOMDIR, from PS3.3 Table F.4-1 (`part03.xml`; see [`crate::record_type`]).
 //!
-//! And `crates/dcmkit-dictionary/src/generated/context_groups.rs`, with `UNPARSED.md` beside it,
+//! And `crates/dcmkit/src/dictionary/generated/context_groups.rs`, with `UNPARSED.md` beside it,
 //! from the context groups of PS3.16 the library uses (`part16.xml`; see [`crate::cid`]).
 //!
 //! With `--check`, the files are regenerated in memory and compared to the checked-in ones; a
@@ -87,11 +87,15 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
     literal.extend(read_command_elements(&edition_dir)?.0);
     sort_unique(&mut literal)?;
 
-    let generated_dir = root
-        .join("crates")
-        .join("dcmkit-dictionary")
-        .join("src")
-        .join("generated");
+    let generated = |module: &str| {
+        root.join("crates")
+            .join("dcmkit")
+            .join("src")
+            .join(module)
+            .join("generated")
+    };
+    let generated_dir = generated("dictionary");
+    let object_dir = generated("object");
     let charset_tables = crate::charsets::render(&root.join("standard").join("unicode-mappings"))?;
     let multibyte_tables = crate::multibyte::render(&root.join("standard"))?;
     let gb18030_tables = crate::gb18030::render(&root.join("standard"))?;
@@ -100,22 +104,14 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         &edition,
         &iod_dictionary(&literal, &repeating, &uids),
     )?;
-    let iod_dir = root
-        .join("crates")
-        .join("dcmkit-iod")
-        .join("src")
-        .join("generated");
+    let iod_dir = generated("iod");
     let deid = crate::deid::render(
         &edition_dir,
         &edition,
         &deid_dictionary(&literal, &repeating),
     )?;
     let cid = crate::cid::render(&edition_dir, &edition)?;
-    let deid_dir = root
-        .join("crates")
-        .join("dcmkit-deid")
-        .join("src")
-        .join("generated");
+    let deid_dir = generated("deid");
     let outputs = [
         (
             generated_dir.join("data_elements.rs"),
@@ -133,38 +129,10 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
             generated_dir.join("uids.rs"),
             render_uid_constants(&edition, &uids)?,
         ),
-        (
-            root.join("crates")
-                .join("dcmkit-object")
-                .join("src")
-                .join("generated")
-                .join("charset_tables.rs"),
-            charset_tables,
-        ),
-        (
-            root.join("crates")
-                .join("dcmkit-object")
-                .join("src")
-                .join("generated")
-                .join("multibyte_tables.rs"),
-            multibyte_tables,
-        ),
-        (
-            root.join("crates")
-                .join("dcmkit-object")
-                .join("src")
-                .join("generated")
-                .join("gb18030_tables.rs"),
-            gb18030_tables,
-        ),
-        (
-            root.join("crates")
-                .join("dcmkit-object")
-                .join("src")
-                .join("generated")
-                .join("record_types.rs"),
-            iod.record_types,
-        ),
+        (object_dir.join("charset_tables.rs"), charset_tables),
+        (object_dir.join("multibyte_tables.rs"), multibyte_tables),
+        (object_dir.join("gb18030_tables.rs"), gb18030_tables),
+        (object_dir.join("record_types.rs"), iod.record_types),
         (iod_dir.join("iod_tables.rs"), iod.tables),
         (iod_dir.join("UNPARSED.md"), iod.report),
         (iod_dir.join("query_tables.rs"), iod.query_tables),
@@ -393,7 +361,7 @@ impl Part06 {
     }
 
     /// The VRs the data elements have, one record each: a new one is a behavior change (ADR
-    /// 0004), as `dcmkit_core::Vr` has no variant for it.
+    /// 0004), as `dcmkit::core::Vr` has no variant for it.
     pub(crate) fn vr_records(&self) -> Vec<Record> {
         let vrs: BTreeSet<&str> = self
             .literal
@@ -687,13 +655,13 @@ impl Uid {
         UID_TYPES[self.kind].0
     }
 
-    /// The `dcmkit_dictionary::UidType` variant, e.g. `"SopClass"`.
+    /// The `dcmkit::dictionary::UidType` variant, e.g. `"SopClass"`.
     fn kind_variant(&self) -> &'static str {
         UID_TYPES[self.kind].1
     }
 }
 
-/// The `UID Type` column values and their `dcmkit_dictionary::UidType` variants, in the enum's
+/// The `UID Type` column values and their `dcmkit::dictionary::UidType` variants, in the enum's
 /// declaration order (which also orders the blocks of `uids.rs`). A value missing here is a
 /// codegen error, so that an edition bump surfaces a new type instead of silently dropping it.
 const UID_TYPES: &[(&str, &str)] = &[
@@ -757,7 +725,7 @@ fn fmt_tag(tag: u32) -> String {
     format!("({:04X},{:04X})", tag >> 16, tag & 0xFFFF)
 }
 
-/// The Rust expression of an `Option<dcmkit_dictionary::Vm>`.
+/// The Rust expression of an `Option<dcmkit::dictionary::Vm>`.
 pub(crate) fn vm_expr(vm: Option<Vm>) -> String {
     match vm {
         None => "None".to_owned(),
@@ -780,9 +748,9 @@ fn render(edition: &str, literal: &[Element], repeating: &[Element]) -> String {
         "// @generated by `cargo xtask codegen` from standard/{edition}/part06.xml and part07.xml (DICOM PS3.6\n\
          // and PS3.7 {edition}). Do not edit; regenerate instead.\n\
          \n\
-         use dcmkit_core::{{Tag, Vr}};\n\
+         use crate::core::{{Tag, Vr}};\n\
          \n\
-         use crate::{{Entry, Vm}};\n\
+         use crate::dictionary::{{Entry, Vm}};\n\
          \n\
          /// The edition of the DICOM standard the tables were generated from, e.g. `\"{edition}\"`.\n\
          pub const EDITION: &str = \"{edition}\";\n\
@@ -886,7 +854,7 @@ fn render_tags(
          // Element names are quoted from the standard; their casing is not Rust identifiers.\n\
          #![allow(clippy::doc_markdown)]\n\
          \n\
-         use dcmkit_core::Tag;\n"
+         use crate::core::Tag;\n"
     );
     for (name, e) in &consts {
         let vr = if e.vrs.is_empty() {
@@ -942,7 +910,7 @@ fn render_uid_registry(edition: &str, uids: &[Uid]) -> Result<String, String> {
         "// @generated by `cargo xtask codegen` from standard/{edition}/part06.xml (DICOM PS3.6 {edition}).\n\
          // Do not edit; regenerate instead.\n\
          \n\
-         use crate::{{UidEntry, UidType}};\n\
+         use crate::dictionary::{{UidEntry, UidType}};\n\
          \n\
          /// PS3.6 Table A-1, sorted by UID value.\n\
          pub(crate) static UIDS: [UidEntry; {}] = [",
