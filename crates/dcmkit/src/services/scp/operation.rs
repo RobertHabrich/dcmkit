@@ -124,11 +124,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Channel for Association<S> {
     }
 
     fn receive(&mut self) -> Boxed<'_, Result<Inbound, AssociationError>> {
-        Box::pin(async move { inbound(Self::receive(self).await?) })
+        Box::pin(async move { Ok(inbound(Self::receive(self).await?)) })
     }
 
     fn receive_while_busy(&mut self) -> Boxed<'_, Result<Inbound, AssociationError>> {
-        Box::pin(async move { inbound(Self::receive_while_busy(self).await?) })
+        Box::pin(async move { Ok(inbound(Self::receive_while_busy(self).await?)) })
     }
 
     fn abort(&mut self) -> Boxed<'_, ()> {
@@ -141,7 +141,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Channel for Association<S> {
 }
 
 /// What an operation takes of `received`.
-fn inbound<S>(received: Received<'_, S>) -> Result<Inbound, AssociationError> {
+fn inbound<S>(received: Received<'_, S>) -> Inbound {
     // Taken apart in a `let`: the data set is dropped, and skipped by the next call.
     match received {
         Received::Message(Message {
@@ -149,16 +149,13 @@ fn inbound<S>(received: Received<'_, S>) -> Result<Inbound, AssociationError> {
             set,
             command,
             ..
-        }) => Ok(Inbound::Message {
+        }) => Inbound::Message {
             context_id,
             set,
             command,
-        }),
-        Received::Released => Ok(Inbound::Released),
-        Received::Aborted(abort) => Ok(Inbound::Aborted(abort)),
-        // Every end but these is an error of the association; a new kind of end most likely
-        // too.
-        _ => Err(AssociationError::Ended),
+        },
+        Received::Released => Inbound::Released,
+        Received::Aborted(abort) => Inbound::Aborted(abort),
     }
 }
 

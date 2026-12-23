@@ -99,9 +99,6 @@ where
         Received::Message(message) => message,
         Received::Released => return Err(EchoError::Released),
         Received::Aborted(abort) => return Err(EchoError::Aborted(abort)),
-        // `Received` may have more variants one day. Every one but a message is an end of the
-        // association, which is what a new one would most likely be too.
-        _ => return Err(EchoError::Association(AssociationError::Ended)),
     };
     match command {
         Ok(Command::CEchoRsp(response)) if response.message_id_being_responded_to == message_id => {

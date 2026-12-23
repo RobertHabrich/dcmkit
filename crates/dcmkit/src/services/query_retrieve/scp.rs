@@ -643,11 +643,8 @@ pub(super) async fn read_query_with(
     };
     let dataset = prepare(dataset);
     Query::from_identifier(model, &dataset).map_err(|error| {
-        let mut failure = commented(FindFailure::does_not_match_sop_class(), &error.to_string());
-        if let Some(tag) = offending(&error) {
-            failure = failure.with_offending_elements([tag]);
-        }
-        Some(failure)
+        let failure = commented(FindFailure::does_not_match_sop_class(), &error.to_string());
+        Some(failure.with_offending_elements([offending(&error)]))
     })
 }
 
@@ -656,13 +653,13 @@ fn unable_to_process(text: &str) -> FindFailure {
     commented(FindFailure::new(UNABLE_TO_PROCESS), text)
 }
 
-/// The element of the Identifier a [`QueryError`] is about, if it names one.
-fn offending(error: &QueryError) -> Option<Tag> {
+/// The element of the Identifier a [`QueryError`] is about.
+fn offending(error: &QueryError) -> Tag {
     match error {
         QueryError::MissingLevel
         | QueryError::UnknownLevel { .. }
-        | QueryError::LevelNotInModel { .. } => Some(tags::QUERY_RETRIEVE_LEVEL),
-        QueryError::UnsupportedCharacterSet => Some(tags::SPECIFIC_CHARACTER_SET),
+        | QueryError::LevelNotInModel { .. } => tags::QUERY_RETRIEVE_LEVEL,
+        QueryError::UnsupportedCharacterSet => tags::SPECIFIC_CHARACTER_SET,
         QueryError::MissingUniqueKey { tag, .. }
         | QueryError::UniqueKeyNotSingle { tag, .. }
         | QueryError::KeyAboveLevel { tag, .. }
@@ -670,8 +667,7 @@ fn offending(error: &QueryError) -> Option<Tag> {
         | QueryError::MatchingNotAllowed { tag, .. }
         | QueryError::InvalidValue { tag, .. }
         | QueryError::NotAKey { tag }
-        | QueryError::Unencodable { tag } => Some(*tag),
-        _ => None,
+        | QueryError::Unencodable { tag } => *tag,
     }
 }
 
@@ -744,19 +740,19 @@ mod tests {
     fn the_offending_element_is_the_one_the_error_names() {
         assert_eq!(
             offending(&QueryError::MissingLevel),
-            Some(tags::QUERY_RETRIEVE_LEVEL)
+            tags::QUERY_RETRIEVE_LEVEL
         );
         let below = QueryError::KeyBelowLevel {
             tag: tags::SERIES_INSTANCE_UID,
             key_level: Level::Series,
             level: Level::Study,
         };
-        assert_eq!(offending(&below), Some(tags::SERIES_INSTANCE_UID));
+        assert_eq!(offending(&below), tags::SERIES_INSTANCE_UID);
         let not_in_model = QueryError::LevelNotInModel {
             model: Model::StudyRoot,
             level: Level::Patient,
         };
-        assert_eq!(offending(&not_in_model), Some(tags::QUERY_RETRIEVE_LEVEL));
+        assert_eq!(offending(&not_in_model), tags::QUERY_RETRIEVE_LEVEL);
     }
 
     #[tokio::test]

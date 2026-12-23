@@ -70,8 +70,8 @@ pub enum ErrorCode {
     CorruptDeflateStream = 106,
     /// A deflated data set inflates past the limit ([`DecodeError::InflatedSizeExceeded`]).
     InflatedSizeExceeded = 107,
-    /// A decoding error without a code of its own: [`DecodeError`] may gain variants, and each
-    /// reads as this until it is given one.
+    /// A decoding error without a code of its own. Every [`DecodeError`] has one today, so nothing
+    /// reads as this.
     Decode = 199,
 
     /// An item outside a sequence ([`TokenError::UnexpectedItem`]).
@@ -128,8 +128,8 @@ pub enum ErrorCode {
     /// strict read that does not recover fails with the error its first element meets when read
     /// as Explicit VR.
     FileMetaNotExplicitVrLittleEndian = 306,
-    /// A departure from the encoding rules without a code of its own: [`WarningKind`] may gain
-    /// variants, and each reads as this until it is given one.
+    /// A departure from the encoding rules without a code of its own. Every [`WarningKind`] has one
+    /// today, so nothing reads as this.
     NonConformant = 399,
 }
 
@@ -215,7 +215,6 @@ impl ErrorCode {
             DecodeError::TruncatedDeflateStream => Self::TruncatedDeflateStream,
             DecodeError::CorruptDeflateStream => Self::CorruptDeflateStream,
             DecodeError::InflatedSizeExceeded { .. } => Self::InflatedSizeExceeded,
-            _ => Self::Decode,
         }
     }
 
@@ -230,7 +229,6 @@ impl ErrorCode {
             WarningKind::FileMetaNotExplicitVrLittleEndian => {
                 Self::FileMetaNotExplicitVrLittleEndian
             }
-            _ => Self::NonConformant,
         }
     }
 }
