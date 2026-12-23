@@ -13,4 +13,5 @@ earlier one supersedes it with a new record and marks the old one `superseded by
 | [0005](0005-private-dictionary-findings.md) | Findings from a caller's private dictionary are warnings (V0209); in-band definitions stay errors | accepted |
 | [0006](0006-storage-sop-class-uid-types.md) | The UID types follow PS3.6 Table A-1: Storage and Image Storage SOP Class variants, nesting by predicates | accepted |
 | [0007](0007-async-traits.md) | Async traits: native `async fn` with `Send` futures, boxed only inside the library | accepted |
-| [0008](0008-codec-strategy.md) | Pixel codecs: our own RLE, JPEG and JPEG-LS; pure-Rust crates for JPEG 2000 and JPEG XL; no C | accepted |
+| [0008](0008-codec-strategy.md) | Pixel codecs: our own RLE, JPEG and JPEG-LS; pure-Rust crates for JPEG 2000 and JPEG XL; no C | accepted; point 5 changed by 0009 |
+| [0009](0009-one-library-crate.md) | One published library crate, `dcmkit`: today's crates become its modules, features only for third-party dependencies | accepted |
