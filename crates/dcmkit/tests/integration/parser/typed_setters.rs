@@ -7,8 +7,7 @@ use std::io::Cursor;
 
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{entries, tags};
-use dcmkit::encoding::encode_element;
-use dcmkit::encoding::{EncodeOptions, RawElement, ReadLengths, SequenceLength, TransferSyntax};
+use dcmkit::encoding::{EncodeOptions, ReadLengths, SequenceLength, TransferSyntax};
 use dcmkit::object::{
     DataElement, Dataset, Date, DateTime, DicomFile, FileMeta, Fraction, NameComponents,
     PersonName, SpecificCharacterSet, Time, UtcOffset, Value, format_decimal_string,
@@ -20,6 +19,8 @@ use dcmkit::parser::{
 use proptest::prelude::*;
 use proptest::string::string_regex;
 
+use crate::common::put_element;
+
 const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
 const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 const SEQUENCE: Tag = tags::REFERENCED_IMAGE_SEQUENCE;
@@ -27,17 +28,13 @@ const SEQUENCE: Tag = tags::REFERENCED_IMAGE_SEQUENCE;
 /// A Part-10 file around the encoded data set: only what reading needs of the File Meta group.
 fn part10(dataset: &[u8], syntax: TransferSyntax) -> Vec<u8> {
     let mut group = Vec::new();
-    let uid = RawElement::new(tags::TRANSFER_SYNTAX_UID, Vr::Ui, syntax.uid().as_bytes());
-    encode_element(&uid, EXPLICIT, &mut group).expect("encodes");
+    let uid = syntax.uid().as_bytes();
+    put_element(tags::TRANSFER_SYNTAX_UID, Vr::Ui, uid, EXPLICIT, &mut group);
     let length = u32::try_from(group.len()).expect("fits").to_le_bytes();
-    let length = RawElement::new(
-        tags::FILE_META_INFORMATION_GROUP_LENGTH,
-        Vr::Ul,
-        &length[..],
-    );
     let mut file = vec![0; 128];
     file.extend_from_slice(b"DICM");
-    encode_element(&length, EXPLICIT, &mut file).expect("encodes");
+    let tag = tags::FILE_META_INFORMATION_GROUP_LENGTH;
+    put_element(tag, Vr::Ul, &length, EXPLICIT, &mut file);
     file.extend_from_slice(&group);
     file.extend_from_slice(dataset);
     file
@@ -927,8 +924,8 @@ fn a_repeated_character_set_leaves_items_read_with_the_set_in_force_then() {
     ));
     first.insert(DataElement::sequence(SEQUENCE, vec![item]));
     encode_dataset(&first, EXPLICIT, EncodeOptions::new(), &mut stream).expect("encodes");
-    let again = RawElement::new(tags::SPECIFIC_CHARACTER_SET, Vr::Cs, &b"ISO_IR 144"[..]);
-    encode_element(&again, EXPLICIT, &mut stream).expect("encodes");
+    let again = tags::SPECIFIC_CHARACTER_SET;
+    put_element(again, Vr::Cs, b"ISO_IR 144", EXPLICIT, &mut stream);
 
     let file = part10(&stream, EXPLICIT);
     let read = read_file(&file).expect("reads").dataset;

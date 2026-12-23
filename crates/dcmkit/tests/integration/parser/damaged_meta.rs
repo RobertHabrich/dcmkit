@@ -6,13 +6,12 @@
 //! recovering read reports the defect as a diagnostic and reads on. A file whose File Meta
 //! Information names no transfer syntax reads in one the caller gives.
 
+use std::borrow::Cow;
 use std::io::Cursor;
 
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
-use dcmkit::encoding::{
-    ConformanceWarning, DecodeError, RawElement, TransferSyntax, WarningKind, encode_element,
-};
+use dcmkit::encoding::{ConformanceWarning, DecodeError, TransferSyntax, WarningKind};
 use dcmkit::object::{DataElement, DicomFile, Origin};
 use dcmkit::parser::{
     EditError, EditOptions, ErrorCode, ParseError, PathStep, ReadOptions, TagPath, edit_file_with,
@@ -20,6 +19,8 @@ use dcmkit::parser::{
     read_for_edit,
 };
 use proptest::prelude::*;
+
+use crate::common::put_element;
 
 const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
@@ -70,34 +71,37 @@ fn len(bytes: &[u8]) -> u32 {
     u32::try_from(bytes.len()).expect("fits")
 }
 
-fn encode(elements: &[RawElement<'_>], ts: TransferSyntax) -> Vec<u8> {
+/// A data element of a test file: tag, VR and value.
+type Element<'a> = (Tag, Vr, Cow<'a, [u8]>);
+
+fn element<'a>(tag: Tag, vr: Vr, value: impl Into<Cow<'a, [u8]>>) -> Element<'a> {
+    (tag, vr, value.into())
+}
+
+fn encode(elements: &[Element<'_>], ts: TransferSyntax) -> Vec<u8> {
     let mut out = Vec::new();
-    for element in elements {
-        encode_element(element, ts, &mut out).expect("encodes");
+    for (tag, vr, value) in elements {
+        put_element(*tag, *vr, value, ts, &mut out);
     }
     out
 }
 
 /// The File Meta Information elements after the Group Length, the transfer syntax named by
 /// `transfer_syntax`, if any.
-fn meta_elements(transfer_syntax: Option<&[u8]>) -> Vec<RawElement<'static>> {
+fn meta_elements(transfer_syntax: Option<&[u8]>) -> Vec<Element<'static>> {
     let mut elements = vec![
-        RawElement::new(tags::FILE_META_INFORMATION_VERSION, Vr::Ob, vec![0, 1]),
-        RawElement::new(
+        element(tags::FILE_META_INFORMATION_VERSION, Vr::Ob, vec![0, 1]),
+        element(
             tags::MEDIA_STORAGE_SOP_CLASS_UID,
             Vr::Ui,
             ui(uids::SECONDARY_CAPTURE_IMAGE_STORAGE),
         ),
-        RawElement::new(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, Vr::Ui, ui("1.2.3.4")),
+        element(tags::MEDIA_STORAGE_SOP_INSTANCE_UID, Vr::Ui, ui("1.2.3.4")),
     ];
     if let Some(uid) = transfer_syntax {
-        elements.push(RawElement::new(
-            tags::TRANSFER_SYNTAX_UID,
-            Vr::Ui,
-            uid.to_vec(),
-        ));
+        elements.push(element(tags::TRANSFER_SYNTAX_UID, Vr::Ui, uid.to_vec()));
     }
-    elements.push(RawElement::new(
+    elements.push(element(
         tags::IMPLEMENTATION_CLASS_UID,
         Vr::Ui,
         ui("1.2.3.5"),
@@ -109,25 +113,25 @@ fn meta_elements(transfer_syntax: Option<&[u8]>) -> Vec<RawElement<'static>> {
 fn dataset() -> Vec<u8> {
     encode(
         &[
-            RawElement::new(
+            element(
                 tags::SOP_CLASS_UID,
                 Vr::Ui,
                 ui(uids::SECONDARY_CAPTURE_IMAGE_STORAGE),
             ),
-            RawElement::new(tags::SOP_INSTANCE_UID, Vr::Ui, ui("1.2.3.4")),
-            RawElement::new(tags::PATIENT_NAME, Vr::Pn, &b"DOE^JOHN"[..]),
+            element(tags::SOP_INSTANCE_UID, Vr::Ui, ui("1.2.3.4")),
+            element(tags::PATIENT_NAME, Vr::Pn, &b"DOE^JOHN"[..]),
         ],
         EXPLICIT,
     )
 }
 
 fn group_length(value: u32, ts: TransferSyntax) -> Vec<u8> {
-    let element = RawElement::new(
+    let length = element(
         tags::FILE_META_INFORMATION_GROUP_LENGTH,
         Vr::Ul,
         value.to_le_bytes().to_vec(),
     );
-    encode(&[element], ts)
+    encode(&[length], ts)
 }
 
 /// A Part-10 file of `dataset`, its File Meta Information naming `transfer_syntax` and damaged
@@ -486,12 +490,8 @@ fn a_file_meta_information_without_a_transfer_syntax_reads_in_the_one_given() {
     let implicit_dataset = {
         let mut set = Vec::new();
         for element in &intact.dataset {
-            let raw = RawElement::new(
-                element.tag,
-                element.vr,
-                element.value_bytes().expect("value"),
-            );
-            set.extend(encode(&[raw], IMPLICIT));
+            let value = element.value_bytes().expect("value");
+            put_element(element.tag, element.vr, value, IMPLICIT, &mut set);
         }
         set
     };
@@ -575,7 +575,7 @@ proptest! {
             if value.len() % 2 == 1 {
                 value.push(if vr == Vr::Ui { 0 } else { b' ' });
             }
-            dataset.extend(encode(&[RawElement::new(tag, vr, value)], EXPLICIT));
+            dataset.extend(encode(&[element(tag, vr, value)], EXPLICIT));
         }
         let uid = ui(uids::EXPLICIT_VR_LITTLE_ENDIAN);
         let intact = read_file(&file_with(Damage::Intact, Some(&uid), &dataset)).expect("reads").into_owned();
@@ -728,7 +728,7 @@ fn a_bare_file_meta_information_without_a_group_length_need_not_infer() {
     let pixels = vec![0; 0x5000];
     let mut dataset = dataset();
     dataset.extend(encode(
-        &[RawElement::new(tags::PIXEL_DATA, Vr::Ob, &pixels[..])],
+        &[element(tags::PIXEL_DATA, Vr::Ob, &pixels[..])],
         EXPLICIT,
     ));
     let uid = ui(uids::EXPLICIT_VR_LITTLE_ENDIAN);

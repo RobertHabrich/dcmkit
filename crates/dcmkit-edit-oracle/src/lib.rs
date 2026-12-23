@@ -28,8 +28,7 @@ use std::sync::LazyLock;
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::tags;
 use dcmkit::encoding::{
-    ByteOrder, Length, TransferSyntax, deflate, inflate, padding_for, swap_word_size,
-    uses_long_length_form,
+    ByteOrder, Length, TransferSyntax, deflate, inflate, uses_long_length_form,
 };
 use dcmkit::object::{DataElement, Dataset, Origin, Value};
 use dcmkit::parser::{
@@ -137,9 +136,23 @@ fn big_endian_words(ts: TransferSyntax, tag: Tag, vr: Vr) -> usize {
     {
         2
     } else if ts == TransferSyntax::ExplicitVrBigEndian {
-        swap_word_size(vr)
+        word_size(vr)
     } else {
         1
+    }
+}
+
+/// The size in bytes of the words whose byte order differs between big and little endian in a value
+/// of `vr` (PS3.5 §7.3, with the widths of Table 6.2-1), `1` for a VR of characters or bytes.
+/// Worked out here, not asked of the encoding.
+#[must_use]
+pub fn word_size(vr: Vr) -> usize {
+    match vr {
+        // 16-bit integers and words; AT is a pair of them (PS3.5 §7.3).
+        Vr::Us | Vr::Ss | Vr::Ow | Vr::At => 2,
+        Vr::Ul | Vr::Sl | Vr::Ol | Vr::Fl | Vr::Of => 4,
+        Vr::Uv | Vr::Sv | Vr::Ov | Vr::Fd | Vr::Od => 8,
+        _ => 1,
     }
 }
 
@@ -755,7 +768,7 @@ static INSERTABLE: LazyLock<Vec<(Tag, Vr)>> = LazyLock::new(|| {
 
 /// A value of `vr` made from `seed`: text for text VRs, whole 8-byte units for binary ones.
 fn value_for(vr: Vr, seed: &[u8]) -> Vec<u8> {
-    if swap_word_size(vr) > 1 {
+    if word_size(vr) > 1 {
         seed[..seed.len() / 8 * 8].to_vec()
     } else if matches!(vr, Vr::Ob | Vr::Un) {
         seed.to_vec()
@@ -764,10 +777,19 @@ fn value_for(vr: Vr, seed: &[u8]) -> Vec<u8> {
     }
 }
 
-/// `value` padded as the writer pads it (PS3.5 §6.2).
+/// `value` padded to even length as the writer has to (PS3.5 §6.2, Table 6.2-1): with a NULL for
+/// UI, OB and UN, with a SPACE for the other VRs of characters. A value of binary words has no
+/// padding, and stays as it is.
 fn padded(vr: Vr, value: &[u8]) -> Vec<u8> {
     let mut out = value.to_vec();
-    out.extend(padding_for(vr, value.len()).ok().flatten());
+    if value.len() % 2 == 1 {
+        match vr {
+            Vr::Ui | Vr::Ob | Vr::Un => out.push(0x00),
+            Vr::Sq => {}
+            _ if word_size(vr) > 1 => {}
+            _ => out.push(b' '),
+        }
+    }
     out
 }
 

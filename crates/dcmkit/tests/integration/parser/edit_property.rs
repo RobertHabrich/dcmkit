@@ -48,11 +48,11 @@ use std::sync::LazyLock;
 
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::tags;
-use dcmkit::encoding::{TransferSyntax, swap_word_size};
+use dcmkit::encoding::TransferSyntax;
 use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
 use dcmkit::parser::{WriteOptions, read_file, transcode, write_file};
 use dcmkit_edit_oracle::{
-    Damage, Draw, Form, Outcome, Random, damage, is_part10, no_edit, run, run_many,
+    Damage, Draw, Form, Outcome, Random, damage, is_part10, no_edit, run, run_many, word_size,
 };
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -173,7 +173,7 @@ fn small_file(ts: u8, tags: &[usize], filled: Option<usize>) -> Option<Vec<u8>> 
     for (n, &tag) in tags.iter().enumerate() {
         let (tag, vr) = SMALL_TAGS[dcmkit_edit_oracle::index(tag, SMALL_TAGS.len())];
         // A binary value in a whole 8-byte unit, which every word size divides; text in letters.
-        let value = match (filled == Some(n), swap_word_size(vr) > 1) {
+        let value = match (filled == Some(n), word_size(vr) > 1) {
             (false, _) => Vec::new(),
             (true, true) => vec![1; 8],
             (true, false) => b"AB".to_vec(),

@@ -19,9 +19,7 @@ use std::path::{Path, PathBuf};
 
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
-use dcmkit::encoding::{
-    EncodeOptions, RawElement, ReadLengths, SequenceLength, TransferSyntax, encode_element,
-};
+use dcmkit::encoding::{EncodeOptions, ReadLengths, SequenceLength, TransferSyntax};
 use dcmkit::object::dicomdir::{Directory, DirectoryCode, Record};
 use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
 use dcmkit::parser::{
@@ -31,6 +29,8 @@ use dcmkit::parser::{
     transcode, write_file,
 };
 use proptest::prelude::*;
+
+use crate::common::put_element;
 
 const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 /// The Item tag (FFFE,E000) as it is on the wire in little endian.
@@ -103,12 +103,8 @@ fn part10(
     let mut out = vec![0; 128];
     out.extend_from_slice(b"DICM");
     let length = u32::try_from(group.len()).expect("fits").to_le_bytes();
-    let length = RawElement::new(
-        tags::FILE_META_INFORMATION_GROUP_LENGTH,
-        Vr::Ul,
-        &length[..],
-    );
-    encode_element(&length, EXPLICIT, &mut out).expect("encodes");
+    let tag = tags::FILE_META_INFORMATION_GROUP_LENGTH;
+    put_element(tag, Vr::Ul, &length, EXPLICIT, &mut out);
     out.extend_from_slice(&group);
     let mut dataset = Vec::new();
     encode_dataset(&file.dataset, transfer_syntax, options, &mut dataset).expect("encodes");

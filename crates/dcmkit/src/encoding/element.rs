@@ -3,90 +3,45 @@ use std::borrow::Cow;
 use crate::core::{Tag, Vr};
 
 use crate::encoding::byte_order::swap_words;
-use crate::encoding::error::{DecodeError, EncodeError};
-use crate::encoding::header::{
-    ElementHeader, Length, decode_element_header, encode_element_header,
-};
+use crate::encoding::error::EncodeError;
+use crate::encoding::header::{ElementHeader, Length, encode_element_header};
 use crate::encoding::padding::padding_for;
-use crate::encoding::reader::ByteReader;
 use crate::encoding::transfer_syntax::TransferSyntax;
 
 /// A data element as it appears on the wire: a tag, its VR, and the raw value bytes (PS3.5 §7.1).
 ///
-/// The value is kept as encoded, in little-endian byte order — [`decode_element`] swaps the
-/// binary values of a big-endian stream on the way in (PS3.5 §7.3). Sequences are not descended
+/// The value is kept as encoded, in little-endian byte order: whoever reads a big-endian
+/// stream swaps its binary values on the way in (PS3.5 §7.3). Sequences are not descended
 /// into and typed interpretation of the bytes is a higher layer's job (`dcmkit::object` builds its
 /// `DataElement` from this).
 ///
-/// The value borrows from the input buffer (`'a`) whenever it can — [`decode_element`] copies
-/// only a value it has to byte-swap — so decoding a large element does not duplicate its bytes.
+/// The value borrows from the input buffer (`'a`) whenever it can, so that a large element does
+/// not duplicate its bytes.
 /// A `RawElement<'static>` owns its value outright.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RawElement<'a> {
+pub(crate) struct RawElement<'a> {
     /// The element tag.
-    pub tag: Tag,
+    pub(crate) tag: Tag,
     /// The value representation.
-    pub vr: Vr,
+    pub(crate) vr: Vr,
     /// The raw value bytes. In a well-formed stream this length is always even.
-    pub value: Cow<'a, [u8]>,
+    pub(crate) value: Cow<'a, [u8]>,
 }
 
 impl<'a> RawElement<'a> {
     /// Creates a data element from its tag, VR, and raw value bytes — borrowed (`&[u8]`) or owned
     /// (`Vec<u8>`).
     #[must_use]
-    pub fn new(tag: Tag, vr: Vr, value: impl Into<Cow<'a, [u8]>>) -> Self {
+    pub(crate) fn new(tag: Tag, vr: Vr, value: impl Into<Cow<'a, [u8]>>) -> Self {
         Self {
             tag,
             vr,
             value: value.into(),
         }
     }
-
-    /// Detaches the element from the buffer it borrows from, copying the value if it was
-    /// borrowed.
-    #[must_use]
-    pub fn into_owned(self) -> RawElement<'static> {
-        RawElement {
-            tag: self.tag,
-            vr: self.vr,
-            value: Cow::Owned(self.value.into_owned()),
-        }
-    }
 }
 
-/// Decodes one data element from `reader` in the given `transfer_syntax` (PS3.5 §7.1.2, §7.1.3).
-///
-/// The value borrows from the reader's buffer, except that the value of a binary VR read big
-/// endian — from [`TransferSyntax::ExplicitVrBigEndian`], or Pixel Data from
-/// [`TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData`], as
-/// [`TransferSyntax::value_swap_size`] says — is copied and byte-swapped to little endian (PS3.5
-/// §7.3, [`swap_words`]), so the returned element does not depend on the transfer syntax it
-/// came from. Undefined-length values are rejected with
-/// [`DecodeError::UndefinedLengthUnsupported`]; the streaming token reader in `dcmkit::parser` is
-/// where sequences and fragments are handled.
-pub fn decode_element<'a>(
-    reader: &mut ByteReader<'a>,
-    transfer_syntax: TransferSyntax,
-) -> Result<RawElement<'a>, DecodeError> {
-    let header = decode_element_header(reader, transfer_syntax)?;
-    let length = match header.length {
-        Length::Defined(n) => usize::try_from(n).map_err(|_| DecodeError::UnexpectedEof)?,
-        Length::Undefined => return Err(DecodeError::UndefinedLengthUnsupported),
-    };
-    let bytes = reader.read_bytes(length)?;
-    let word_size = transfer_syntax.value_swap_size(header.tag, header.vr);
-    let value = if word_size > 1 {
-        let mut owned = bytes.to_vec();
-        swap_words(word_size, &mut owned);
-        Cow::Owned(owned)
-    } else {
-        Cow::Borrowed(bytes)
-    };
-    Ok(RawElement::new(header.tag, header.vr, value))
-}
-
-/// Encodes `element` in `transfer_syntax`, appending to `out`. Inverse of [`decode_element`].
+/// Encodes `element` in `transfer_syntax`, appending to `out`.
 ///
 /// With an explicit-VR transfer syntax the element is written as tag, VR, and a 2- or 4-byte
 /// length depending on the VR (PS3.5 §7.1.2); with Implicit VR Little Endian as tag and a 4-byte
@@ -100,7 +55,7 @@ pub fn decode_element<'a>(
 /// [`TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData`]
 /// ([`TransferSyntax::value_swap_size`]) — is byte-swapped in place on the bytes just appended,
 /// nothing cloned (PS3.5 §7.3, [`swap_words`]). A trailing partial unit
-/// stays as [`decode_element`] leaves it, so that it round-trips, and UN is not swapped (PS3.5
+/// stays as reading leaves it, so that it round-trips, and UN is not swapped (PS3.5
 /// §6.2.2), but for that private syntax's Pixel Data, swapped by 16-bit words whatever VR it is
 /// held as. No VR that swaps by its own word size has a padding byte; an odd OB or UN Pixel Data
 /// under that private syntax is padded first, its padding byte swapped into the last word, as a
@@ -120,7 +75,7 @@ pub fn decode_element<'a>(
 /// A [`RawElement`] always has a value, so its length is always defined; write a sequence or
 /// encapsulated Pixel Data with [`encode_element_header`] and the framing of
 /// [`encode_header`](crate::encoding::encode_header) instead.
-pub fn encode_element(
+pub(crate) fn encode_element(
     element: &RawElement<'_>,
     transfer_syntax: TransferSyntax,
     out: &mut Vec<u8>,
@@ -153,12 +108,12 @@ pub fn encode_element(
 
 #[cfg(test)]
 mod tests {
-    use super::{ElementHeader, Length, RawElement, decode_element, encode_element};
+    use super::{ElementHeader, Length, RawElement, encode_element};
     use crate::core::{Tag, Vr};
     use crate::dictionary::tags;
-    use crate::encoding::byte_order::swap_word_size;
+    use crate::encoding::byte_order::{swap_word_size, swap_words};
     use crate::encoding::error::{DecodeError, EncodeError};
-    use crate::encoding::header::encode_element_header;
+    use crate::encoding::header::{decode_element_header, encode_element_header};
     use crate::encoding::implicit_vr::implicit_vr;
     use crate::encoding::reader::ByteReader;
     use crate::encoding::transfer_syntax::TransferSyntax;
@@ -169,6 +124,37 @@ mod tests {
     const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
     const BIG_ENDIAN: TransferSyntax = TransferSyntax::ExplicitVrBigEndian;
     const GE: TransferSyntax = TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData;
+
+    /// Decodes one data element from `reader` in the given `transfer_syntax` (PS3.5 §7.1.2, §7.1.3).
+    ///
+    /// The value borrows from the reader's buffer, except that the value of a binary VR read big
+    /// endian — from [`TransferSyntax::ExplicitVrBigEndian`], or Pixel Data from
+    /// [`TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData`], as
+    /// [`TransferSyntax::value_swap_size`] says — is copied and byte-swapped to little endian (PS3.5
+    /// §7.3, [`swap_words`]), so the returned element does not depend on the transfer syntax it
+    /// came from. Undefined-length values are rejected with
+    /// [`DecodeError::UndefinedLengthUnsupported`]; the streaming token reader in `dcmkit::parser` is
+    /// where sequences and fragments are handled.
+    fn decode_element<'a>(
+        reader: &mut ByteReader<'a>,
+        transfer_syntax: TransferSyntax,
+    ) -> Result<RawElement<'a>, DecodeError> {
+        let header = decode_element_header(reader, transfer_syntax)?;
+        let length = match header.length {
+            Length::Defined(n) => usize::try_from(n).map_err(|_| DecodeError::UnexpectedEof)?,
+            Length::Undefined => return Err(DecodeError::UndefinedLengthUnsupported),
+        };
+        let bytes = reader.read_bytes(length)?;
+        let word_size = transfer_syntax.value_swap_size(header.tag, header.vr);
+        let value = if word_size > 1 {
+            let mut owned = bytes.to_vec();
+            swap_words(word_size, &mut owned);
+            Cow::Owned(owned)
+        } else {
+            Cow::Borrowed(bytes)
+        };
+        Ok(RawElement::new(header.tag, header.vr, value))
+    }
 
     /// Encodes `(tag, value)` as Implicit VR Little Endian, taking the VR from the dictionary as
     /// a reader will (PS3.5 §7.1.3).

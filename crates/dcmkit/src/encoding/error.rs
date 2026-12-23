@@ -10,11 +10,9 @@ pub enum DecodeError {
     #[error("unknown VR code {0:?}")]
     UnknownVr([u8; 2]),
 
-    /// A value used the undefined length `0xFFFFFFFF` where it is not supported: [`decode_element`]
-    /// never does, and the streaming reader in `dcmkit::parser` allows it only for SQ, for UN
-    /// (PS3.5 §6.2.2), and for Pixel Data (7FE0,0010) in its encapsulated form (PS3.5 Annex A.4).
-    ///
-    /// [`decode_element`]: crate::encoding::decode_element
+    /// A value used the undefined length `0xFFFFFFFF` where it is not supported: the readers of
+    /// [`dcmkit::parser`](crate::parser) allow it only for SQ, for UN (PS3.5 §6.2.2), and for
+    /// Pixel Data (7FE0,0010) in its encapsulated form (PS3.5 Annex A.4).
     #[error("undefined length is only supported for SQ, UN, and encapsulated Pixel Data")]
     UndefinedLengthUnsupported,
 
@@ -62,7 +60,7 @@ pub enum EncodeError {
 
     /// The value is of odd length and its VR names no padding byte to round it up with (PS3.5
     /// §6.2 Table 6.2-1) — the fixed-size binary VRs, the word-and-wider streams, and SQ, whose
-    /// values are even by construction. See [`padding_for`](crate::encoding::padding_for).
+    /// values are even by construction. See [`Vr::padding`](crate::core::Vr::padding).
     #[error("value of VR {vr} has odd length {length} and no padding byte is defined for it")]
     OddLengthValue {
         /// The VR code of the offending element.

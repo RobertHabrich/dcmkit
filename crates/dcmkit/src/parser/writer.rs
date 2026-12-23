@@ -797,10 +797,11 @@ pub(in crate::parser) fn sop_uid<'s>(dataset: &'s Dataset<'_>, tag: Tag) -> Opti
 /// not such items. An Explicit VR frame carries the VR, and writes any of them as it is.
 ///
 /// # Errors
-/// Anything [`encode_element`] rejects — a value too long for its length field, or an odd-length
-/// value whose VR has no padding byte — plus [`EncodeError::NotASequenceVr`] for an element that
-/// holds items under a VR that cannot carry them, and [`EncodeError::ValueTooLong`] for a
-/// sequence or item whose encoded content exceeds 4 GiB. A value left unread, at any depth, is
+/// [`EncodeError::ValueTooLong`] for a value too long for its length field,
+/// [`EncodeError::OddLengthValue`] for one of odd length whose VR has no padding byte,
+/// [`EncodeError::NotASequenceVr`] for an element that holds items under a VR that cannot carry
+/// them, and [`EncodeError::ValueTooLong`] for a sequence or item whose encoded content exceeds
+/// 4 GiB. A value left unread, at any depth, is
 /// [`EncodeError::DeferredValue`] before anything is appended to `out`, and so is a data set, or an
 /// item at any depth, that was read in part ([`Dataset::unread_from`]) an
 /// [`EncodeError::PartlyRead`]: [`Dataset::clear_unread`] first has it encoded as it is. After

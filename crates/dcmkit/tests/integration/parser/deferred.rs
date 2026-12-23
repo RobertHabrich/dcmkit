@@ -9,8 +9,8 @@ use std::sync::LazyLock;
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::{
-    ByteOrder, DecodeError, EncodeOptions, RawElement, ReadLengths, SequenceLength, TransferSyntax,
-    WarningKind, encode_element, swap_value_bytes, uses_long_length_form,
+    ByteOrder, DecodeError, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax,
+    WarningKind, swap_value_bytes, uses_long_length_form,
 };
 use dcmkit::object::{
     DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Origin, SpecificCharacterSet,
@@ -22,6 +22,8 @@ use dcmkit::parser::{
     read_file_recovering_from, read_file_with, write_file,
 };
 use proptest::prelude::*;
+
+use crate::common::put_element;
 
 const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
 const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
@@ -174,17 +176,18 @@ fn part10(ts: TransferSyntax, dataset: &[u8]) -> Vec<u8> {
         uid.push(0);
     }
     let mut group = Vec::new();
-    let uid = RawElement::new(tags::TRANSFER_SYNTAX_UID, Vr::Ui, uid);
-    encode_element(&uid, EXPLICIT, &mut group).expect("encodes");
+    put_element(
+        tags::TRANSFER_SYNTAX_UID,
+        Vr::Ui,
+        &uid,
+        EXPLICIT,
+        &mut group,
+    );
     let mut out = vec![0; DicomFile::PREAMBLE_LEN];
     out.extend_from_slice(b"DICM");
     let group_length = length(&group).to_le_bytes();
-    let group_length = RawElement::new(
-        tags::FILE_META_INFORMATION_GROUP_LENGTH,
-        Vr::Ul,
-        &group_length[..],
-    );
-    encode_element(&group_length, EXPLICIT, &mut out).expect("encodes");
+    let tag = tags::FILE_META_INFORMATION_GROUP_LENGTH;
+    put_element(tag, Vr::Ul, &group_length, EXPLICIT, &mut out);
     out.extend_from_slice(&group);
     out.extend_from_slice(dataset);
     out
@@ -1298,9 +1301,14 @@ fn hostile_lengths_fail_before_any_read_of_them() {
 
     // Followed by an element of another group, the group ends there (PS3.10 §7.1), and is read
     // once its end is found.
-    let name = RawElement::new(tags::PATIENT_NAME, Vr::Pn, &b"DOE^JOHN"[..]);
     let mut dataset = Vec::new();
-    encode_element(&name, EXPLICIT, &mut dataset).expect("encodes");
+    put_element(
+        tags::PATIENT_NAME,
+        Vr::Pn,
+        b"DOE^JOHN",
+        EXPLICIT,
+        &mut dataset,
+    );
     let mut hostile = part10(EXPLICIT, &dataset);
     hostile[140..144].copy_from_slice(&huge.to_le_bytes());
     let mut source = Counting::new(Cursor::new(&hostile));

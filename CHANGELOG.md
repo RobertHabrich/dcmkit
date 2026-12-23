@@ -16,8 +16,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `dcmkit-dictionary`, `dcmkit-encoding`, `dcmkit-object`, `dcmkit-parser`, `dcmkit-iod`,
   `dcmkit-query`, `dcmkit-validate`, `dcmkit-deid`, `dcmkit-fileset`, `dcmkit-net` and
   `dcmkit-services` are gone. Who depended on `dcmkit` changes nothing: every `dcmkit::…` path and
-  both its features stay. Who depended on one of the others from git depends on `dcmkit` instead
-  and changes the paths, `dcmkit_<name>::…` to `dcmkit::<name>::…` (#815):
+  both its features stay, but for the items that #816 narrows (below). Who depended on one of the
+  others from git depends on `dcmkit` instead and changes the paths, `dcmkit_<name>::…` to
+  `dcmkit::<name>::…` (#815):
 
   | Before | Now |
   |--------|-----|
@@ -30,6 +31,16 @@ Each release names the edition of the DICOM standard its tables are generated fr
 
   `tokio` is a feature to switch on, as it always was in `dcmkit`; in `dcmkit-net` it was on by
   default. No feature of `dcmkit` is.
+- **encoding:** what was public only for the other library crates is private to the library
+  ([ADR 0009](docs/decisions/0009-one-library-crate.md), #816). What to use instead:
+
+  | No longer public | Use |
+  |------------------|-----|
+  | `ByteReader`, `decode_header`, `decode_element_header`, `decode_element`, `Header`, `RawElement`, `Length::from_raw` | `parser::TokenReader` for a stream of elements, `parser::read_file` for a file, `parser::read_file_with` and `ReadOptions::with_allow_raw` for a bare data set |
+  | `encode_element`, `encode_element_header`, `encode_header` | `parser::encode_dataset` with a `Dataset` of the elements; `object::DataElement::bytes(tag, vr, value)` makes an element from its raw value, as `DataElement::from(RawElement)` did |
+  | `inflate_measured`, `Inflated` | `inflate` for the bytes; where the deflate stream ends (`stream_len`) is no longer given |
+  | `padding_for` | `core::Vr::padding` |
+  | `swap_word_size`, `swap_words`, `TransferSyntax::value_swap_size` | `swap_value_bytes`, `TransferSyntax::value_byte_order`, or `parser::TokenReader::read_value_le` |
 - **services:** `storage::Instance::data_len` returns `Option<u64>`: `Some` with the length of
   the encoded data set for an instance made with `open`, `from_dataset` or `from_encoded`, and
   `None` for one made with the new `from_file`, whose data set is found only when it is sent.

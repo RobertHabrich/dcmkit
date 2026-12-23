@@ -291,9 +291,8 @@ impl<'a> TokenReader<'a> {
     ///
     /// Borrows the bytes like [`read_value`](Self::read_value) unless the value is a binary VR's
     /// stored big endian — in a big-endian stream, or Pixel Data under GE's private transfer
-    /// syntax, by 16-bit words whatever its VR ([`TransferSyntax::value_swap_size`]) — in which
-    /// case it is copied and byte-swapped (PS3.5 §7.3, [`swap_words`]). The result is the same
-    /// for a data set whichever byte order it was encoded in.
+    /// syntax, by 16-bit words whatever its VR — in which case it is copied and byte-swapped
+    /// (PS3.5 §7.3). The result is the same for a data set whichever byte order it was encoded in.
     pub fn read_value_le(&mut self) -> Result<Cow<'a, [u8]>, TokenError> {
         self.tokens.read_value_le()
     }

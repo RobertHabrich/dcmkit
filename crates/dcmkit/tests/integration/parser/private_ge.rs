@@ -8,8 +8,7 @@ use std::io::Cursor;
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::{
-    ByteOrder, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA, RawElement,
-    TransferSyntax, encode_element,
+    ByteOrder, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA, TransferSyntax,
 };
 use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta, Value};
 use dcmkit::parser::{
@@ -17,6 +16,8 @@ use dcmkit::parser::{
     transcode, write_file,
 };
 use proptest::prelude::*;
+
+use crate::common::put_element;
 
 const GE: TransferSyntax = TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData;
 const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
@@ -84,7 +85,7 @@ fn swapped(value: &[u8]) -> Vec<u8> {
 /// Little Endian, the Pixel Data values swapped, the sequence and its item of defined length.
 fn by_hand(pixels: &[u8], icon: &[u8]) -> Vec<u8> {
     let element = |tag: Tag, vr: Vr, value: &[u8], out: &mut Vec<u8>| {
-        encode_element(&RawElement::new(tag, vr, value), IMPLICIT, out).expect("encodes");
+        put_element(tag, vr, value, IMPLICIT, out);
     };
     let mut item = Vec::new();
     element(tags::ROWS, Vr::Us, &us(1), &mut item);

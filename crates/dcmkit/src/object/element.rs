@@ -125,10 +125,10 @@ impl Value<'_> {
 
 /// A data element of the object model: a tag, its VR, and a [`Value`] (PS3.5 §7.1).
 ///
-/// Unlike [`RawElement`], a sequence's items are decoded into nested [`Dataset`]s rather than
-/// kept as bytes, and encapsulated pixel data into its offset table and fragments. A sequence
-/// element normally has VR `SQ`; an element with VR `UN` and undefined length is also decoded as
-/// a sequence (PS3.5 §6.2.2) and keeps its VR `UN`.
+/// A sequence's items are decoded into nested [`Dataset`]s, not kept as bytes, and encapsulated
+/// pixel data into its offset table and fragments. A sequence element normally has VR `SQ`; an
+/// element with VR `UN` and undefined length is also decoded as a sequence (PS3.5 §6.2.2) and
+/// keeps its VR `UN`.
 ///
 /// The lifetime `'a` is that of the buffer the value may borrow from; see [`Value`].
 ///

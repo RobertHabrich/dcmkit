@@ -10,13 +10,15 @@ use std::sync::LazyLock;
 
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
-use dcmkit::encoding::{DecodeError, RawElement, TransferSyntax, encode_element};
+use dcmkit::encoding::{DecodeError, TransferSyntax};
 use dcmkit::object::{DataElement, Origin, Value};
 use dcmkit::parser::{
     EncodingPart, ErrorCode, ParseError, PathStep, ReadOptions, RecoveredFile, TagPath, Token,
     TokenError, TokenReader, read_file, read_file_recovering, read_file_with,
 };
 use proptest::prelude::*;
+
+use crate::common::put_element;
 
 /// Where the File Meta Information starts, after the File Preamble and `DICM` magic.
 const MAGIC_END: usize = 132;
@@ -390,25 +392,12 @@ fn part10(transfer_syntax: &str, dataset: &[u8]) -> (Vec<u8>, usize) {
         uid.push(0);
     }
     let explicit = TransferSyntax::ExplicitVrLittleEndian;
-    encode_element(
-        &RawElement::new(tags::TRANSFER_SYNTAX_UID, Vr::Ui, uid),
-        explicit,
-        &mut meta,
-    )
-    .expect("encodes");
+    put_element(tags::TRANSFER_SYNTAX_UID, Vr::Ui, &uid, explicit, &mut meta);
     let mut bytes = vec![0; 128];
     bytes.extend_from_slice(b"DICM");
     let group_length = u32::try_from(meta.len()).expect("fits").to_le_bytes();
-    encode_element(
-        &RawElement::new(
-            tags::FILE_META_INFORMATION_GROUP_LENGTH,
-            Vr::Ul,
-            group_length.to_vec(),
-        ),
-        explicit,
-        &mut bytes,
-    )
-    .expect("encodes");
+    let tag = tags::FILE_META_INFORMATION_GROUP_LENGTH;
+    put_element(tag, Vr::Ul, &group_length, explicit, &mut bytes);
     bytes.extend_from_slice(&meta);
     let start = bytes.len();
     bytes.extend_from_slice(dataset);
@@ -419,12 +408,13 @@ fn part10(transfer_syntax: &str, dataset: &[u8]) -> (Vec<u8>, usize) {
 fn explicit(elements: &[(Tag, Vr, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     for &(tag, vr, value) in elements {
-        encode_element(
-            &RawElement::new(tag, vr, value.to_vec()),
+        put_element(
+            tag,
+            vr,
+            value,
             TransferSyntax::ExplicitVrLittleEndian,
             &mut out,
-        )
-        .expect("encodes");
+        );
     }
     out
 }

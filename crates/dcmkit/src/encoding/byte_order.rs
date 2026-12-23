@@ -5,10 +5,9 @@ use crate::core::Vr;
 /// Every non-retired transfer syntax is little endian; only the retired Explicit VR Big Endian
 /// (PS3.5 Annex A.3) orders multi-byte binary values, tags and lengths most significant byte
 /// first, and GE's private transfer syntax the value of Pixel Data alone
-/// ([`TransferSyntax::value_byte_order`](crate::encoding::TransferSyntax::value_byte_order),
-/// [`swap_words`]). The library
-/// keeps values in **little-endian** order in memory: decoders that hand out owned bytes swap
-/// big-endian input on the way in (see [`swap_value_bytes`]).
+/// ([`TransferSyntax::value_byte_order`](crate::encoding::TransferSyntax::value_byte_order)). The
+/// library keeps values in **little-endian** order in memory: decoders that hand out owned bytes
+/// swap big-endian input on the way in (see [`swap_value_bytes`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ByteOrder {
     /// Least significant byte first.
@@ -50,16 +49,7 @@ pub fn swap_value_bytes(vr: Vr, value: &mut [u8]) {
 /// give: the Pixel Data of GE's private transfer syntax, 16-bit words whatever VR it is held as
 /// ([`TransferSyntax::value_swap_size`](crate::encoding::TransferSyntax::value_swap_size)). A
 /// trailing partial word is left untouched; a `word_size` of `0` or `1` changes nothing.
-///
-/// # Examples
-/// ```
-/// use dcmkit::encoding::swap_words;
-///
-/// let mut pixels = [1, 2, 3, 4, 5];
-/// swap_words(2, &mut pixels);
-/// assert_eq!(pixels, [2, 1, 4, 3, 5]);
-/// ```
-pub fn swap_words(word_size: usize, value: &mut [u8]) {
+pub(crate) fn swap_words(word_size: usize, value: &mut [u8]) {
     if word_size > 1 {
         for word in value.chunks_exact_mut(word_size) {
             word.reverse();
@@ -72,7 +62,7 @@ pub fn swap_words(word_size: usize, value: &mut [u8]) {
 /// that `swap_word_size(vr) > 1` tells whether a byte-order conversion changes anything. A VR
 /// added to a later edition is not swapped until it is listed here.
 #[must_use]
-pub const fn swap_word_size(vr: Vr) -> usize {
+pub(in crate::encoding) const fn swap_word_size(vr: Vr) -> usize {
     match vr {
         Vr::Us | Vr::Ss | Vr::Ow | Vr::At => 2,
         Vr::Ul | Vr::Sl | Vr::Fl | Vr::Of | Vr::Ol => 4,
