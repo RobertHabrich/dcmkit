@@ -67,7 +67,7 @@ mod vm;
 pub use dic::{DicError, DicErrorKind, DicPrivateDictionary, DicTagError};
 pub use generated::EDITION;
 pub use generated::{tags, uids};
-pub use private::{NoPrivateDictionary, PrivateDictionary, PrivateEntry};
+pub use private::{PrivateDictionary, PrivateEntry};
 pub use uid::{
     UidEntry, UidType, sop_class, sop_classes, transfer_syntax, transfer_syntaxes, uid,
     uid_by_keyword, uid_entries,

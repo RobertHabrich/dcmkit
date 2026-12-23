@@ -53,20 +53,9 @@ pub trait PrivateDictionary {
     }
 }
 
-/// The private dictionary that knows nothing — the default where a [`PrivateDictionary`] is
-/// optional.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct NoPrivateDictionary;
-
-impl PrivateDictionary for NoPrivateDictionary {
-    fn get(&self, _creator: &str, _group: u16, _offset: u8) -> Option<PrivateEntry<'_>> {
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{NoPrivateDictionary, PrivateDictionary, PrivateEntry};
+    use super::{PrivateDictionary, PrivateEntry};
     use crate::core::{Tag, Vr};
     use crate::dictionary::Vm;
 
@@ -130,17 +119,6 @@ mod tests {
         assert!(
             dict.get_tag("ACME 1.0", Tag::new(0x0008, 0x1001)).is_none(),
             "public tag"
-        );
-    }
-
-    #[test]
-    fn the_empty_dictionary_knows_nothing() {
-        // Covers: REQ-CORE-0002
-        assert!(NoPrivateDictionary.get("ACME 1.0", 0x0009, 0x01).is_none());
-        assert!(
-            NoPrivateDictionary
-                .get_tag("ACME 1.0", Tag::new(0x0009, 0x1001))
-                .is_none()
         );
     }
 }
