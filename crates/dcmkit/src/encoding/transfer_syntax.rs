@@ -116,7 +116,7 @@ pub enum TransferSyntax {
     /// Endian through and through (PS3.5 §6.2.2) and so not swapped. Decoders normalize that
     /// value to little endian, as they do Explicit VR Big Endian values, and encoders swap it
     /// back, by 16-bit words whatever VR it is held as
-    /// ([`value_byte_order`](Self::value_byte_order), [`value_swap_size`](Self::value_swap_size)).
+    /// ([`value_byte_order`](Self::value_byte_order)).
     PrivateGeImplicitVrLittleEndianBigEndianPixelData,
     /// One of the encapsulated transfer syntaxes of PS3.5 Annex A.4 (see [`ENCAPSULATED`]):
     /// data elements are Explicit VR Little Endian and the Pixel Data (7FE0,0010) is encoded as
@@ -199,7 +199,8 @@ impl TransferSyntax {
     /// [`byte_order`](Self::byte_order), except that the value of Pixel Data (7FE0,0010) is big
     /// endian under
     /// [`PrivateGeImplicitVrLittleEndianBigEndianPixelData`](Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData).
-    /// [`value_swap_size`](Self::value_swap_size) says by which word size it is swapped.
+    /// That Pixel Data is swapped by 16-bit words whatever its VR; every other value by the word
+    /// size of its VR, as [`swap_value_bytes`](crate::encoding::swap_value_bytes) does.
     ///
     /// # Examples
     /// ```
@@ -231,22 +232,8 @@ impl TransferSyntax {
     /// [`PrivateGeImplicitVrLittleEndianBigEndianPixelData`](Self::PrivateGeImplicitVrLittleEndianBigEndianPixelData)
     /// is 16-bit words whatever VR it is held as, OB and UN included, so `2`. A trailing partial
     /// word is left as it is ([`swap_words`](crate::encoding::swap_words)).
-    ///
-    /// # Examples
-    /// ```
-    /// use dcmkit::core::Vr;
-    /// use dcmkit::dictionary::tags;
-    /// use dcmkit::encoding::TransferSyntax;
-    ///
-    /// let ge = TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData;
-    /// assert_eq!(ge.value_swap_size(tags::PIXEL_DATA, Vr::Ob), 2);
-    /// assert_eq!(ge.value_swap_size(tags::ROWS, Vr::Us), 1);
-    /// let big = TransferSyntax::ExplicitVrBigEndian;
-    /// assert_eq!(big.value_swap_size(tags::PIXEL_DATA, Vr::Ob), 1);
-    /// assert_eq!(big.value_swap_size(tags::ROWS, Vr::Us), 2);
-    /// ```
     #[must_use]
-    pub const fn value_swap_size(self, tag: Tag, vr: Vr) -> usize {
+    pub(crate) const fn value_swap_size(self, tag: Tag, vr: Vr) -> usize {
         match self.value_byte_order(tag) {
             ByteOrder::LittleEndian => 1,
             ByteOrder::BigEndian
@@ -306,7 +293,7 @@ mod tests {
     use super::{
         ENCAPSULATED, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA, TransferSyntax,
     };
-    use crate::core::Tag;
+    use crate::core::{Tag, Vr};
     use crate::dictionary::{tags, transfer_syntax, uids};
     use crate::encoding::byte_order::ByteOrder;
 
@@ -532,6 +519,17 @@ mod tests {
             assert_eq!(ts.value_byte_order(tags::PATIENT_NAME), ts.byte_order());
             assert!(!ts.is_private(), "{ts:?}");
         }
+    }
+
+    #[test]
+    fn a_value_is_swapped_by_the_word_of_its_vr_but_for_the_private_pixel_data() {
+        // Covers: REQ-ENC-0017
+        let ge = TransferSyntax::PrivateGeImplicitVrLittleEndianBigEndianPixelData;
+        assert_eq!(ge.value_swap_size(tags::PIXEL_DATA, Vr::Ob), 2);
+        assert_eq!(ge.value_swap_size(tags::ROWS, Vr::Us), 1);
+        let big = TransferSyntax::ExplicitVrBigEndian;
+        assert_eq!(big.value_swap_size(tags::PIXEL_DATA, Vr::Ob), 1);
+        assert_eq!(big.value_swap_size(tags::ROWS, Vr::Us), 2);
     }
 
     #[test]

@@ -16,7 +16,7 @@ use crate::encoding::error::EncodeError;
 /// byte for `vr` — the fixed-size binary VRs, the word-and-wider streams OW, OL, OV, OF and OD,
 /// and SQ, whose values are even by construction. An odd length there is a malformed value, not
 /// something to round up.
-pub fn padding_for(vr: Vr, value_length: usize) -> Result<Option<u8>, EncodeError> {
+pub(crate) fn padding_for(vr: Vr, value_length: usize) -> Result<Option<u8>, EncodeError> {
     if value_length.is_multiple_of(2) {
         return Ok(None);
     }

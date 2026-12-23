@@ -1598,7 +1598,9 @@ mod tests {
                 }
             };
             for (value, vr) in values {
-                let swapped = crate::encoding::swap_word_size(vr) > 1;
+                let mut word = [1, 2, 3, 4, 5, 6, 7, 8];
+                crate::encoding::swap_value_bytes(vr, &mut word);
+                let swapped = word != [1, 2, 3, 4, 5, 6, 7, 8];
                 assert_eq!(
                     matches!(value, Cow::Owned(_)),
                     swapped,

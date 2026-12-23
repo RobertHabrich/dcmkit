@@ -27,8 +27,6 @@ const INITIAL_CAPACITY_CAP: usize = 16 * 1024 * 1024;
 /// as soon as its output passes `max_len`: the buffer never grows beyond `max_len + 1` bytes, so
 /// hostile input cannot claim more memory than the caller allows.
 ///
-/// [`inflate_measured`] also tells where in `deflated` the stream ends.
-///
 /// [`TransferSyntax::DeflatedExplicitVrLittleEndian`]: crate::encoding::TransferSyntax::DeflatedExplicitVrLittleEndian
 pub fn inflate(deflated: &[u8], max_len: usize) -> Result<Vec<u8>, DecodeError> {
     inflate_measured(deflated, max_len).map(|inflated| inflated.bytes)
@@ -38,14 +36,14 @@ pub fn inflate(deflated: &[u8], max_len: usize) -> Result<Vec<u8>, DecodeError> 
 /// took.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Inflated {
+pub(crate) struct Inflated {
     /// The inflated bytes: what [`inflate`] returns.
-    pub bytes: Vec<u8>,
+    pub(crate) bytes: Vec<u8>,
     /// How many bytes of the input the `deflate` stream occupies, from its start up to and
     /// including the last byte of its final block (RFC 1951 §3.2.3): where in the input the
     /// stream ends, and whatever follows it — the NULL byte that pads a stream of odd length
     /// (PS3.5 Annex A.5), or anything else — starts. 0 for empty input.
-    pub stream_len: usize,
+    pub(crate) stream_len: usize,
 }
 
 /// Inflates a raw `deflate` stream as [`inflate`] does, and also measures it: the result's
@@ -56,23 +54,7 @@ pub struct Inflated {
 ///
 /// # Errors
 /// Those of [`inflate`], in the same cases.
-///
-/// # Examples
-/// ```
-/// use dcmkit::encoding::{deflate, inflate_measured};
-///
-/// let stream = deflate(b"DICOM data set");
-/// let mut padded = stream.clone();
-/// if padded.len() % 2 == 1 {
-///     padded.push(0); // the NULL pad of PS3.5 Annex A.5
-/// }
-/// let inflated = inflate_measured(&padded, 1024)?;
-/// assert_eq!(inflated.bytes, b"DICOM data set");
-/// assert_eq!(inflated.stream_len, stream.len(), "the pad is not part of the stream");
-/// assert!(padded[inflated.stream_len..].iter().all(|&b| b == 0));
-/// # Ok::<(), dcmkit::encoding::DecodeError>(())
-/// ```
-pub fn inflate_measured(deflated: &[u8], max_len: usize) -> Result<Inflated, DecodeError> {
+pub(crate) fn inflate_measured(deflated: &[u8], max_len: usize) -> Result<Inflated, DecodeError> {
     if deflated.is_empty() {
         return Ok(Inflated {
             bytes: Vec::new(),

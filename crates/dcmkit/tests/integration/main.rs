@@ -7,6 +7,9 @@
 //! - `features`, which reads the manifest: it runs `cargo tree` with other features than those the
 //!   tests are built with.
 
+#[path = "../common/mod.rs"]
+mod common;
+
 mod deid {
     mod clean_structured_content;
     mod content_references;

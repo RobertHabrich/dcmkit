@@ -10,6 +10,8 @@
 // A global allocator can only be written with `unsafe`; it forwards to `System` unchanged.
 #![allow(unsafe_code)]
 
+mod common;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::Cursor;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,10 +19,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
-use dcmkit::encoding::{Length, RawElement, TransferSyntax, encode_element};
+use dcmkit::encoding::{Length, TransferSyntax};
 use dcmkit::object::json::JsonDecoder;
 use dcmkit::object::{DataElement, Dataset, SpecificCharacterSet};
 use dcmkit::parser::{ReadOptions, Token, TokenReader, read_file, read_file_from};
+
+use common::put_element;
 
 /// Wraps the system allocator and totals the bytes handed out.
 struct CountingAllocator;
@@ -65,18 +69,24 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 /// Builds a data set with a few small header elements and `pixel_data_len` bytes of (7FE0,0010).
 fn build_large_dataset(pixel_data_len: usize) -> Vec<u8> {
     let elements = [
-        RawElement::new(
+        (
             tags::SOP_CLASS_UID,
             Vr::Ui,
-            format!("{}\0", uids::CT_IMAGE_STORAGE).into_bytes(),
+            uids::CT_IMAGE_STORAGE.as_bytes().to_vec(),
         ),
-        RawElement::new(tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()),
-        RawElement::new(tags::ROWS, Vr::Us, 512_u16.to_le_bytes().to_vec()),
-        RawElement::new(tags::PIXEL_DATA, Vr::Ow, vec![0x5A; pixel_data_len]),
+        (tags::PATIENT_NAME, Vr::Pn, b"DOE^JOHN".to_vec()),
+        (tags::ROWS, Vr::Us, 512_u16.to_le_bytes().to_vec()),
+        (tags::PIXEL_DATA, Vr::Ow, vec![0x5A; pixel_data_len]),
     ];
     let mut buf = Vec::with_capacity(pixel_data_len + 128);
-    for element in &elements {
-        encode_element(element, TransferSyntax::ExplicitVrLittleEndian, &mut buf).expect("encodes");
+    for (tag, vr, value) in &elements {
+        put_element(
+            *tag,
+            *vr,
+            value,
+            TransferSyntax::ExplicitVrLittleEndian,
+            &mut buf,
+        );
     }
     buf
 }
@@ -155,18 +165,13 @@ fn reading_values_borrows_instead_of_copying() {
 fn part10_file(dataset: &[u8]) -> Vec<u8> {
     let explicit = TransferSyntax::ExplicitVrLittleEndian;
     let mut group = Vec::new();
-    let uid = format!("{}\0", uids::EXPLICIT_VR_LITTLE_ENDIAN).into_bytes();
-    let uid = RawElement::new(tags::TRANSFER_SYNTAX_UID, Vr::Ui, uid);
-    encode_element(&uid, explicit, &mut group).expect("encodes");
+    let uid = uids::EXPLICIT_VR_LITTLE_ENDIAN.as_bytes();
+    put_element(tags::TRANSFER_SYNTAX_UID, Vr::Ui, uid, explicit, &mut group);
     let mut out = vec![0; 128];
     out.extend_from_slice(b"DICM");
     let length = u32::try_from(group.len()).expect("fits").to_le_bytes();
-    let length = RawElement::new(
-        tags::FILE_META_INFORMATION_GROUP_LENGTH,
-        Vr::Ul,
-        &length[..],
-    );
-    encode_element(&length, explicit, &mut out).expect("encodes");
+    let tag = tags::FILE_META_INFORMATION_GROUP_LENGTH;
+    put_element(tag, Vr::Ul, &length, explicit, &mut out);
     out.extend_from_slice(&group);
     out.extend_from_slice(dataset);
     out

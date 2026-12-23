@@ -26,7 +26,7 @@ pub enum Length {
 impl Length {
     /// Interprets a raw 4-byte length field, mapping `0xFFFFFFFF` to [`Length::Undefined`].
     #[must_use]
-    pub const fn from_raw(raw: u32) -> Self {
+    pub(in crate::encoding) const fn from_raw(raw: u32) -> Self {
         if raw == UNDEFINED_LENGTH {
             Self::Undefined
         } else {
@@ -61,7 +61,7 @@ pub struct ElementHeader {
 /// A decoded header: either a data element's, or one of the item and delimitation tags that
 /// structure sequences and encapsulated pixel data (PS3.5 §7.5, Table 7.5-3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Header {
+pub(crate) enum Header {
     /// A data element's tag, VR, and length; its value follows.
     Element(ElementHeader),
     /// An Item (FFFE,E000) with the length of its content, or undefined length terminated by an
@@ -82,7 +82,7 @@ pub enum Header {
 /// a delimitation item whose length is not zero is rejected with
 /// [`DecodeError::DelimiterWithLength`]. Everything else is a data element header, decoded as by
 /// [`decode_element_header`].
-pub fn decode_header(
+pub(crate) fn decode_header(
     reader: &mut ByteReader<'_>,
     transfer_syntax: TransferSyntax,
 ) -> Result<Header, DecodeError> {
@@ -119,7 +119,7 @@ pub fn decode_header(
 ///
 /// Whether `length` fits the remaining input is not checked here; the caller reads or skips the
 /// value and gets [`DecodeError::UnexpectedEof`] if it does not.
-pub fn decode_element_header(
+pub(crate) fn decode_element_header(
     reader: &mut ByteReader<'_>,
     transfer_syntax: TransferSyntax,
 ) -> Result<ElementHeader, DecodeError> {
@@ -171,7 +171,7 @@ fn decode_element_header_after_tag(
 /// # Errors
 /// Whatever [`encode_element_header`] rejects for a data element header, and
 /// [`EncodeError::ValueTooLong`] for an item whose length a reader would take for undefined.
-pub fn encode_header(
+pub(crate) fn encode_header(
     header: &Header,
     transfer_syntax: TransferSyntax,
     out: &mut Vec<u8>,
@@ -207,7 +207,7 @@ pub fn encode_header(
 ///   transfer syntax with a short-form VR, which has no field wide enough to express it. The VRs
 ///   that may carry an undefined length — SQ, UN and the OB of encapsulated Pixel Data (PS3.5
 ///   §7.5, §6.2.2, Annex A.4) — all use the long form.
-pub fn encode_element_header(
+pub(crate) fn encode_element_header(
     header: &ElementHeader,
     transfer_syntax: TransferSyntax,
     out: &mut Vec<u8>,
