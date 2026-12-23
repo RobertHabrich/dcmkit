@@ -255,7 +255,8 @@ jobs:
       - run: cargo test --doc --all-features
       # A plain build, as the doc tests above: not part of the coverage.
       - name: Tests of net, dcmkit without features
-        run: cargo test -p dcmkit --lib --tests net::
+        # Quoted: a plain scalar cannot end in a colon.
+        run: "cargo test -p dcmkit --lib --tests net::"
       - name: Doc tests, dcmkit without features
         run: cargo test -p dcmkit --doc
       - run: cargo llvm-cov report --lcov --output-path lcov.info
