@@ -12,6 +12,10 @@ macro_rules! codes {
         /// so does decoding. An `Other` built by hand with the code of a named variant is sent
         /// as that code and received as the named variant, but is not equal to it.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[expect(
+            clippy::exhaustive_enums,
+            reason = "PS3.8 §9.3.4 and §9.3.8 list the codes, and `Other` holds any other"
+        )]
         pub enum $name {
             $($(#[$variant_meta])* $variant,)+
             /// A code the standard reserves or does not define.
@@ -106,6 +110,10 @@ codes! {
 
 /// The Source of an A-ASSOCIATE-RJ PDU with the Reason/Diag. that belongs to it (PS3.8 §9.3.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "PS3.8 §9.3.4 has three sources, and `Other` holds any other code"
+)]
 pub enum RejectSource {
     /// 1, DICOM UL service-user: the application.
     ServiceUser(UserRejectReason),
@@ -150,6 +158,10 @@ impl RejectSource {
 
 /// An A-ABORT PDU (PS3.8 §9.3.8): who aborted the association, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "PS3.8 §9.3.8 has two sources, and `Other` holds any other code"
+)]
 pub enum Abort {
     /// 0, DICOM UL service-user: the application. It has no reason: the field is not significant
     /// then, sent as 0 and not tested when received.

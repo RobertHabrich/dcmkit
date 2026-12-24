@@ -86,6 +86,7 @@ const SHORT_PDU_LEN: u32 = 4;
 
 /// The type of a PDU (PS3.8 §9.3.2 to §9.3.8). Displayed by its name in the standard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(clippy::exhaustive_enums, reason = "PS3.8 §9.3.1 has seven PDUs")]
 pub enum PduType {
     /// A-ASSOCIATE-RQ, 01H.
     AssociateRq,
@@ -153,6 +154,7 @@ impl fmt::Display for PduType {
 /// The fragments of a P-DATA-TF PDU borrow from the buffer they were decoded from. The other
 /// PDUs borrow nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(clippy::exhaustive_enums, reason = "PS3.8 §9.3.1 has seven PDUs")]
 pub enum Pdu<'a> {
     /// A-ASSOCIATE-RQ: a request for an association.
     AssociateRq(AssociateRq),
@@ -267,6 +269,10 @@ impl AssociateAc {
 
 /// An A-ASSOCIATE-RJ PDU (PS3.8 §9.3.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "the PDU has a Result, and a Source with its Reason/Diag. (PS3.8 §9.3.4)"
+)]
 pub struct AssociateRj {
     /// Whether the rejection is permanent.
     pub result: RejectResult,
@@ -276,6 +282,10 @@ pub struct AssociateRj {
 
 /// A P-DATA-TF PDU (PS3.8 §9.3.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "the PDU has a list of these items and nothing else (PS3.8 §9.3.5)"
+)]
 pub struct PData<'a> {
     /// The Presentation Data Value Items, in order. A decoded PDU has at least one, and
     /// [`encode`] demands it.
@@ -286,6 +296,10 @@ pub struct PData<'a> {
 ///
 /// Its `Debug` output shows only the length of the data, which may be patient data.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "the item has a presentation context ID and a value (PS3.8 §9.3.5.1)"
+)]
 pub struct RawPdv<'a> {
     /// The presentation context of the data, as received: conformant IDs are odd.
     pub context_id: u8,
@@ -308,6 +322,10 @@ impl fmt::Debug for RawPdv<'_> {
 /// Its `Debug` output shows only the length of the value: the User Information item may hold a
 /// password (PS3.7 Annex D.3.3.7).
 #[derive(Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "every item has a type, a length and a value (PS3.8 §9.3.2)"
+)]
 pub struct RawItem {
     /// The Item-type, which may be one the standard does not define.
     pub item_type: u8,

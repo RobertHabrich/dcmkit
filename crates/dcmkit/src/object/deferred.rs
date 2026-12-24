@@ -24,6 +24,10 @@ const INITIAL_CAPACITY_CAP: u32 = 64 * 1024;
 /// # Ok::<(), std::io::Error>(())
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "a range is where it starts and how long it is"
+)]
 pub struct ByteRange {
     /// The offset of the value's first byte in the source.
     pub offset: u64,

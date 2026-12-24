@@ -25,6 +25,7 @@ use crate::net::text::Text;
 ///
 /// `Debug` and `Display` show a malformed name escaped, and its first 64 bytes at most.
 #[derive(Clone, PartialEq, Eq, Hash)]
+#[expect(clippy::exhaustive_enums, reason = "a name received is a UID or not")]
 pub enum Name {
     /// A well-formed UID.
     Valid(Uid),

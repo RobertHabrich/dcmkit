@@ -54,6 +54,10 @@ pub struct Acceptor {
     clippy::large_enum_variant,
     reason = "there is one per association, and it is soon taken apart"
 )]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "an association is accepted or rejected (PS3.8 §7.1.1.7)"
+)]
 pub enum Answer {
     /// The association is accepted, each presentation context on its own.
     Accept(AssociationAccept),

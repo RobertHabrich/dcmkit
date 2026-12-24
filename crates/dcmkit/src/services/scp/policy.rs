@@ -83,6 +83,10 @@ impl<P: AcceptancePolicy> AcceptancePolicy for Arc<P> {
 /// The default [`AcceptancePolicy`]: it accepts every association, as the
 /// [`ContextSelector`] has answered it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "it has nothing to configure, and is named as a value"
+)]
 pub struct AcceptAll;
 
 impl AcceptancePolicy for AcceptAll {
@@ -238,6 +242,10 @@ impl<C: ContextSelector> ContextSelector for Arc<C> {
 /// one that proposes none of our transfer syntaxes with transfer-syntaxes-not-supported (PS3.8
 /// §9.3.3.2).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "it has nothing to configure, and is named as a value"
+)]
 pub struct OursFirst;
 
 impl ContextSelector for OursFirst {

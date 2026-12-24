@@ -498,6 +498,10 @@ pub enum DateTimeConversionError {
 /// The parts below the precision are dropped, truncated and never rounded: `23:59:59.9999999`
 /// at [`Second`](TimePrecision::Second) is `235959`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the components of a TM value (PS3.5 Table 6.2-1)"
+)]
 pub enum TimePrecision {
     /// `HH`.
     Hour,
@@ -515,6 +519,10 @@ pub enum TimePrecision {
 /// The parts below the precision are dropped, truncated and never rounded: `2024-12-31
 /// 23:59:59.9999999` at [`Day`](DateTimePrecision::Day) is `20241231`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the components of a DT value (PS3.5 Table 6.2-1)"
+)]
 pub enum DateTimePrecision {
     /// `YYYY`.
     Year,

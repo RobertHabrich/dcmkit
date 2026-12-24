@@ -149,6 +149,10 @@ impl fmt::Display for Place {
 
 /// What to send to a peer whose associate PDU is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a peer is refused with an A-ASSOCIATE-RJ (PS3.8 §9.3.4) or an A-ABORT PDU (PS3.8 §9.3.8)"
+)]
 pub enum Reply {
     /// An A-ASSOCIATE-RJ PDU: the request is understood, and declined.
     Reject(AssociateRj),

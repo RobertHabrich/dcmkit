@@ -19,6 +19,10 @@ use crate::object::encapsulated::EncapsulatedPixelData;
 
 /// The kind of a JSON value (RFC 8259 §3), as [`Malformed::WrongType`] reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the kinds of value JSON has (RFC 8259 §3)"
+)]
 pub enum JsonKind {
     /// An object, `{…}`.
     Object,

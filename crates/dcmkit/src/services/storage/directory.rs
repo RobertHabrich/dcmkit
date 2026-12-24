@@ -239,6 +239,10 @@ impl Naming for std::sync::Arc<dyn Naming> {
 /// [`Stored::malformed_sop_instance`] reports it. Any other malformed UID is refused with
 /// Invalid SOP Instance, 0117H (PS3.7 §C.5.12), and nothing is written.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "it has nothing to configure, and is named as a value"
+)]
 pub struct SopInstanceUid;
 
 impl Naming for SopInstanceUid {

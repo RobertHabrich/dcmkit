@@ -9,6 +9,7 @@ use crate::net::negotiation::item_type;
 /// What [`decode`] found at the front of a buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[must_use]
+#[expect(clippy::exhaustive_enums, reason = "the PDU is all there or it is not")]
 pub enum Decoded<'a> {
     /// A whole PDU.
     Pdu {

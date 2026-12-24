@@ -9,6 +9,7 @@ use crate::net::pdu::{Abort, AbortReason};
 ///
 /// It is for logs and diagnostics: the [`Step`] spells out what to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(clippy::exhaustive_enums, reason = "the actions of PS3.8 §9.2.2")]
 pub enum Action {
     /// AE-1: open the transport connection.
     Ae1,
@@ -108,6 +109,10 @@ impl fmt::Display for Action {
 /// `Indicate…` and `Confirm…` tell the application something: an indication is news from the
 /// peer or the provider, a confirmation answers the application's own request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "what the actions of PS3.8 §9.2.2 do; a caller that overlooks an effect is wrong"
+)]
 pub enum Effect {
     /// Open a transport connection to the peer. The outcome is [`Event::TransportOpened`] or
     /// [`Event::TransportClosed`].
