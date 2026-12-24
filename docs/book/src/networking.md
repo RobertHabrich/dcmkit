@@ -69,10 +69,12 @@ The example is a `storescp` with two things of the application's own:
   ordinary method, not an `async` one (ADR 0007); a closure of the same signature is one too.
   What names a file comes from the peer, and `SafePath` refuses what would leave the directory;
   both refusals convert into the response, so `?` answers with it: Invalid SOP Instance, 0117H,
-  for a malformed UID, Processing failure, 0110H, for a path that is not safe.
+  for a UID that cannot name a file, Processing failure, 0110H, for a path that is not safe.
   `NamingInput::sop_instance_text` is the UID as text, a malformed one too where it is still
-  digits and periods, 64 at most, as the default policy `SopInstanceUid` names files: by its
-  bytes, `.dcm` after them. `Stored::malformed_sop_instance` says why such a UID is malformed.
+  digits and periods, 64 at most, so the policy refuses no UID that the default one,
+  `SopInstanceUid`, stores, and gives the file the same name: the UID's bytes, `.dcm` after them.
+  `Stored::malformed_sop_instance` says why such a UID is malformed. A policy that is to refuse
+  every malformed UID takes `NamingInput::sop_instance_uid` instead.
 - a *handler*, `Archive`, that stores each instance with `Directory::write`, which writes the file
   as `Directory` does and says where, as `Stored`, and then hands the path of each new file to the
   rest of the application through a channel, as `storescp --exec-on-reception` hands it to a
@@ -109,7 +111,7 @@ struct BySender;
 
 impl Naming for BySender {
     fn name(&self, input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
-        let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+        let file_name = format!("{}.dcm", input.sop_instance_text()?);
         Ok(SafePath::from_components([input.calling_ae_title.as_str(), &file_name])?)
     }
 }
@@ -239,7 +241,7 @@ use dcmkit::services::storage::{Directory, NamingInput, SafePath, StoreResponse}
 
 // `<Study Instance UID>/<SOP Instance UID>.dcm`, as `storescp --sort-on-study-uid`.
 let by_study = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
-    let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+    let file_name = format!("{}.dcm", input.sop_instance_text()?);
     let study = input.attributes.uid(tags::STUDY_INSTANCE_UID);
     let folder = study.as_ref().map_or("unsorted", |uid| uid.as_str());
     Ok(SafePath::from_components([folder, &file_name])?)

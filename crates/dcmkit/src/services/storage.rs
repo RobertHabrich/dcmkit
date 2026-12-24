@@ -31,11 +31,11 @@
 //!   or a closure, also as a `Box<dyn Naming>` or an `Arc<dyn Naming>`.
 //!   What names a file comes from the peer, and is untrusted: every path is a [`SafePath`],
 //!   whose components cannot leave the directory, nor name a device. A policy refuses with `?`:
-//!   [`NamingInput::sop_instance_uid`] gives Invalid SOP Instance, 0117H, for a malformed UID,
-//!   and a [`SafePathError`] converts into Processing failure, 0110H. The default names a file
-//!   by [`NamingInput::sop_instance_text`], which also gives a malformed UID that is still UI
-//!   text, digits and periods (PS3.5 Table 6.2-1), as received; [`Stored::malformed_sop_instance`]
-//!   reports it.
+//!   [`NamingInput::sop_instance_text`], by which the default names a file, gives the UID as
+//!   received, a malformed one too where it is still UI text, 1 to 64 digits and periods
+//!   (PS3.5 Table 6.2-1), which [`Stored::malformed_sop_instance`] reports, and Invalid SOP
+//!   Instance, 0117H, for any other; [`NamingInput::sop_instance_uid`] gives that for every
+//!   malformed UID; and a [`SafePathError`] converts into Processing failure, 0110H.
 //!   [`Directory::with_attributes`] has top-level attributes of the data set read before naming,
 //!   such as the Study Instance UID of a sort by study, bounded by a limit, and given to the
 //!   policy as [`Attributes`], whose read may be [`CutShort`].
