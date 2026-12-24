@@ -16,7 +16,7 @@
 //! | [`iod`] | The IODs of PS3.3 with their modules and attributes, the IOD of each storage SOP Class (`iod_for_sop_class`), and the levels and keys of the Query/Retrieve Information Models (`query`) |
 //! | [`query`] | Queries of the Query/Retrieve Service Class, without the network: the Patient and Study Root models and their levels (`Model`, `Level`), typed matching keys read from and written to Identifiers (`Query`, `Key`, `Matching`), and a matcher that applies a query to a data set and builds the response (`Query::matches`, `Query::response`) |
 //! | [`validate`] | Validation of a data set or file against the IOD of its SOP Class (`validate`, `validate_file`), with findings by rule, severity and tag path, as JSON too |
-//! | [`deid`] | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`) and per SR concept name (`content_rules_for`), and the safe private attributes (`safe_private_tag`) |
+//! | [`deid`] | De-identification by PS3.15's Basic Application Level Confidentiality Profile and its options, except the two that alter pixel data (`Deidentifier`, `Profile`), in memory or through the minimal-change edit, which keeps a file's defects (`deidentify_bytes`), with replacements consistent across a run (`Mapping`); the actions per attribute (`action_for`) and per SR concept name (`content_rules_for`), and the safe private attributes (`safe_private_tag`) |
 //! | [`fileset`] | File-sets: the directory records of a DICOMDIR filled from the instances of a set of files, by the record types and keys of PS3.3 Annex F (`FileSetBuilder`), and the record type of each SOP Class (`record_type_for_sop_class`) |
 //! | [`net`] | The network protocol of PS3.7 and PS3.8: the PDUs, the negotiation of associations (`negotiation::Acceptor`), the state machine of the DICOM Upper Layer, the DIMSE-C command sets and their fragments, without any I/O; with the feature `tokio`, associations over tokio as requestor and acceptor (`association::Association`), and a server of many at once (`server::Server`) |
 //! | `services` | With the feature `tokio`: the service classes of PS3.4 over those associations, as SCU and SCP; the frame of an SCP (`scp::Scp`, with its `Service`, `AcceptancePolicy` and `ContextSelector` hooks), the Verification Service Class, C-ECHO (`verification::echo`, `verification::Verification`), and the Storage Service Class as SCU, which sends stored data sets unchanged (`storage::Instance`, `storage::store`, `storage::StoreScu`), and as SCP, which gives received instances to an asynchronous handler (`storage::Storage`, `storage::StoreHandler`), by default one that writes Part-10 files (`storage::Directory`); C-FIND of the Query/Retrieve Service Class as SCU, which streams the matches (`query_retrieve::find`, `query_retrieve::FindRun`), and as SCP, which gives typed queries to an asynchronous handler (`query_retrieve::Find`, `query_retrieve::FindHandler`), by default one that matches records in memory (`query_retrieve::Records`); C-MOVE as SCU, which streams the progress of the sub-operations (`query_retrieve::move_to`, `query_retrieve::MoveRun`), and as SCP, which sends the instances an asynchronous handler names to the destination an AE registry resolves (`query_retrieve::Move`, `query_retrieve::RetrieveHandler`, `query_retrieve::AeRegistry`); C-GET as SCU, which gives the instances received on the same association to the Storage SCP's handler (`query_retrieve::get`, `query_retrieve::GetRun`, `query_retrieve::GetContexts`), and as SCP, which sends those an asynchronous handler names back on it, converting between Explicit and Implicit VR Little Endian where the peer accepted only the other (`query_retrieve::Get`, `query_retrieve::Conversion`) |
@@ -35,8 +35,9 @@
 //!   reads and writes files has no async runtime among its dependencies.
 //!
 //! The [user guide](https://roberthabrich.github.io/dcmkit/) walks through reading, inspecting,
-//! building and writing files; these [API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/)
-//! are published beside it, from `main`.
+//! building and writing files. The guide and the
+//! [API docs beside it](https://roberthabrich.github.io/dcmkit/api/dcmkit/) are those of the
+//! repository's `main` branch, which can be ahead of the release you use.
 //!
 //! # Examples
 //!
@@ -78,3 +79,8 @@ pub mod query;
 #[cfg(feature = "tokio")]
 pub mod services;
 pub mod validate;
+
+/// The example of the package's README, compiled and run as a doc test.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

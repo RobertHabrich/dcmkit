@@ -1,12 +1,18 @@
 [package]
 name = "dcmkit-cli"
-version = "0.0.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-authors.workspace = true
-description = "The dcmkit command: prints the elements of a DICOM file (dump), converts one between the uncompressed transfer syntaxes or writes one from the DICOM JSON Model (conv), validates files against the IOD of their SOP Class (validate), verifies that a DICOM application entity answers a C-ECHO (echo), answers C-ECHO requests as a Verification SCP and stores the instances it receives as a Storage SCP (listen), tells which presentation contexts and negotiation items a DICOM application entity accepts (probe), sends files to one by C-STORE (store), queries one by C-FIND (find), and retrieves from one by C-MOVE (move) and C-GET (get)."
+homepage.workspace = true
+description = "The dcmkit command: dump, convert and validate DICOM files, and test, query and exchange files with DICOM nodes (C-ECHO, C-STORE, C-FIND, C-MOVE, C-GET)."
+documentation = "https://roberthabrich.github.io/dcmkit/"
+readme = "README.md"
+keywords = ["dicom", "medical-imaging", "healthcare", "pacs", "cli"]
+categories = ["command-line-utilities", "science"]
+# What is published. Not the tests: some need the conformance corpus.
+include = ["/src", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
 
 # Argument handling and I/O only: the listing is `dcmkit::object::listing`, the JSON
 # `dcmkit::object::json`, the conversion `dcmkit::parser::transcode`, the validation
@@ -19,7 +25,7 @@ doc = false
 
 [dependencies]
 # `tokio` for the network commands: the associations, the server and the service classes on them.
-dcmkit = { path = "../../crates/dcmkit", version = "0.0.0", features = ["tokio"] }
+dcmkit = { workspace = true, features = ["tokio"] }
 # The runtime the network commands run on (`rt`), the TCP connection and the timeouts (`net`,
 # `time`), waiting for two things at once (`macros`), the signals that stop `listen` and cancel
 # `find`, `move` and `get` (`signal`), and the count of those signals (`sync`).

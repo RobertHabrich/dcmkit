@@ -1,18 +1,31 @@
 [package]
 name = "dcmkit"
-version = "0.0.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 # The code is under the workspace's license; the character set tables are made from data of Unicode
 # and WHATWG (THIRD-PARTY.md).
 license = "(MIT OR Apache-2.0) AND Unicode-3.0 AND BSD-3-Clause"
 repository.workspace = true
-authors.workspace = true
-# The tests use the unpublished helper crates and files outside this crate, as the example does
-# with fuzz/src/net.rs: the published crate could not compile them.
-exclude = ["tests", "examples/net_fuzz_seeds.rs"]
-description = "Correctness-first DICOM library: data sets, Part-10 files, validation, de-identification, and the network protocol with its service classes, each as a module."
-documentation = "https://roberthabrich.github.io/dcmkit/api/dcmkit/"
+homepage.workspace = true
+# What is published, named file by file so that nothing gets in by accident. Not the tests: they
+# use the unpublished helper crates and files outside this crate. Not the benchmarks and the
+# examples that write the fuzzers' seeds, which serve this repository only.
+include = [
+    "/src",
+    "/examples/query_retrieve_scp.rs",
+    "/README.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+    "/LICENSE-UNICODE",
+    "/LICENSE-WHATWG",
+    "/THIRD-PARTY.md",
+]
+description = "DICOM library: read, write, edit, validate and de-identify files, and exchange them over the network (C-ECHO, C-STORE, C-FIND, C-MOVE, C-GET)."
+documentation = "https://docs.rs/dcmkit"
+readme = "README.md"
+keywords = ["dicom", "medical-imaging", "healthcare", "pacs", "dimse"]
+categories = ["parser-implementations", "encoding", "network-programming", "science"]
 
 [dependencies]
 # Safe `&[u8]` → `&[u16]`/`&[f64]`/… reinterpretation for zero-copy numeric values.

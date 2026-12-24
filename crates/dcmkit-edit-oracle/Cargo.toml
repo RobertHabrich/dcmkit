@@ -4,7 +4,6 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-authors.workspace = true
 publish = false
 description = "Test support: checks a minimal-change edit (REQ-PARSE-0014) against the token reader's walk of input and output."
 
@@ -14,7 +13,7 @@ description = "Test support: checks a minimal-change edit (REQ-PARSE-0014) again
 # the layers up to the parser, and `dcmkit` takes it as a dev-dependency only.
 
 [dependencies]
-dcmkit = { path = "../dcmkit", version = "0.0.0" }
+dcmkit = { workspace = true }
 
 [lints]
 workspace = true
