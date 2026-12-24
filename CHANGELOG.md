@@ -11,7 +11,7 @@ Each release names the edition of the DICOM standard its tables are generated fr
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-24
+## [0.5.0] - 2026-12-25
 
 Storage services (MVP), and the first release on crates.io. DICOM standard edition: 2026e.
 
