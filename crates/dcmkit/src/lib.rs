@@ -63,6 +63,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+// docs.rs, which builds with a nightly toolchain and `--cfg docsrs`, then shows at each item the
+// feature it needs. No other build sees the attribute.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 // A public type can grow, unless the standard or logic closes it and it says so in an `#[expect]`.
 #![warn(clippy::exhaustive_enums, clippy::exhaustive_structs)]
 
