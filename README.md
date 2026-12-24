@@ -90,6 +90,9 @@ cargo xtask codegen --check  # gate
 
 # Dependency licenses and advisories (requires cargo-deny: `cargo install cargo-deny`).
 cargo deny check
+
+# The packages of crates.io, put together as a publish does it; nothing is uploaded.
+cargo publish --workspace --dry-run
 ```
 
 ## Try it

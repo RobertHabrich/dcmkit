@@ -46,6 +46,12 @@
 //! each feature alone: clippy over the library. The other tests do not run again: a feature adds
 //! modules and conversions, and changes nothing else they see.
 //!
+//! The packages of crates.io, `dcmkit` and `dcmkit-cli`, are put together as a publish does it, and
+//! the library is built from its package, so that a file or a dependency the package lacks fails
+//! here (#817). CI builds the command from its package too, against the packaged library. This gate
+//! does not: Cargo 1.95 unpacks the packaged library once per version and target directory, and a
+//! second run would build the command against the library of the first.
+//!
 //! The Windows, macOS and ARM64 Linux test legs (`.github/workflows/cross.yml`), Miri and fuzzing
 //! (`hardening.yml`) are not part of this gate: it runs the tests on this machine only.
 //!
@@ -134,6 +140,8 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
     gate.step(machine, "standard UIDs", Task::Uids)?;
     gate.step(machine, "crate layering", Task::Layers)?;
     gate.step(machine, "citations of the standard", Task::Citations)?;
+    gate.step(machine, "packages", packages())?;
+    gate.step(machine, PACKAGED_LIBRARY, packaged_library())?;
     // Before the API docs, which then leave `target/doc` with every feature.
     gate.step(
         machine,
@@ -308,6 +316,26 @@ fn clippy_with(feature: &str) -> Task {
         "-D",
         "warnings",
     ])
+}
+
+/// The packages of crates.io, put together and checked as for a publish, without building or
+/// uploading them. The gate runs before the commit, hence `--allow-dirty`.
+fn packages() -> Task {
+    cargo(&[
+        "publish",
+        "--workspace",
+        "--dry-run",
+        "--no-verify",
+        "--allow-dirty",
+    ])
+}
+
+/// The name of the step of [`packaged_library`].
+const PACKAGED_LIBRARY: &str = "the library built from its package";
+
+/// The library built from what its package holds, with every feature.
+fn packaged_library() -> Task {
+    cargo(&["package", "-p", "dcmkit", "--all-features", "--allow-dirty"])
 }
 
 /// The name of the step of [`tests_bare`].
@@ -606,8 +634,8 @@ mod tests {
 
     use super::{
         FEATURES, Gate, Machine, Need, Task, api_docs_task, cargo, cargo_program, clippy_bare,
-        clippy_with, coverage_floor, doc_tests_bare, docs, floor_in, run_on, runs,
-        standard_editions, steps, tests_bare,
+        clippy_with, coverage_floor, doc_tests_bare, docs, floor_in, packaged_library, packages,
+        run_on, runs, standard_editions, steps, tests_bare,
     };
 
     /// A machine that has what it is given, records what it is asked to do, and fails `fails`.
@@ -677,6 +705,8 @@ mod tests {
             Task::Uids,
             Task::Layers,
             Task::Citations,
+            packages(),
+            packaged_library(),
             docs(&["-p", "dcmkit"]),
             api_docs_task(),
         ]);
