@@ -4,7 +4,6 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-authors.workspace = true
 publish = false
 description = "Test support: the case count of the workspace's property tests, which PROPTEST_CASES raises."
 

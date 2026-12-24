@@ -55,6 +55,8 @@ mod gb18030;
 mod iod;
 mod lint;
 mod multibyte;
+#[cfg(test)]
+mod packages;
 mod query_keys;
 mod record_type;
 mod standard;

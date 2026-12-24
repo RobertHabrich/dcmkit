@@ -2,7 +2,7 @@
 
 `dcmkit::parser` writes in three ways: `write_file` encodes a `DicomFile` as a new Part-10 file,
 `transcode` converts a file read in one transfer syntax to another, and `edit_file` changes a few
-elements of a file's bytes and copies every other byte as it is.
+elements of a file's bytes and copies the rest as it is, except the lengths that enclose a change.
 
 ## Writing a file
 

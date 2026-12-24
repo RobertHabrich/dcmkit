@@ -4,7 +4,6 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-authors.workspace = true
 publish = false
 description = "The user guide (docs/book), whose Rust examples run as doc tests of this crate."
 
@@ -19,7 +18,7 @@ path = "lib.rs"
 # on the network (`dcmkit::net::association`, `dcmkit::services`), whose examples run a server
 # and a client in one process over 127.0.0.1, on the tokio runtime of their own.
 [dev-dependencies]
-dcmkit = { path = "../../crates/dcmkit", version = "0.0.0", features = ["tokio"] }
+dcmkit = { workspace = true, features = ["tokio"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 [lints]
