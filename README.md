@@ -323,4 +323,7 @@ records without updating them, and its directory then reports offsets at no reco
 
 ## License
 
-Dual-licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
+Dual-licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option. The
+library's character set tables are made from data under the Unicode License v3 and the BSD 3-Clause
+License, and its tables quote the DICOM Standard, which is copyright NEMA and which these licenses
+do not cover: see [`THIRD-PARTY.md`](crates/dcmkit/THIRD-PARTY.md).
