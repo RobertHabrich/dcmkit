@@ -1,5 +1,5 @@
 //! The identity an implementation declares in the files it writes (PS3.10 §7.1) and the
-//! associations it negotiates (PS3.7 Annex D.3.3.2, D.3.3.3).
+//! associations it negotiates (PS3.7 Annex D.3.3.2).
 
 use crate::core::{Uid, UidError};
 
@@ -7,13 +7,24 @@ use crate::core::{Uid, UidError};
 /// UUID-derived UID (PS3.5 §B.2), so it needs no registered root.
 pub const IMPLEMENTATION_CLASS_UID: &str = "2.25.261757437358883793638742052668518817176";
 
-/// The Implementation Version Name of this library (PS3.10 §7.1, PS3.7 Annex D.3.3.3), naming
-/// this release.
-pub const IMPLEMENTATION_VERSION_NAME: &str = concat!("DICOM_", env!("CARGO_PKG_VERSION"));
+/// The Implementation Version Name of this library (PS3.10 §7.1, PS3.7 Annex D.3.3.2):
+/// `DCMKIT_<major>.<minor>.<patch>`, the version of this release. A pre-release has the name of the
+/// release it precedes, as a suffix might not fit into the 16 characters.
+pub const IMPLEMENTATION_VERSION_NAME: &str = concat!(
+    "DCMKIT_",
+    env!("CARGO_PKG_VERSION_MAJOR"),
+    ".",
+    env!("CARGO_PKG_VERSION_MINOR"),
+    ".",
+    env!("CARGO_PKG_VERSION_PATCH")
+);
+
+// A version whose name is too long fails the build.
+const _: () = assert!(IMPLEMENTATION_VERSION_NAME.len() <= Implementation::MAX_VERSION_NAME_LEN);
 
 /// An implementation's identity: the Implementation Class UID and Implementation Version Name
 /// it writes into a file's (0002,0012)/(0002,0013) (PS3.10 §7.1) and sends in an association's
-/// User Information (PS3.7 Annex D.3.3.2, D.3.3.3).
+/// User Information (PS3.7 Annex D.3.3.2).
 ///
 /// Validated when built, so a value of this type is always one the standard allows. The
 /// default is this library's own identity, [`Implementation::LIBRARY`].
@@ -67,7 +78,7 @@ pub struct Implementation {
 
 impl Implementation {
     /// The longest Implementation Version Name: an SH of 16 characters (PS3.5 Table 6.2-1,
-    /// PS3.7 Annex D.3.3.3).
+    /// PS3.7 Annex D.3.3.2).
     pub const MAX_VERSION_NAME_LEN: usize = 16;
 
     /// This library's identity: [`IMPLEMENTATION_CLASS_UID`] and [`IMPLEMENTATION_VERSION_NAME`].
@@ -83,7 +94,7 @@ impl Implementation {
     /// # Errors
     /// [`ImplementationError::ClassUid`] if `class_uid` is not a UID (PS3.5 §9.1), and the
     /// `VersionName…` variants if `version_name` is not 1 to 16 characters of the basic G0 set
-    /// (printable ASCII) without a backslash (PS3.5 Table 6.2-1, PS3.7 Annex D.3.3.3), or
+    /// (printable ASCII) without a backslash (PS3.5 Table 6.2-1, PS3.7 Annex D.3.3.2), or
     /// begins or ends with a space, which is insignificant in an SH and would not survive being
     /// written and read back.
     pub const fn new(class_uid: &str, version_name: &str) -> Result<Self, ImplementationError> {
@@ -153,7 +164,7 @@ pub enum ImplementationError {
     #[error("invalid Implementation Class UID: {0}")]
     ClassUid(#[source] UidError),
 
-    /// The Implementation Version Name is empty; it has 1 to 16 characters (PS3.7 D.3.3.3).
+    /// The Implementation Version Name is empty; it has 1 to 16 characters (PS3.7 Annex D.3.3.2).
     #[error("Implementation Version Name is empty")]
     VersionNameEmpty,
 
@@ -194,6 +205,20 @@ mod tests {
         assert_eq!(identity, Implementation::LIBRARY);
         assert_eq!(identity.class_uid().as_str(), IMPLEMENTATION_CLASS_UID);
         assert_eq!(identity.version_name(), IMPLEMENTATION_VERSION_NAME);
+    }
+
+    #[test]
+    fn the_version_name_names_the_library_and_its_release() {
+        // Covers: REQ-PARSE-0011
+        let version = IMPLEMENTATION_VERSION_NAME
+            .strip_prefix("DCMKIT_")
+            .expect("the library's name");
+        // The package's version, without what a pre-release adds.
+        let package = env!("CARGO_PKG_VERSION");
+        assert_eq!(package.split(['-', '+']).next(), Some(version));
+        // PS3.7 Annex D.3.3.2: up to 16 characters, which leaves two digits for each number.
+        assert!("DCMKIT_99.99.99".len() <= Implementation::MAX_VERSION_NAME_LEN);
+        assert!(IMPLEMENTATION_VERSION_NAME.len() <= Implementation::MAX_VERSION_NAME_LEN);
     }
 
     #[test]

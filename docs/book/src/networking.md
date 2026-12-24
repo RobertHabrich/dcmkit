@@ -26,7 +26,7 @@ tried as it stands.
 ## The application's identity
 
 Every association carries the Implementation Class UID and Implementation Version Name of each
-side (PS3.7 Annex D.3.3.2, D.3.3.3), and every Part-10 file carries those of its writer in
+side (PS3.7 Annex D.3.3.2), and every Part-10 file carries those of its writer in
 (0002,0012) and (0002,0013) (PS3.10 §7.1). They name the implementation a peer looks up in a
 conformance statement (PS3.2), so an application declares its own, an `Implementation`:
 `Scp::new`, `StoreScu::new`, `AssociationRequest::new` and `GetContexts::request` each take one,
