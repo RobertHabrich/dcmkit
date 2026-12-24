@@ -236,7 +236,7 @@ impl<'a> DataElement<'a> {
     /// use std::io::Cursor;
     ///
     /// let range = ByteRange { offset: 0, length: 4 };
-    /// let deferred = Value::Deferred(DeferredValue { range, byte_order: ByteOrder::BigEndian });
+    /// let deferred = Value::Deferred(DeferredValue::new(range, ByteOrder::BigEndian));
     /// let element = DataElement::new(tags::LUT_DATA, Vr::Ow, deferred);
     /// assert!(element.is_deferred());
     /// assert_eq!(element.value_len(), 4);

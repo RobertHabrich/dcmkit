@@ -81,12 +81,11 @@ struct Given;
 
 impl PrivateDictionary for Given {
     fn get(&self, creator: &str, group: u16, offset: u8) -> Option<PrivateEntry<'_>> {
-        (creator == "ACME 1.0" && group == 0x0009 && offset == 0x01).then_some(PrivateEntry {
-            keyword: "",
-            name: "Acme Given Thing",
-            vrs: &[Vr::Ss],
-            vm: Some(Vm::fixed(1)),
-        })
+        (creator == "ACME 1.0" && group == 0x0009 && offset == 0x01).then_some(
+            PrivateEntry::new(&[Vr::Ss])
+                .with_name("Acme Given Thing")
+                .with_vm(Vm::fixed(1)),
+        )
     }
 }
 
@@ -480,12 +479,11 @@ struct GivenSequence;
 
 impl PrivateDictionary for GivenSequence {
     fn get(&self, creator: &str, group: u16, offset: u8) -> Option<PrivateEntry<'_>> {
-        (creator == "ACME 1.0" && group == 0x0009 && offset == 0x01).then_some(PrivateEntry {
-            keyword: "",
-            name: "Acme Given Sequence",
-            vrs: &[Vr::Sq],
-            vm: Some(Vm::fixed(1)),
-        })
+        (creator == "ACME 1.0" && group == 0x0009 && offset == 0x01).then_some(
+            PrivateEntry::new(&[Vr::Sq])
+                .with_name("Acme Given Sequence")
+                .with_vm(Vm::fixed(1)),
+        )
     }
 }
 

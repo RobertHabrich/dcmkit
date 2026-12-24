@@ -729,13 +729,13 @@ fn what_is_checked_by_its_encoded_vr_and_what_is_not() {
     unread.insert(DataElement::new(
         tags::STUDY_DATE,
         Vr::Da,
-        Value::Deferred(DeferredValue {
-            range: ByteRange {
+        Value::Deferred(DeferredValue::new(
+            ByteRange {
                 offset: 0,
                 length: 10,
             },
-            byte_order: ByteOrder::LittleEndian,
-        }),
+            ByteOrder::LittleEndian,
+        )),
     ));
     assert!(values(&unread).is_empty());
     // Empty values have nothing to check.
