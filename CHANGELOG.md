@@ -525,6 +525,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `DCMKIT_<major>.<minor>.<patch>` instead of `DICOM_<version>`, which so far was always
   `DICOM_0.0.0`. Files written and associations carry it unless the application declares its own
   identity. `IMPLEMENTATION_CLASS_UID` stays (#817).
+- **license:** the license of `dcmkit` names those of the data in its character set tables:
+  `(MIT OR Apache-2.0) AND Unicode-3.0 AND BSD-3-Clause`. The code stays under MIT or Apache-2.0
+  (#817).
 - **net, services:** a DIMSE message costs fewer allocations. `Association::send` and
   `Operation::respond` encode the command set into a buffer the association keeps, `to_set`
   allocates once for a command set of up to 256 bytes (any DIMSE-C command but one with a long
