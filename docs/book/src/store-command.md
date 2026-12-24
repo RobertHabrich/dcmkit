@@ -15,9 +15,9 @@ dcmkit listen [...] --output-dir DIR [--sop-classes AS[,AS...]]
 ```
 
 ```bash
-cargo run -p dcmkit-cli -- listen --output-dir incoming 11112
-cargo run -p dcmkit-cli -- store localhost 11112 study/
-cargo run -p dcmkit-cli -- store --called-ae PACS --format json pacs.example.org 104 ct1.dcm ct2.dcm
+dcmkit listen --output-dir incoming 11112
+dcmkit store localhost 11112 study/
+dcmkit store --called-ae PACS --format json pacs.example.org 104 ct1.dcm ct2.dcm
 ```
 
 ## dcmkit store

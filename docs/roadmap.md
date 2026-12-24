@@ -20,7 +20,7 @@ following three (through MVP) have one epic issue each plus `draft` requirements
 load-bearing behaviors; everything after MVP is narrative only and is decomposed when it comes
 into range.
 
-## Where we are (2026-12-19)
+## Where we are (2026-12-24)
 
 | Milestone | State |
 |---|---|
@@ -28,19 +28,21 @@ into range.
 | 0.2 — Write and round-trip | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-09, tagged `v0.2.0` |
 | 0.3 — Validate and de-identify | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-15, tagged `v0.3.0` |
 | 0.4 — Network foundation | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-17, tagged `v0.4.0` |
-| 0.5 – 1.0 | not started; 0.5 (#49) and 0.6 (#679) decomposed into issues, 0.7 – 1.0 issues as they came up |
+| 0.5 — Storage services (MVP) | published on crates.io 2026-12-24; GitHub milestone open for its remaining issues, among them the prebuilt binaries of the GitHub release (#218) |
+| 0.6 – 1.0 | not started; 0.6 (#679) decomposed into issues, 0.7 – 1.0 issues as they came up |
 
-Tags: `v0.1.0`, `v0.2.0`, `v0.3.0` and `v0.4.0` mark the commits that completed them. The
-crates' version is still 0.0.0; nothing is published to crates.io yet.
+Tags: `v0.1.0`, `v0.2.0`, `v0.3.0` and `v0.4.0` mark the commits that completed them.
+`dcmkit` and `dcmkit-cli` are on crates.io from 0.5.0 on
+([process/releasing.md](process/releasing.md)).
 
-Requirements: 78 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented
-ones), and 26 draft (storage and query/retrieve services, their commands and DICOMDIR writing
-for 0.5; pixel data, codecs, `encapsulate` and `render` for 0.6; TLS and the conformance
-statement for 1.0). The library reads and
-writes every uncompressed transfer syntax, edits values in place, encodes and decodes the DICOM
-JSON Model, models DICOMDIRs, validates against the IOD tables of PS3.3, and de-identifies by
-the Basic Profile of PS3.15, and negotiates associations and answers and sends C-ECHO over the
-DICOM Upper Layer; one `dcmkit` CLI offers `dump`, `conv`, `validate`, `echo` and `listen`.
+Requirements: 87 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented
+ones), and 19 draft (pixel data, codecs, transcoding while sending, `encapsulate` and `render` for
+0.6; TLS and the conformance statement for 1.0). The library reads and writes the uncompressed
+transfer syntaxes, edits values in place, encodes and decodes the DICOM JSON Model, reads and writes
+DICOMDIRs, validates against the IOD tables of PS3.3, and de-identifies by the Basic Profile of
+PS3.15; over the DICOM Upper Layer it negotiates associations and offers C-ECHO, C-STORE, C-FIND,
+C-MOVE and C-GET as SCU and SCP. One `dcmkit` CLI offers `dump`, `conv`, `validate`, `echo`,
+`probe`, `store`, `find`, `move`, `get` and `listen`.
 
 ## Definitions
 

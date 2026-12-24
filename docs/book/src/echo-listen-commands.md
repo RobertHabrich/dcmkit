@@ -15,10 +15,10 @@ dcmkit listen [--ae-title T] [--require-called-ae] [--bind ADDR] [--acse-timeout
 ```
 
 ```bash
-cargo run -p dcmkit-cli -- listen 11112
-cargo run -p dcmkit-cli -- echo localhost 11112
-cargo run -p dcmkit-cli -- echo --ae-title MY-SCU --called-ae PACS pacs.example.org 104
-cargo run -p dcmkit-cli -- echo --format json --acse-timeout 5 localhost 11112
+dcmkit listen 11112
+dcmkit echo localhost 11112
+dcmkit echo --ae-title MY-SCU --called-ae PACS pacs.example.org 104
+dcmkit echo --format json --acse-timeout 5 localhost 11112
 ```
 
 ## AE titles and timeouts

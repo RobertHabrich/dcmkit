@@ -10,11 +10,11 @@ dcmkit validate [--format text|json] [--max-findings N] [--private-dictionary FI
 ```
 
 ```bash
-cargo run -p dcmkit-cli -- validate path/to/file.dcm
-cargo run -p dcmkit-cli -- validate --format json a.dcm b.dcm
-cargo run -p dcmkit-cli -- validate --max-findings 100 path/to/file.dcm
-cargo run -p dcmkit-cli -- validate --private-dictionary vendor.dic path/to/file.dcm
-cargo run -p dcmkit-cli -- validate --header-only path/to/file.dcm
+dcmkit validate path/to/file.dcm
+dcmkit validate --format json a.dcm b.dcm
+dcmkit validate --max-findings 100 path/to/file.dcm
+dcmkit validate --private-dictionary vendor.dic path/to/file.dcm
+dcmkit validate --header-only path/to/file.dcm
 ```
 
 Each file is read as `dcmkit dump` reads it: a Part-10 file in any supported transfer syntax, or

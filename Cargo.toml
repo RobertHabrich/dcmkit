@@ -5,7 +5,7 @@ members = ["crates/*", "tools/*", "xtask", "corpus/harness", "docs/book"]
 # Two packages are published, `dcmkit` and `dcmkit-cli`, with one version, set here
 # (docs/decisions/0009-one-library-crate.md); every other member has `publish = false`.
 [workspace.package]
-version = "0.0.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -14,7 +14,7 @@ homepage = "https://roberthabrich.github.io/dcmkit/"
 
 # The version is that of [workspace.package]: `dcmkit-cli` is published with the `dcmkit` it needs.
 [workspace.dependencies]
-dcmkit = { path = "crates/dcmkit", version = "0.0.0" }
+dcmkit = { path = "crates/dcmkit", version = "0.5.0" }
 
 # Centralized lint policy — every crate opts in via `[lints] workspace = true`.
 [workspace.lints.rust]

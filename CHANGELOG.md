@@ -3,12 +3,17 @@
 What changed for users of the library and the `dcmkit` tool, per release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The library and the tool carry the same
 version, and before 1.0 a release may break the public API ([roadmap](docs/roadmap.md)); each break
-is listed under **Breaking**. Nothing is published to crates.io yet, so a release is its git tag.
+is listed under **Breaking**. From 0.5.0 on, both are on crates.io as `dcmkit` and `dcmkit-cli`; a
+release before that is its git tag.
 
 Each release names the edition of the DICOM standard its tables are generated from
 (`dcmkit::dictionary::EDITION`, [ADR 0004](docs/decisions/0004-standard-editions.md)).
 
 ## [Unreleased]
+
+## [0.5.0] - 2026-12-24
+
+Storage services (MVP), and the first release on crates.io. DICOM standard edition: 2026e.
 
 ### Breaking
 - **dcmkit:** the library is one crate, `dcmkit`
@@ -124,6 +129,8 @@ Each release names the edition of the DICOM standard its tables are generated fr
   of their type: `for &level in Level::ALL` replaces `for level in Level::ALL` (#824).
 
 ### Added
+- **crates.io:** the first release there: the library is `dcmkit` (`cargo add dcmkit`), and the
+  `dcmkit` command is `dcmkit-cli` (`cargo install --locked dcmkit-cli`) (#817).
 - **cli:** `dcmkit --version` (`-V`) prints the version (#817).
 - **dictionary, object:** `PrivateEntry::new`, `with_keyword`, `with_name` and `with_vm` describe a
   private data element for a `PrivateDictionary`, and `DeferredValue::new` and
@@ -954,7 +961,8 @@ release.
   for private dictionaries.
 - **CLI:** `dcmdump` prints a file as a listing or as the DICOM JSON Model.
 
-[Unreleased]: https://github.com/RobertHabrich/dcmkit/compare/v0.4.0...main
+[Unreleased]: https://github.com/RobertHabrich/dcmkit/compare/v0.5.0...main
+[0.5.0]: https://github.com/RobertHabrich/dcmkit/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/RobertHabrich/dcmkit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/RobertHabrich/dcmkit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/RobertHabrich/dcmkit/compare/v0.1.0...v0.2.0
