@@ -7,8 +7,7 @@ use dcmkit::dictionary::uids;
 use dcmkit::net::negotiation::{
     Acceptor, AgreementError, Answer, AnsweredContext, AssociationAccept, AssociationRequest,
     AsynchronousOperations, CommonExtendedNegotiation, ContextResult, Credentials,
-    ExtendedNegotiation, Name, ProposedContext, RoleSelection, Roles, ServerResponse,
-    UnproposedTransferSyntax, UserIdentity,
+    ExtendedNegotiation, Name, ProposedContext, RoleSelection, Roles, ServerResponse, UserIdentity,
 };
 use dcmkit::net::pdu::{
     Abort, AbortReason, AssociateRj, RejectResult, RejectSource, UserRejectReason,
@@ -176,11 +175,8 @@ fn malformed_names_are_never_accepted() {
         ContextResult::Accepted(context.transfer_syntaxes[0].clone())
     });
     let transfer_syntax = padded(EXPLICIT);
-    let error = UnproposedTransferSyntax {
-        id: 1,
-        transfer_syntax,
-    };
-    assert_eq!(answer, Err(error));
+    let error = answer.unwrap_err();
+    assert_eq!((error.id, error.transfer_syntax), (1, transfer_syntax));
 }
 
 // Covers: REQ-NET-0002

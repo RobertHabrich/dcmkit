@@ -366,6 +366,7 @@ impl core::fmt::Display for Vr {
 /// DA, uppercase and `_` for CS, …) and the control characters each VR excludes are documented in
 /// Table 6.2-1 and are the concern of value validation, not of the VR itself.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[non_exhaustive]
 pub enum CharacterRepertoire {
     /// Not a character string: binary values and sequences.
     NotApplicable,
@@ -384,6 +385,7 @@ pub enum CharacterRepertoire {
 /// the number of bytes used for that character's encoding may be dependent on the character set
 /// used" (PS3.5 §6.1.2.3).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[non_exhaustive]
 pub enum ValueLength {
     /// Exactly this many bytes.
     Fixed(u32),

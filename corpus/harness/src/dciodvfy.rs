@@ -92,7 +92,10 @@ type Key = (Kind, ElementPath);
 /// `path` as the report writes it ([`TagPath`]'s text form): `(0040,A730)[4].(0008,1155)`.
 fn show(path: &[(Tag, Option<usize>)]) -> String {
     path.iter()
-        .map(|&(tag, item)| PathStep { tag, item })
+        .map(|&(tag, item)| match item {
+            Some(item) => PathStep::item(tag, item),
+            None => PathStep::element(tag),
+        })
         .collect::<TagPath>()
         .to_string()
 }

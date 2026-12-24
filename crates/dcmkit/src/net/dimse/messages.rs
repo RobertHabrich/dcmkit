@@ -1,5 +1,25 @@
 //! The messages of DIMSE-C (PS3.7 §9.3). Command Group Length, Command Field and Command Data Set
 //! Type are no fields here, as they follow from the rest.
+//!
+//! A request is made with its `new`, and a response with its `answering`, which takes what it
+//! repeats from the request. The other fields are set after that:
+//!
+//! ```
+//! use dcmkit::core::Uid;
+//! use dcmkit::dictionary::uids;
+//! use dcmkit::net::dimse::{CGetRq, CGetRsp, Priority, Status, SubOperations};
+//!
+//! let get = Uid::new(uids::STUDY_ROOT_QUERY_RETRIEVE_INFORMATION_MODEL_GET)?;
+//! let mut response = CGetRsp::answering(&CGetRq::new(7, get, Priority::Medium), Status::SUCCESS);
+//! response.sub_operations = SubOperations {
+//!     completed: Some(3),
+//!     failed: Some(0),
+//!     warning: Some(0),
+//!     ..SubOperations::default()
+//! };
+//! assert_eq!(response.message_id_being_responded_to, 7);
+//! # Ok::<(), dcmkit::core::UidError>(())
+//! ```
 
 use crate::core::Uid;
 
@@ -54,6 +74,7 @@ fn repeated(name: &Name) -> Option<Name> {
 
 /// A C-ECHO-RQ message (PS3.7 §9.3.5.1). No data set follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CEchoRq {
     /// Message ID (0000,0110).
     pub message_id: u16,
@@ -74,6 +95,7 @@ impl CEchoRq {
 
 /// A C-ECHO-RSP message (PS3.7 §9.3.5.2). No data set follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CEchoRsp {
     /// Message ID Being Responded To (0000,0120).
     pub message_id_being_responded_to: u16,
@@ -103,6 +125,7 @@ impl CEchoRsp {
 
 /// A C-STORE-RQ message (PS3.7 §9.3.1.1). The data set that follows is the SOP Instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CStoreRq {
     /// Message ID (0000,0110).
     pub message_id: u16,
@@ -155,6 +178,7 @@ impl CStoreRq {
 
 /// A C-STORE-RSP message (PS3.7 §9.3.1.2). No data set follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CStoreRsp {
     /// Message ID Being Responded To (0000,0120).
     pub message_id_being_responded_to: u16,
@@ -185,6 +209,7 @@ impl CStoreRsp {
 
 /// A C-FIND-RQ message (PS3.7 §9.3.2.1). The data set that follows is the Identifier.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CFindRq {
     /// Message ID (0000,0110).
     pub message_id: u16,
@@ -208,6 +233,7 @@ impl CFindRq {
 
 /// A C-FIND-RSP message (PS3.7 §9.3.2.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CFindRsp {
     /// Message ID Being Responded To (0000,0120).
     pub message_id_being_responded_to: u16,
@@ -259,6 +285,7 @@ pub struct SubOperations {
 
 /// A C-GET-RQ message (PS3.7 §9.3.3.1). The data set that follows is the Identifier.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CGetRq {
     /// Message ID (0000,0110).
     pub message_id: u16,
@@ -282,6 +309,7 @@ impl CGetRq {
 
 /// A C-GET-RSP message (PS3.7 §9.3.3.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CGetRsp {
     /// Message ID Being Responded To (0000,0120).
     pub message_id_being_responded_to: u16,
@@ -315,6 +343,7 @@ impl CGetRsp {
 
 /// A C-MOVE-RQ message (PS3.7 §9.3.4.1). The data set that follows is the Identifier.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CMoveRq {
     /// Message ID (0000,0110).
     pub message_id: u16,
@@ -346,6 +375,7 @@ impl CMoveRq {
 
 /// A C-MOVE-RSP message (PS3.7 §9.3.4.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CMoveRsp {
     /// Message ID Being Responded To (0000,0120).
     pub message_id_being_responded_to: u16,
@@ -382,6 +412,7 @@ impl CMoveRsp {
 ///
 /// It has no Message ID, and no response: the operation it cancels has one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct CCancelRq {
     /// Message ID Being Responded To (0000,0120): the Message ID of the operation to cancel.
     pub message_id_being_responded_to: u16,

@@ -161,6 +161,7 @@ pub struct FunctionalGroupUse {
 /// Which functional group sequence a functional group macro may be in, in an IOD (PS3.3
 /// §C.7.6.16; see [`FunctionalGroupUse`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Placement {
     /// Either the Shared Functional Groups Sequence (5200,9229) or the frame-level sequence,
     /// not both (§C.7.6.16.1.1): the usage says nothing of where the macro goes.

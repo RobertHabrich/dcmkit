@@ -25,6 +25,7 @@ pub struct Vm {
 
 /// The upper end of a [`Vm`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum VmMax {
     /// At most this many values (`1`, `1-3`).
     Fixed(u32),

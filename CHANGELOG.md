@@ -81,8 +81,8 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `with_max_associations_per_peer`, or set 0 for none. `dcmkit listen` has the same default
   (#632).
 - **net:** `dimse::CStoreRq` has a new public field, `allow_malformed_sop_instance` (below):
-  code that builds a `CStoreRq` with a struct literal adds it, `false` to send as before, or uses
-  `CStoreRq::new` (#652).
+  code that built a `CStoreRq` with a struct literal uses `CStoreRq::new`, which sets it to
+  `false`, to send as before (#652).
 - **net:** decoding a DIMSE command takes the NUL that pads an odd-length UID (PS3.5 §9.1) off a
   malformed one that is UI text without it (`negotiation::Name::is_ui_text`), as off a UID: a
   C-STORE-RQ's Affected SOP Instance UID `1.2..34` sent padded as `1.2..34\0` decodes as
@@ -93,6 +93,35 @@ Each release names the edition of the DICOM standard its tables are generated fr
   malformed (PS3.5 §9.1) but still UI text, digits and periods, 64 at most, as it is stored, and
   sends it so, where it refused it with `InstanceError::InvalidUid` before. `.uid()` gives the
   `Uid` of a well-formed one; `Display` and `as_bytes` work for both (#652).
+- **dcmkit:** public types that may gain a field or a variant are `#[non_exhaustive]`, so that a
+  later release can add one without a break (#824). Code outside the library no longer builds such
+  a struct with a literal, nor takes one apart without `..`, and a `match` on such an enum needs a
+  `_` arm. Fields are still read and set as before.
+
+  | Now `#[non_exhaustive]` | Make one with |
+  |-------------------------|---------------|
+  | `net::dimse::{CEchoRq, CStoreRq, CFindRq, CGetRq, CMoveRq, CCancelRq}` | `new`, then set the other fields |
+  | `net::dimse::{CEchoRsp, CStoreRsp, CFindRsp, CGetRsp, CMoveRsp}` | `answering`, then set the other fields |
+  | `dictionary::PrivateEntry` | the new `new`, `with_keyword`, `with_name`, `with_vm` |
+  | `object::{DeferredValue, DeferredPixelData}` | the new `new` |
+  | `object::DicomFile`, `object::EncapsulatedPixelData` | `new` |
+  | `object::PathStep` | `element`, `item` |
+  | `dictionary::{Entry, UidEntry}`, `encoding::ElementHeader`, `net::negotiation::UnproposedTransferSyntax`, `net::state::UnexpectedEvent` | nothing: only the library makes them |
+  | the enums `object::Value`, `iod::query::{Level, KeyType}`, `iod::Placement`, `dictionary::VmMax`, `core::{ValueLength, CharacterRepertoire}`, `encoding::{SequenceLength, ReadLengths}` | their variants, as before |
+
+  | Before | Now |
+  |--------|-----|
+  | `CFindRsp { message_id_being_responded_to: id, sop_class, status, detail, has_identifier }` | `let mut response = CFindRsp::answering(&request, status); response.detail = detail;` |
+  | `PrivateEntry { keyword: "", name: "Dose", vrs: &[Vr::Ds], vm: Some(Vm::fixed(1)) }` | `PrivateEntry::new(&[Vr::Ds]).with_name("Dose").with_vm(Vm::fixed(1))` |
+  | `DeferredValue { range, byte_order }` | `DeferredValue::new(range, byte_order)` |
+  | `DeferredPixelData { offset_table, fragments }` | `DeferredPixelData::new(offset_table, fragments)` |
+  | `match level { Level::Patient => …, Level::Study => …, Level::Series => …, Level::Image => … }` | the same with a `_` arm, which refuses what it does not know |
+
+  The other public enums and structs with public fields stay exhaustive, as the standard or their
+  meaning closes them.
+- **iod:** `query::Level::ALL` and `query::Model::ALL` are slices, `&'static [Level]` and
+  `&'static [Model]`, as the `ALL` of the other enums is, and no longer arrays whose length is part
+  of their type: `for &level in Level::ALL` replaces `for level in Level::ALL` (#824).
 
 ### Added
 - **dictionary, object:** `PrivateEntry::new`, `with_keyword`, `with_name` and `with_vm` describe a

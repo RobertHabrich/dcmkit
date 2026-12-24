@@ -42,6 +42,7 @@ use crate::dictionary::Vm;
 /// assert_eq!((entry.name, entry.vr()), ("Serial Number", Some(Vr::Lo)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PrivateEntry<'a> {
     /// A keyword-like identifier, if the dictionary has one (private elements have no official
     /// keywords). Empty otherwise.

@@ -4,6 +4,7 @@ use crate::dictionary::generated;
 
 /// One UID of the registry (PS3.6 Annex A, Table A-1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct UidEntry {
     /// The UID value, e.g. `"1.2.840.10008.1.2.1"`.
     pub value: &'static str,

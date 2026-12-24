@@ -88,7 +88,11 @@ pub enum ValueError {
 /// Bytes borrow from the buffer the data set was read from (`'a`) where the parser can arrange
 /// it, and are owned where it cannot (byte-swapped binary values of a big-endian stream, or a
 /// deflated data set); [`into_owned`](Self::into_owned) detaches a value from its buffer.
+///
+/// A reader may come to leave values in other forms than these, so a `match` needs a `_` arm. It
+/// should report the element as one it cannot handle, not take it for an empty or absent one.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Value<'a> {
     /// The value field as encoded, in little-endian byte order: the parser swaps the binary
     /// values of an Explicit VR Big Endian stream on the way in (PS3.5 §7.3). Typed
