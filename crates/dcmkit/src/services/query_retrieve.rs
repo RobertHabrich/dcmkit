@@ -467,7 +467,8 @@ pub const fn find_sop_class(model: Model) -> Option<Uid> {
 #[must_use]
 pub(in crate::services::query_retrieve) fn find_model(sop_class: Uid) -> Option<Model> {
     Model::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .find(|&model| find_sop_class(model) == Some(sop_class))
 }
 
@@ -495,7 +496,8 @@ pub const fn move_sop_class(model: Model) -> Option<Uid> {
 #[must_use]
 pub(in crate::services::query_retrieve) fn move_model(sop_class: Uid) -> Option<Model> {
     Model::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .find(|&model| move_sop_class(model) == Some(sop_class))
 }
 
@@ -523,6 +525,7 @@ pub const fn get_sop_class(model: Model) -> Option<Uid> {
 #[must_use]
 pub(in crate::services::query_retrieve) fn get_model(sop_class: Uid) -> Option<Model> {
     Model::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .find(|&model| get_sop_class(model) == Some(sop_class))
 }

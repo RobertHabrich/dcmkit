@@ -725,6 +725,7 @@ fn count_in(vm: Vm, pick: u32) -> u32 {
             let base = vm.min().div_ceil(step).max(1) * step;
             base + (pick % 4) * step
         }
+        other => unreachable!("no VM of the tests has {other:?}"),
     }
 }
 

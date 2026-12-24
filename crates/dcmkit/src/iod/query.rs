@@ -46,7 +46,7 @@ pub enum Model {
 
 impl Model {
     /// Every model, in the order of PS3.4 §C.6.
-    pub const ALL: [Model; 2] = [Model::PatientRoot, Model::StudyRoot];
+    pub const ALL: &'static [Model] = &[Model::PatientRoot, Model::StudyRoot];
 
     /// The model's levels, from the top of its hierarchy down (PS3.4 Tables C.6.1-1, C.6.2-1).
     #[must_use]
@@ -103,7 +103,12 @@ impl Model {
 
 /// A Query/Retrieve Level, the value of Query/Retrieve Level (0008,0052) (PS3.4 Tables C.6.1-1,
 /// C.6.2-1). Ordered from the top of the hierarchy down: `Patient < Study < Series < Image`.
+///
+/// These are the levels of the Patient Root and Study Root models. Others have more, such as
+/// `FRAME` of Composite Instance Root Retrieve (PS3.4 Annex Y), so a `match` needs a `_` arm: an
+/// SCP refuses such a query, as it does any it cannot answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
 pub enum Level {
     /// `PATIENT`: Patient Information.
     Patient,
@@ -118,7 +123,7 @@ pub enum Level {
 
 impl Level {
     /// Every level, from the top down.
-    pub const ALL: [Level; 4] = [Level::Patient, Level::Study, Level::Series, Level::Image];
+    pub const ALL: &'static [Level] = &[Level::Patient, Level::Study, Level::Series, Level::Image];
 
     /// The level's value in Query/Retrieve Level (0008,0052): `PATIENT`, `STUDY`, `SERIES` or
     /// `IMAGE`.
@@ -136,12 +141,16 @@ impl Level {
     /// already); `None` for any other text.
     #[must_use]
     pub fn from_code(code: &str) -> Option<Level> {
-        Level::ALL.into_iter().find(|level| level.as_str() == code)
+        Level::ALL
+            .iter()
+            .copied()
+            .find(|level| level.as_str() == code)
     }
 }
 
 /// The type of a key (PS3.4 §C.2.2.1), the column "Type" of PS3.4 Tables C.6-1 to C.6-5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum KeyType {
     /// `U`: the Unique Key of its level, whose single value identifies one entity of it
     /// (PS3.4 §C.2.2.1.1).
@@ -191,7 +200,7 @@ mod tests {
 
     #[test]
     fn every_level_of_every_model_has_one_unique_key() {
-        for model in Model::ALL {
+        for &model in Model::ALL {
             for &level in model.levels() {
                 let keys = model.keys(level).expect("a table per level");
                 let unique = keys
@@ -236,11 +245,12 @@ mod tests {
 
     #[test]
     fn levels_read_and_write_their_codes() {
-        for level in Level::ALL {
+        for &level in Level::ALL {
             assert_eq!(Level::from_code(level.as_str()), Some(level));
         }
         assert_eq!(Level::from_code("study"), None);
         assert!(Level::Patient < Level::Image);
+        assert!(Level::ALL.is_sorted(), "from the top down");
     }
 
     #[test]

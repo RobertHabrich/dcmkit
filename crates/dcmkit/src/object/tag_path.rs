@@ -5,7 +5,7 @@ use std::fmt;
 use crate::core::Tag;
 
 /// One step of a [`TagPath`]: a data element, and which of its items the path goes on in, if it
-/// goes into one.
+/// goes into one. Made with [`element`](Self::element) or [`item`](Self::item).
 ///
 /// # Examples
 /// ```
@@ -17,6 +17,7 @@ use crate::core::Tag;
 /// assert_eq!(PathStep::element(tags::CODE_VALUE).item, None);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
 pub struct PathStep {
     /// The tag of the data element, in the data set or item the steps before lead to.
     pub tag: Tag,

@@ -73,6 +73,7 @@ impl ByteRange {
 /// A reader makes these. An application that keeps them, in an index of its files say, stores the
 /// fields and makes the value again with [`new`](Self::new).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DeferredValue {
     /// Where the value is in the source.
     pub range: ByteRange,
@@ -108,6 +109,7 @@ impl DeferredValue {
 /// # Ok::<(), std::io::Error>(())
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DeferredPixelData {
     /// Where the Basic Offset Table's bytes are. Empty for an empty table, and for one that is
     /// not a whole number of entries, which reading takes as empty.

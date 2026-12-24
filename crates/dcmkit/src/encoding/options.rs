@@ -58,6 +58,7 @@ impl EncodeOptions {
 /// the forms — an undefined-length sequence of defined-length items is common — is reproduced
 /// byte for byte only if those forms are kept (PS3.5 §7.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum ReadLengths {
     /// Write every sequence and item in [`EncodeOptions::sequence_length`].
     #[default]
@@ -74,6 +75,7 @@ pub enum ReadLengths {
 /// defined-length form, because a defined-length UN is an opaque byte stream rather than a
 /// sequence (PS3.5 §6.2.2) — so it is written with an undefined length whatever this says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum SequenceLength {
     /// Write the byte count of the encoded content in the length field, computed after the
     /// content is encoded. A reader can skip the whole sequence or item by its length.

@@ -226,6 +226,7 @@ impl fmt::Display for Event {
 /// The machine is unchanged. See the [module documentation](self) for what to do about it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("{event} not possible in state {state}")]
+#[non_exhaustive]
 pub struct UnexpectedEvent {
     /// The state the machine was in, and still is.
     pub state: State,

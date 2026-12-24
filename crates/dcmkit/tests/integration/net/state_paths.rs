@@ -1,7 +1,7 @@
 //! Whole paths through the state machine, with all that the caller has to do on the way.
 
 use dcmkit::net::pdu::{Abort, AbortReason};
-use dcmkit::net::state::{Effect, Event, Machine, State, UnexpectedEvent};
+use dcmkit::net::state::{Effect, Event, Machine, State};
 
 /// Handles the event, and checks the effects and the next state.
 #[track_caller]
@@ -405,7 +405,7 @@ fn an_event_without_an_action_changes_nothing() {
     let event = Event::ArtimExpired;
     let error = machine.handle(event).unwrap_err();
     let state = State::Sta6;
-    assert_eq!(error, UnexpectedEvent { state, event });
+    assert_eq!((error.state, error.event), (state, event));
     assert_eq!(
         error.to_string(),
         "ARTIM timer expiry not possible in state Sta6 (association established)"

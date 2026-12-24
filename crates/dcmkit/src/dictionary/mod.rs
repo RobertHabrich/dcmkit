@@ -79,6 +79,7 @@ use crate::core::{Tag, Vr};
 /// One element of the dictionary: a data element of PS3.6, or a command element of PS3.7 Annex E
 /// (group 0000).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Entry {
     /// The element tag. For a repeating-group entry such as `(60xx,3000)` the placeholder digits
     /// are zero here and [`Entry::tag_mask`] marks them.

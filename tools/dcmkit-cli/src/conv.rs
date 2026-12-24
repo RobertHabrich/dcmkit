@@ -68,7 +68,7 @@ use std::process::ExitCode;
 use dcmkit::dictionary::tags;
 use dcmkit::encoding::{DeflateLevel, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax};
 use dcmkit::object::json::JsonDecoder;
-use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta, Value};
+use dcmkit::object::{Dataset, DicomFile, FileMeta, Value};
 use dcmkit::parser::{ParseError, ReadOptions, TranscodeError, WriteOptions, Written};
 
 use bulk_data::BulkData;
@@ -509,7 +509,16 @@ fn check_pixel_data(dataset: &Dataset<'_>, to: TransferSyntax) -> Result<(), Str
     if to.is_encapsulated() {
         let found = match dataset.get(tags::PIXEL_DATA).map(|element| &element.value) {
             Some(Value::Encapsulated(_) | Value::DeferredEncapsulated(_)) => return Ok(()),
-            Some(_) => "native Pixel Data (7FE0,0010)",
+            Some(Value::Bytes(_) | Value::Sequence(_) | Value::Deferred(_)) => {
+                "native Pixel Data (7FE0,0010)"
+            }
+            Some(_) => {
+                return Err(format!(
+                    "{} has a value of a kind dcmkit conv does not know, so it cannot tell \
+                     whether {name} can carry it",
+                    tags::PIXEL_DATA
+                ));
+            }
             None => "no Pixel Data (7FE0,0010)",
         };
         return Err(format!(
@@ -517,23 +526,38 @@ fn check_pixel_data(dataset: &Dataset<'_>, to: TransferSyntax) -> Result<(), Str
              conv does not compress"
         ));
     }
-    match first_encapsulated(dataset) {
-        Some(element) => Err(format!(
-            "{} is encapsulated, and {name} is not an encapsulated transfer syntax: dcmkit \
-             conv does not decompress; --ts names the one it is encoded in",
-            element.tag
-        )),
-        None => Ok(()),
-    }
+    check_native(dataset, &name)
 }
 
-/// The first element of `dataset`, in depth-first order, that holds fragments.
-fn first_encapsulated<'d, 'a>(dataset: &'d Dataset<'a>) -> Option<&'d DataElement<'a>> {
-    dataset.iter().find_map(|element| match &element.value {
-        Value::Encapsulated(_) | Value::DeferredEncapsulated(_) => Some(element),
-        Value::Sequence(items) => items.iter().find_map(first_encapsulated),
-        Value::Bytes(_) | Value::Deferred(_) => None,
-    })
+/// Whether no element of `dataset`, at any depth, holds fragments, which the native transfer
+/// syntax called `name` cannot carry. `Err` is the message for the first one that does, or whose
+/// value is of a kind this command does not know.
+fn check_native(dataset: &Dataset<'_>, name: &str) -> Result<(), String> {
+    for element in dataset {
+        match &element.value {
+            Value::Bytes(_) | Value::Deferred(_) => {}
+            Value::Sequence(items) => {
+                for item in items {
+                    check_native(item, name)?;
+                }
+            }
+            Value::Encapsulated(_) | Value::DeferredEncapsulated(_) => {
+                return Err(format!(
+                    "{} is encapsulated, and {name} is not an encapsulated transfer syntax: \
+                     dcmkit conv does not decompress; --ts names the one it is encoded in",
+                    element.tag
+                ));
+            }
+            _ => {
+                return Err(format!(
+                    "{} has a value of a kind dcmkit conv does not know, so it cannot tell \
+                     whether {name} can carry it",
+                    element.tag
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Runs the subcommand with the arguments after its name; returns the exit status.

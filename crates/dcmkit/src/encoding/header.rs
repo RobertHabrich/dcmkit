@@ -49,6 +49,7 @@ impl Length {
 /// The header is what a streaming reader yields before the value bytes, letting the caller decide
 /// whether to read or skip the value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ElementHeader {
     /// The element tag.
     pub tag: Tag,

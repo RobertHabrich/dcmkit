@@ -24,6 +24,11 @@ fn uid() -> impl Strategy<Value = Uid> {
     "[0-2](\\.(0|[1-9][0-9]{0,8})){0,6}".prop_map(|text| Uid::new(&text).expect("a UID"))
 }
 
+/// A UID for a request that is only answered, where the response gets another.
+fn any_uid() -> Uid {
+    Uid::new("1.2").expect("a UID")
+}
+
 /// The UID of a response, which need not have one.
 fn name() -> impl Strategy<Value = Option<Name>> {
     option::of(uid().prop_map(Name::from))
@@ -142,58 +147,55 @@ fn request() -> BoxedStrategy<Command> {
 fn answer() -> BoxedStrategy<Command> {
     prop_oneof![
         response().prop_map(|(id, sop_class, status, detail)| {
-            CEchoRsp {
-                message_id_being_responded_to: id,
-                sop_class,
-                status,
-                detail,
-            }
-            .into()
+            let mut message = CEchoRsp::answering(&CEchoRq::new(id, any_uid()), status);
+            message.sop_class = sop_class;
+            message.detail = detail;
+            message.into()
         }),
         (response(), name()).prop_map(|((id, sop_class, status, detail), sop_instance)| {
-            CStoreRsp {
-                message_id_being_responded_to: id,
-                sop_class,
-                sop_instance,
+            let mut message = CStoreRsp::answering(
+                &CStoreRq::new(id, any_uid(), any_uid(), Priority::Low),
                 status,
-                detail,
-            }
-            .into()
+            );
+            message.sop_class = sop_class;
+            message.sop_instance = sop_instance;
+            message.detail = detail;
+            message.into()
         }),
         response().prop_map(|(id, sop_class, status, detail)| {
-            CFindRsp {
-                message_id_being_responded_to: id,
-                sop_class,
-                status,
-                detail,
-                has_identifier: status.class() == StatusClass::Pending,
-            }
-            .into()
+            let mut message =
+                CFindRsp::answering(&CFindRq::new(id, any_uid(), Priority::Low), status);
+            message.sop_class = sop_class;
+            message.detail = detail;
+            message.into()
         }),
         retrieve_response().prop_map(
             |((id, sop_class, status, detail), sub_operations, has_identifier)| {
-                CGetRsp {
-                    message_id_being_responded_to: id,
-                    sop_class,
-                    status,
-                    detail,
-                    sub_operations,
-                    has_identifier,
-                }
-                .into()
+                let mut message =
+                    CGetRsp::answering(&CGetRq::new(id, any_uid(), Priority::Low), status);
+                message.sop_class = sop_class;
+                message.detail = detail;
+                message.sub_operations = sub_operations;
+                message.has_identifier = has_identifier;
+                message.into()
             }
         ),
         retrieve_response().prop_map(
             |((id, sop_class, status, detail), sub_operations, has_identifier)| {
-                CMoveRsp {
-                    message_id_being_responded_to: id,
-                    sop_class,
+                let mut message = CMoveRsp::answering(
+                    &CMoveRq::new(
+                        id,
+                        any_uid(),
+                        Priority::Low,
+                        AeTitle::new("ANY").expect("a title"),
+                    ),
                     status,
-                    detail,
-                    sub_operations,
-                    has_identifier,
-                }
-                .into()
+                );
+                message.sop_class = sop_class;
+                message.detail = detail;
+                message.sub_operations = sub_operations;
+                message.has_identifier = has_identifier;
+                message.into()
             }
         ),
     ]

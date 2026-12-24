@@ -12,10 +12,13 @@ const PREAMBLE_LEN: usize = 128;
 /// so and which encoding was inferred, and its File Meta Information holds whatever group-0002
 /// elements it began with plus the Transfer Syntax UID its data set was read in.
 ///
+/// [`new`](Self::new) makes one in memory; its fields can then be set.
+///
 /// Values borrow from the file's bytes (`'a`) where they can; see [`Dataset`].
 ///
 /// [`origin`]: DicomFile::origin
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DicomFile<'a> {
     /// The 128-byte File Preamble (PS3.10 §7.1): zeros unless an application gave it a use, such
     /// as a TIFF header making the file readable by both kinds of tool. Kept as read, so a

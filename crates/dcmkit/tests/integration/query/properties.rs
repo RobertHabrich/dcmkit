@@ -335,7 +335,7 @@ const ALL_VRS: [Vr; 13] = [
 /// The keys of every level of both models, and the Specific Character Set.
 fn all_key_tags() -> Vec<Tag> {
     let mut all = vec![tags::SPECIFIC_CHARACTER_SET];
-    for model in Model::ALL {
+    for &model in Model::ALL {
         for &level in model.levels() {
             all.extend(
                 model

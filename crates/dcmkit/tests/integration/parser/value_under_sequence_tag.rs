@@ -702,6 +702,7 @@ fn implicit_items(tag: Tag, items: Vec<Dataset<'static>>, form: SequenceLength) 
     let end = match form {
         SequenceLength::Defined => out.len(),
         SequenceLength::Undefined => out.len() - 8,
+        other => unreachable!("{other:?}"),
     };
     out[8..end].to_vec()
 }

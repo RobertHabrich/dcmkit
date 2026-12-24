@@ -65,6 +65,7 @@ pub enum Answer {
 /// was not proposed for it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("presentation context {id} does not propose the transfer syntax {transfer_syntax} chosen")]
+#[non_exhaustive]
 pub struct UnproposedTransferSyntax {
     /// The ID of the context.
     pub id: u8,

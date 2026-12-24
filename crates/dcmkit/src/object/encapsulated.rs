@@ -8,8 +8,10 @@ use std::borrow::Cow;
 /// empty and the layout is unambiguous (see [`frame_fragments`](Self::frame_fragments)).
 ///
 /// Fragments borrow from the buffer the data set was read from (`'a`) where the parser can
-/// arrange it; [`into_owned`](Self::into_owned) copies them out of it.
+/// arrange it; [`into_owned`](Self::into_owned) copies them out of it. [`new`](Self::new) makes
+/// one from either.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct EncapsulatedPixelData<'a> {
     /// The Basic Offset Table: for each frame, the byte offset of the item tag of its first
     /// fragment, measured from the first byte of the first fragment's item tag. Empty when the

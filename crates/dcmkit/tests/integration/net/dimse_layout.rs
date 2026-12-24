@@ -410,13 +410,10 @@ fn a_message_with_only_what_it_must_have() {
                 | tags::STATUS
         )
     });
-    let expected = CStoreRsp {
-        message_id_being_responded_to: 0x1234,
-        sop_class: None,
-        sop_instance: None,
-        status: Status::PROCESSING_FAILURE,
-        detail: StatusDetail::new(),
-    };
+    let request = CStoreRq::new(0x1234, uid(SOP_CLASS), uid(SOP_INSTANCE), Priority::Low);
+    let mut expected = CStoreRsp::answering(&request, Status::PROCESSING_FAILURE);
+    expected.sop_class = None;
+    expected.sop_instance = None;
     same(&set(&response), expected);
 
     let request = without(C_STORE_RQ, tags::MOVE_ORIGINATOR_MESSAGE_ID);
