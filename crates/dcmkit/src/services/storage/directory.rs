@@ -66,7 +66,7 @@ pub struct NamingInput<'a> {
     /// use dcmkit::services::storage::{Directory, NamingInput, SafePath, StoreResponse};
     ///
     /// let by_study = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
-    ///     let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+    ///     let file_name = format!("{}.dcm", input.sop_instance_text()?);
     ///     let study = input.attributes.uid(tags::STUDY_INSTANCE_UID);
     ///     let folder = study.as_ref().map_or("unsorted", |uid| uid.as_str());
     ///     Ok(SafePath::from_components([folder, &file_name])?)
@@ -86,7 +86,7 @@ pub struct NamingInput<'a> {
     /// use dcmkit::services::storage::{Directory, NamingInput, SafePath, StoreResponse};
     ///
     /// let by_patient = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
-    ///     let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+    ///     let file_name = format!("{}.dcm", input.sop_instance_text()?);
     ///     let patient = input.attributes.text(tags::PATIENT_NAME).unwrap_or_default();
     ///     SafePath::from_components([patient.as_ref(), &file_name])
     ///         .or_else(|_| SafePath::from_components(["unsorted", &file_name]))
@@ -106,6 +106,10 @@ impl<'a> NamingInput<'a> {
     /// construction rules (PS3.7 §C.5.12, §9.1.1.1.9; PS3.5 §9.1). A [`Naming`] policy returns it
     /// with `?`.
     ///
+    /// For a policy that needs a valid UID, or is to store no instance without one. To name a
+    /// file, take [`sop_instance_text`](Self::sop_instance_text): it stores what the default
+    /// naming stores, where this refuses some of it.
+    ///
     /// # Errors
     ///
     /// The response with the status Invalid SOP Instance, 0117H, and no detail, where the UID is
@@ -123,7 +127,8 @@ impl<'a> NamingInput<'a> {
     /// empty component or a leading zero, which a Storage SCU may send as its file has it
     /// (REQ-SVC-0007). Where it is neither, the response that refuses the request with Invalid
     /// SOP Instance, 0117H, as [`sop_instance_uid`](Self::sop_instance_uid) gives. What the
-    /// default naming, [`SopInstanceUid`], names a file from.
+    /// default naming, [`SopInstanceUid`], names a file from, and the one to choose for a
+    /// [`Naming`] policy that is to store the same instances.
     ///
     /// Such text is no safe name of a file on its own: a malformed one may be `.`, `..`, or end
     /// with a period, which Windows drops. With `.dcm` after it, it is always one.
@@ -158,9 +163,10 @@ impl<'a> NamingInput<'a> {
 /// `Fn(&NamingInput<'_>) -> Result<SafePath, StoreResponse>` is one, as is [`SopInstanceUid`],
 /// the default.
 ///
-/// The usual refusals need no mapping: [`NamingInput::sop_instance_uid`] gives the SOP Instance
-/// UID or Invalid SOP Instance, 0117H, and a [`SafePathError`](super::SafePathError) converts
-/// into Processing failure, 0110H, so both go with `?`.
+/// The usual refusals need no mapping: [`NamingInput::sop_instance_text`] gives the SOP Instance
+/// UID as the default names a file from it, or Invalid SOP Instance, 0117H, and a
+/// [`SafePathError`](super::SafePathError) converts into Processing failure, 0110H, so both go
+/// with `?`. [`NamingInput::sop_instance_uid`] is stricter: it refuses every malformed UID.
 ///
 /// ```
 /// use dcmkit::net::dimse::Status;
@@ -172,7 +178,7 @@ impl<'a> NamingInput<'a> {
 /// impl Naming for BySopClass {
 ///     fn name(&self, input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
 ///         let sop_class = input.request.sop_class.uid().ok_or(Status::PROCESSING_FAILURE)?;
-///         let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+///         let file_name = format!("{}.dcm", input.sop_instance_text()?);
 ///         Ok(SafePath::from_components([sop_class.as_str(), &file_name])?)
 ///     }
 /// }
@@ -209,7 +215,7 @@ where
 /// use dcmkit::services::storage::{Directory, Naming, NamingInput, SafePath, StoreResponse};
 ///
 /// let by_title: Box<dyn Naming> = Box::new(|input: &NamingInput<'_>| {
-///     let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+///     let file_name = format!("{}.dcm", input.sop_instance_text()?);
 ///     Ok::<_, StoreResponse>(SafePath::from_components([input.peer_ae_title.as_str(), &file_name])?)
 /// });
 /// let directory: Directory<Box<dyn Naming>> = Directory::new("incoming").with_naming(by_title);

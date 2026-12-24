@@ -531,7 +531,8 @@ impl<H: StoreHandler> StoreHandler for Arc<H> {
 ///
 /// A Storage SCP that writes each instance into a directory, with a naming policy of its own: the
 /// calling AE title, then the SOP Instance UID. The values come from the peer, and the
-/// [`SafePath`](super::SafePath) refuses those that would leave the directory:
+/// [`SafePath`](super::SafePath) refuses those that would leave the directory, and with them the
+/// instance, with Processing failure, 0110H:
 ///
 /// ```
 /// use dcmkit::parser::Implementation;
@@ -539,7 +540,7 @@ impl<H: StoreHandler> StoreHandler for Arc<H> {
 /// use dcmkit::services::storage::{Directory, NamingInput, SafePath, Storage, StoreResponse};
 ///
 /// let by_sender = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
-///     let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+///     let file_name = format!("{}.dcm", input.sop_instance_text()?);
 ///     Ok(SafePath::from_components([input.calling_ae_title.as_str(), &file_name])?)
 /// };
 /// let storage = Storage::new(Directory::new("incoming").with_naming(by_sender));
