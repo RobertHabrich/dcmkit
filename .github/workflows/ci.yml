@@ -96,6 +96,15 @@ jobs:
         run: cargo xtask lint-layers
       - name: Citations of the standard resolve in the vendored edition
         run: cargo xtask lint-citations
+      # `dcmkit` and `dcmkit-cli` as crates.io would get them (#817): packed, then each built from
+      # its package, the command against the packaged library. Nothing is uploaded. A version that
+      # is published already is a warning, not a failure. The target directory is new in every
+      # run: Cargo 1.95 unpacks the packaged library once per version and target directory, and
+      # with a cached one it would build the command against an older library.
+      - name: Packages build as published
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/packages-${{ github.run_id }}-${{ github.run_attempt }}
+        run: cargo publish --workspace --dry-run --locked
       # Before the API docs below, as in the gate.
       - name: API docs, dcmkit without features
         env:
