@@ -3,6 +3,10 @@
 The `dcmkit` command: work with DICOM files, and with DICOM nodes on the network. It is built on
 the library [`dcmkit`](https://crates.io/crates/dcmkit).
 
+```sh
+cargo install --locked dcmkit-cli
+```
+
 | Command | What it does |
 |---------|--------------|
 | `dcmkit dump` | Prints the elements of a file, as a listing or as the DICOM JSON Model |

@@ -19,9 +19,9 @@ dcmkit probe [--context AS[:TS[,TS...]]]... [--storage] [--contexts-file F]
 ```
 
 ```bash
-cargo run -p dcmkit-cli -- probe localhost 11112
-cargo run -p dcmkit-cli -- probe --context CTImageStorage:JPEGBaseline8Bit pacs.example.org 104
-cargo run -p dcmkit-cli -- probe --storage --each-transfer-syntax --format json localhost 11112
+dcmkit probe localhost 11112
+dcmkit probe --context CTImageStorage:JPEGBaseline8Bit pacs.example.org 104
+dcmkit probe --storage --each-transfer-syntax --format json localhost 11112
 ```
 
 The AE titles, the timeouts, `--format` and the operands are those of

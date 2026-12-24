@@ -24,19 +24,22 @@ The library is one crate, `dcmkit`. Each layer of it is a module, which uses onl
 | `dcmkit::net` | The network protocol of PS3.7 and PS3.8: the PDUs, the negotiation of associations, the Upper Layer state machine, the DIMSE-C command sets and their fragments, without any I/O; with the feature `tokio`, associations over tokio as requestor and acceptor (`association::Association`), and a server of many at once (`server::Server`) |
 | `dcmkit::services` | With the feature `tokio` only: the service classes of PS3.4 over those associations, as SCU and SCP; the frame of an SCP (`scp::Scp`, with its `Service`, `AcceptancePolicy` and `ContextSelector` hooks), the Verification Service Class, C-ECHO (`verification::echo`, `verification::Verification`), and the Storage Service Class as SCU, which sends stored data sets unchanged (`storage::Instance`, `storage::store`, `storage::StoreScu`), and as SCP, which gives received instances to an asynchronous handler (`storage::Storage`, `storage::StoreHandler`), by default one that writes Part-10 files (`storage::Directory`); C-FIND of the Query/Retrieve Service Class as SCU, which streams the matches (`query_retrieve::find`, `query_retrieve::FindRun`), and as SCP, which gives typed queries to an asynchronous handler (`query_retrieve::Find`, `query_retrieve::FindHandler`), by default one that matches records in memory (`query_retrieve::Records`); C-MOVE as SCU, which streams the progress of the sub-operations (`query_retrieve::move_to`, `query_retrieve::MoveRun`), and as SCP, which sends the instances an asynchronous handler names to the destination an AE registry resolves (`query_retrieve::Move`, `query_retrieve::RetrieveHandler`, `query_retrieve::AeRegistry`); C-GET as SCU, which takes the instances on the same association (`query_retrieve::get`, `query_retrieve::GetRun`), and as SCP (`query_retrieve::Get`) |
 
-`dcmkit` is not published on crates.io yet; depend on it from the repository:
+Add it to a project:
 
-```toml
-[dependencies]
-dcmkit = { git = "https://github.com/RobertHabrich/dcmkit" }
+```sh
+cargo add dcmkit                    # files
+cargo add dcmkit --features tokio   # and the network
 ```
 
 Two features, both off by default, bring a dependency each: `tokio`, for associations and the
 service classes, and `jiff`, for conversions to and from that crate's date-time types. The
-[API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/) describe every item this guide
-names.
+[API docs](https://docs.rs/dcmkit) describe every item this guide
+names. `dcmkit` needs Rust 1.95 or later; a release that needs a newer one says so in the changelog,
+and does not count as breaking for it.
 
-Pin a `rev` for builds that must not change under you.
+Before 1.0 a release may break the API; the
+[changelog](https://github.com/RobertHabrich/dcmkit/blob/main/CHANGELOG.md) lists each break. This
+guide is that of the repository's `main` branch, which can be ahead of the latest release.
 
 ## A first round trip
 
@@ -123,10 +126,14 @@ line](probe-command.md)); `dcmkit store` sends files to one by C-STORE, and `dcm
 title by C-MOVE, and `dcmkit get` retrieves that by C-GET into a directory ([Querying and
 retrieving from the command line](query-retrieve-commands.md)).
 `dcmkit help` lists them, and `dcmkit help <command>` gives the
-options of one.
+options of one. The command is a package of its own:
+
+```sh
+cargo install --locked dcmkit-cli
+```
 
 ```text
-cargo run -p dcmkit-cli -- dump path/to/file.dcm
-cargo run -p dcmkit-cli -- conv --ts ExplicitVRLittleEndian in.dcm out.dcm
-cargo run -p dcmkit-cli -- validate --format json a.dcm b.dcm
+dcmkit dump path/to/file.dcm
+dcmkit conv --ts ExplicitVRLittleEndian in.dcm out.dcm
+dcmkit validate --format json a.dcm b.dcm
 ```

@@ -26,10 +26,10 @@ need not send Pending responses while it stores at the destination (PS3.4 §C.4.
 send nothing until the final response.
 
 ```bash
-cargo run -p dcmkit-cli -- find -k PatientName='DOE^*' -k StudyDate pacs.example.org 104
-cargo run -p dcmkit-cli -- find --level SERIES -k StudyInstanceUID=1.2.3 -k Modality pacs 104
-cargo run -p dcmkit-cli -- move --destination WORKSTATION -k StudyInstanceUID=1.2.3 pacs 104
-cargo run -p dcmkit-cli -- get --output-dir study -k StudyInstanceUID=1.2.3 pacs 104
+dcmkit find -k PatientName='DOE^*' -k StudyDate pacs.example.org 104
+dcmkit find --level SERIES -k StudyInstanceUID=1.2.3 -k Modality pacs 104
+dcmkit move --destination WORKSTATION -k StudyInstanceUID=1.2.3 pacs 104
+dcmkit get --output-dir study -k StudyInstanceUID=1.2.3 pacs 104
 ```
 
 ## The query
@@ -146,7 +146,7 @@ a peer that does not convert it, fails at the peer, and counts as a failed sub-o
 for instances the peer has in them:
 
 ```bash
-cargo run -p dcmkit-cli -- get --sop-classes CTImageStorage,MRImageStorage \
+dcmkit get --sop-classes CTImageStorage,MRImageStorage \
     --transfer-syntaxes ExplicitVRLittleEndian,ImplicitVRLittleEndian,JPEGLossless \
     --output-dir incoming -k StudyInstanceUID=1.2.3 pacs 104
 ```

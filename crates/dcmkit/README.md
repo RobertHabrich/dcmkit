@@ -22,6 +22,11 @@ encode images yet. Before 1.0 a release may break the API; the
 
 ## Use
 
+```sh
+cargo add dcmkit                    # files
+cargo add dcmkit --features tokio   # and the network
+```
+
 | Feature | Brings |
 |---------|--------|
 | `tokio` | Associations over tokio, a server of them, and the service classes (`dcmkit::services`) |

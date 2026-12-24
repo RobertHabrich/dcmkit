@@ -3,7 +3,7 @@
 Modern, correctness-first DICOM library and tooling in Rust.
 
 Pillars: **correctness** (tests + static analysis), **performance**, and **ergonomics** (simple
-defaults, extensible internals). The project is in early bring-up — see the
+defaults, extensible internals). Before 1.0 a release may break the API — see the
 [roadmap](docs/roadmap.md), the working agreement in [`CLAUDE.md`](CLAUDE.md), the process docs
 under [`docs/process/`](docs/process/), and the standard-anchored requirements under
 [`spec/`](spec/).
@@ -31,10 +31,9 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
 | `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
 
-To use the library, depend on `dcmkit`
-(`dcmkit = { git = "https://github.com/RobertHabrich/dcmkit" }`; it is not on crates.io yet), with
-the feature `tokio` for the network and `jiff` for conversions to that crate's date-time types;
-both are off by default. The [user guide](https://roberthabrich.github.io/dcmkit/) starts from
+To use the library, `cargo add dcmkit`, with the feature `tokio` for the network and `jiff` for
+conversions to that crate's date-time types; both are off by default. To use the command,
+`cargo install --locked dcmkit-cli`. The [user guide](https://roberthabrich.github.io/dcmkit/) starts from
 there (its source is [`docs/book`](docs/book/)), and the
 [API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/) document every public item; both
 are published from `main` on each merge.
@@ -97,15 +96,18 @@ cargo publish --workspace --dry-run
 
 ## Try it
 
+`cargo install --locked dcmkit-cli` installs the `dcmkit` command; in a clone of this repository,
+`cargo run -p dcmkit-cli --` runs it.
+
 `dcmkit dump` prints the File Meta Information and data set of a DICOM file, one line per element
 with its tag, VR, dictionary keyword, value length and a value preview:
 
 ```bash
-cargo run -p dcmkit-cli -- dump path/to/file.dcm
-cargo run -p dcmkit-cli -- dump --strict path/to/file.dcm   # fail on non-conformant encoding
-cargo run -p dcmkit-cli -- dump --raw path/to/file.dcm      # text as stored, not decoded
-cargo run -p dcmkit-cli -- dump --format json path/to/file.dcm
-cargo run -p dcmkit-cli -- dump --format json --lossless path/to/file.dcm   # keep the VR of values JSON cannot carry
+dcmkit dump path/to/file.dcm
+dcmkit dump --strict path/to/file.dcm   # fail on non-conformant encoding
+dcmkit dump --raw path/to/file.dcm      # text as stored, not decoded
+dcmkit dump --format json path/to/file.dcm
+dcmkit dump --format json --lossless path/to/file.dcm   # keep the VR of values JSON cannot carry
 ```
 
 ```text
@@ -175,12 +177,12 @@ big-endian Pixel Data), which has no keyword and is named by UID — and writes 
 file with a File Meta Information group:
 
 ```bash
-cargo run -p dcmkit-cli -- conv --ts ExplicitVRLittleEndian in.dcm out.dcm
-cargo run -p dcmkit-cli -- conv --ts 1.2.840.10008.1.2.1.99 in.dcm out.dcm   # deflated, by UID
-cargo run -p dcmkit-cli -- conv --ts 1.2.840.113619.5.2 in.dcm out.dcm   # GE's private syntax, UID only
-cargo run -p dcmkit-cli -- conv --raw dataset.bin out.dcm   # a bare data set, in its inferred encoding
-cargo run -p dcmkit-cli -- conv --sequence-length undefined in.dcm out.dcm
-cargo run -p dcmkit-cli -- conv --ts DeflatedExplicitVRLittleEndian --deflate-level 9 in.dcm out.dcm
+dcmkit conv --ts ExplicitVRLittleEndian in.dcm out.dcm
+dcmkit conv --ts 1.2.840.10008.1.2.1.99 in.dcm out.dcm   # deflated, by UID
+dcmkit conv --ts 1.2.840.113619.5.2 in.dcm out.dcm   # GE's private syntax, UID only
+dcmkit conv --raw dataset.bin out.dcm   # a bare data set, in its inferred encoding
+dcmkit conv --sequence-length undefined in.dcm out.dcm
+dcmkit conv --ts DeflatedExplicitVRLittleEndian --deflate-level 9 in.dcm out.dcm
 ```
 
 The values do not change; binary values are swapped for big endian, and Group Lengths are
@@ -199,9 +201,9 @@ compressing or decompressing Pixel Data. Nothing is written when reading or conv
 instead, the inverse of `dcmkit dump --format json`: a JSON object, or an array of exactly one.
 
 ```bash
-cargo run -p dcmkit-cli -- dump --format json in.dcm > in.json
-cargo run -p dcmkit-cli -- conv --from json --ts ImplicitVRLittleEndian in.json out.dcm
-cargo run -p dcmkit-cli -- conv --from json --bulk-data-dir bulk/ in.json out.dcm
+dcmkit dump --format json in.dcm > in.json
+dcmkit conv --from json --ts ImplicitVRLittleEndian in.json out.dcm
+dcmkit conv --from json --bulk-data-dir bulk/ in.json out.dcm
 ```
 
 Its group 0002 attributes go into the File Meta Information, which the writer completes as for
@@ -223,9 +225,9 @@ an error or a file cannot be read. `--private-dictionary FILE` checks private da
 against a private dictionary in DCMTK's `.dic` format:
 
 ```bash
-cargo run -p dcmkit-cli -- validate path/to/file.dcm
-cargo run -p dcmkit-cli -- validate --format json --max-findings 100 a.dcm b.dcm
-cargo run -p dcmkit-cli -- validate --private-dictionary vendor.dic path/to/file.dcm
+dcmkit validate path/to/file.dcm
+dcmkit validate --format json --max-findings 100 a.dcm b.dcm
+dcmkit validate --private-dictionary vendor.dic path/to/file.dcm
 ```
 
 ## Reading metadata without the bulk values
