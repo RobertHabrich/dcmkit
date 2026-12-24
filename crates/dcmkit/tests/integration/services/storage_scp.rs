@@ -814,7 +814,7 @@ async fn a_name_of_the_form_of_a_temporary_file_is_refused() {
 
 /// A naming policy other than the default: `<Calling AE Title>/<SOP Instance UID>.dcm`.
 fn by_calling_title(input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
-    let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+    let file_name = format!("{}.dcm", input.sop_instance_text()?);
     Ok(SafePath::from_components([
         input.calling_ae_title.as_str(),
         &file_name,
@@ -1211,7 +1211,7 @@ fn study_dataset(n: usize, study: Option<&str>, patient: &str, filler: usize) ->
 /// and `unsorted/<SOP Instance UID>.dcm` where the Study Instance UID is missing, or malformed, or
 /// was not reached.
 fn by_study(input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
-    let file_name = format!("{}.dcm", input.sop_instance_uid()?);
+    let file_name = format!("{}.dcm", input.sop_instance_text()?);
     let study = input.attributes.uid(tags::STUDY_INSTANCE_UID);
     let folder = study.as_ref().map_or("unsorted", |uid| uid.as_str());
     Ok(SafePath::from_components([folder, &file_name])?)
@@ -1270,20 +1270,99 @@ async fn a_sort_by_study_puts_each_instance_in_the_folder_of_its_study() {
     assert_eq!(dir.contents(), expected);
 }
 
+/// The policy of storescp's `--sort-on-patientname`: `<Patient's Name>/<SOP Instance UID>.dcm`,
+/// and `unsorted/<SOP Instance UID>.dcm` where the name is missing or no safe component.
+fn by_patient(input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
+    let file_name = format!("{}.dcm", input.sop_instance_text()?);
+    let patient = input
+        .attributes
+        .text(tags::PATIENT_NAME)
+        .unwrap_or_default();
+    SafePath::from_components([patient.as_ref(), &file_name])
+        .or_else(|_| SafePath::from_components(["unsorted", &file_name]))
+        .map_err(StoreResponse::from)
+}
+
+/// `<SOP Class UID>/<SOP Instance UID>.dcm`.
+fn by_sop_class(input: &NamingInput<'_>) -> Result<SafePath, StoreResponse> {
+    let sop_class = input
+        .request
+        .sop_class
+        .uid()
+        .ok_or(Status::PROCESSING_FAILURE)?;
+    let file_name = format!("{}.dcm", input.sop_instance_text()?);
+    Ok(SafePath::from_components([sop_class.as_str(), &file_name])?)
+}
+
+// Covers: REQ-SVC-0002, REQ-SVC-0006
+// The policies of the documentation's examples: each accepts the SOP Instance UIDs that the
+// default naming does, a malformed one that is UI text included, and gives the file the same name
+// in its folder.
+#[tokio::test]
+async fn the_example_policies_name_a_malformed_uid_that_is_ui_text_as_the_default_does() {
+    type Policy = fn(&NamingInput<'_>) -> Result<SafePath, StoreResponse>;
+    let study = "1.2.826.0.1.3680043.9.9999.809.10";
+    let data = explicit_bytes(&study_dataset(1, Some(study), "DOE^JOHN", 8));
+    let names = [
+        ".",
+        "..",
+        ".1.2",
+        "1.2.",
+        "1.2.826.0.1.3680043.9.9999.809..1",
+    ];
+    let instances: Vec<_> = names
+        .iter()
+        .map(|name| {
+            Instance::from_encoded(
+                uid(uids::CT_IMAGE_STORAGE),
+                Name::Invalid(name.as_bytes().to_vec()),
+                uid(uids::EXPLICIT_VR_LITTLE_ENDIAN),
+                data.clone(),
+            )
+            .expect("an instance")
+        })
+        .collect();
+
+    let default = TempDir::new();
+    let outcomes = send_to(Directory::new(default.store()), instances.clone()).await;
+    assert!(outcomes.iter().all(Outcome::is_stored), "{outcomes:?}");
+    let default_names: Vec<_> = default
+        .contents()
+        .iter()
+        .filter_map(|path| path.strip_prefix("store/").map(str::to_owned))
+        .collect();
+    assert_eq!(default_names.len(), names.len(), "{default_names:?}");
+
+    for (folder, policy) in [
+        ("STORE_SCU", by_calling_title as Policy),
+        (uids::CT_IMAGE_STORAGE, by_sop_class),
+        (study, by_study),
+        ("DOE^JOHN", by_patient),
+    ] {
+        let dir = TempDir::new();
+        let handler = Directory::new(dir.store())
+            .with_attributes([tags::STUDY_INSTANCE_UID, tags::PATIENT_NAME])
+            .with_naming(policy);
+        let outcomes = send_to(handler, instances.clone()).await;
+        assert!(
+            outcomes.iter().all(Outcome::is_stored),
+            "{folder}: {outcomes:?}"
+        );
+        let mut expected = vec!["store".to_owned(), format!("store/{folder}")];
+        expected.extend(
+            default_names
+                .iter()
+                .map(|name| format!("store/{folder}/{name}")),
+        );
+        expected.sort();
+        assert_eq!(dir.contents(), expected, "{folder}");
+    }
+}
+
 // Covers: REQ-SVC-0006
 #[tokio::test]
 async fn a_sort_by_patient_takes_a_folder_of_its_own_for_a_name_that_is_no_safe_path() {
     let dir = TempDir::new();
-    let by_patient = |input: &NamingInput<'_>| -> Result<SafePath, StoreResponse> {
-        let file_name = format!("{}.dcm", input.sop_instance_uid()?);
-        let patient = input
-            .attributes
-            .text(tags::PATIENT_NAME)
-            .unwrap_or_default();
-        SafePath::from_components([patient.as_ref(), &file_name])
-            .or_else(|_| SafePath::from_components(["unsorted", &file_name]))
-            .map_err(StoreResponse::from)
-    };
     let handler = Directory::new(dir.store())
         .with_attributes([tags::PATIENT_NAME])
         .with_naming(by_patient);
