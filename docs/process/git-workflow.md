@@ -103,6 +103,10 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   meanwhile). The agent's worktree and its local branch are removed after that check, which covers
   the `git branch -D` that rebase-and-merge's new SHAs require.
 
+## Releases
+[releasing.md](releasing.md): the release PR, what the owner runs to publish it, and what cannot be
+undone.
+
 ## Faults found in a local collection of real files
 The owner may keep a collection of real-world files outside the repository and run the corpus
 harness on it by hand (`cargo xtask corpus test --local`, `corpus/README.md`, "A local
