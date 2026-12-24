@@ -95,6 +95,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `Uid` of a well-formed one; `Display` and `as_bytes` work for both (#652).
 
 ### Added
+- **dictionary, object:** `PrivateEntry::new`, `with_keyword`, `with_name` and `with_vm` describe a
+  private data element for a `PrivateDictionary`, and `DeferredValue::new` and
+  `DeferredPixelData::new` make a value left unread again from what an application kept of it
+  (#824).
 - **net:** `dimse::CStoreRq::allow_malformed_sop_instance` lets a C-STORE-RQ carry an Affected
   SOP Instance UID (0000,1000) that is a `Name::Invalid` but still UI text
   (`negotiation::Name::is_ui_text`: 1 to 64 digits and periods, PS3.5 Table 6.2-1), sent as it

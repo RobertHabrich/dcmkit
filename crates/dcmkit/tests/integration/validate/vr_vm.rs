@@ -388,7 +388,7 @@ fn the_values_of_a_known_tag_encoded_as_un_are_counted_by_the_dictionary_vr() {
         DataElement::new(
             tag,
             Vr::Un,
-            Value::Deferred(DeferredValue { range, byte_order }),
+            Value::Deferred(DeferredValue::new(range, byte_order)),
         )
     };
     none_but_un(&with(Dataset::new(), deferred(tags::IMAGE_TYPE, 1 << 20)));
@@ -630,7 +630,7 @@ fn an_unread_value_is_counted_from_its_length_if_binary() {
         DataElement::new(
             tag,
             vr,
-            Value::Deferred(DeferredValue { range, byte_order }),
+            Value::Deferred(DeferredValue::new(range, byte_order)),
         )
     };
     let finding = one(&with(Dataset::new(), unread(tags::ROWS, Vr::Us, 4)));
@@ -851,12 +851,8 @@ fn a_private_element_with_a_dictionary_entry_is_not_reported_twice() {
     struct Acme;
     impl PrivateDictionary for Acme {
         fn get(&self, creator: &str, group: u16, offset: u8) -> Option<PrivateEntry<'_>> {
-            (creator == "ACME 1.0" && group == 0x0009 && offset == 0x01).then_some(PrivateEntry {
-                keyword: "",
-                name: "Acme thing",
-                vrs: &[Vr::Us],
-                vm: None,
-            })
+            (creator == "ACME 1.0" && group == 0x0009 && offset == 0x01)
+                .then_some(PrivateEntry::new(&[Vr::Us]).with_name("Acme thing"))
         }
     }
     let data = dataset(&[

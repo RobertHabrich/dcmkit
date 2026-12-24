@@ -542,10 +542,7 @@ fn deferred(tag: Tag, vr: Vr) -> DataElement<'static> {
         offset: 0,
         length: 8,
     };
-    let value = DeferredValue {
-        range,
-        byte_order: ByteOrder::LittleEndian,
-    };
+    let value = DeferredValue::new(range, ByteOrder::LittleEndian);
     DataElement::new(tag, vr, Value::Deferred(value))
 }
 

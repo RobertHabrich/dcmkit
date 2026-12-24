@@ -308,13 +308,13 @@ fn malformed_identifiers_go_with_their_items_where_the_tree_lost_items() {
 
 /// An identifier whose value was left unread.
 fn deferred() -> DataElement<'static> {
-    let value = DeferredValue {
-        range: ByteRange {
+    let value = DeferredValue::new(
+        ByteRange {
             offset: 0,
             length: 8,
         },
-        byte_order: ByteOrder::LittleEndian,
-    };
+        ByteOrder::LittleEndian,
+    );
     DataElement::new(IDENTIFIER, Vr::Ul, Value::Deferred(value))
 }
 

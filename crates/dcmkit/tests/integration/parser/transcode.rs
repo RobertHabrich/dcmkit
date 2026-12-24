@@ -1376,13 +1376,13 @@ fn deferred_element() -> DataElement<'static> {
     DataElement::new(
         tags::LUT_DATA,
         Vr::Ow,
-        Value::Deferred(DeferredValue {
-            range: ByteRange {
+        Value::Deferred(DeferredValue::new(
+            ByteRange {
                 offset: 10,
                 length: 4,
             },
-            byte_order: dcmkit::encoding::ByteOrder::LittleEndian,
-        }),
+            dcmkit::encoding::ByteOrder::LittleEndian,
+        )),
     )
 }
 

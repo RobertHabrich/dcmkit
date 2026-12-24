@@ -1190,13 +1190,13 @@ fn values_the_element_cannot_take_are_refused() {
             }
         })
     );
-    let deferred = DeferredValue {
-        range: ByteRange {
+    let deferred = DeferredValue::new(
+        ByteRange {
             offset: 0,
             length: 4,
         },
-        byte_order: ByteOrder::LittleEndian,
-    };
+        ByteOrder::LittleEndian,
+    );
     assert_eq!(
         edit(
             &file,

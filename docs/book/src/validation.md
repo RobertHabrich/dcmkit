@@ -476,7 +476,8 @@ PS3.5 §6.2.2 forbids it. Other private data elements are checked only with a pr
 block in the same data set or item, and then as standard ones, but for the rule a mismatch is
 reported as (`V0209`); without it, or where it does not
 know an element, they are not checked for VR and VM, nor are standard tags the dictionary does not know; but the value length of one encoded as AT, FD, FL, SL, SS, SV, UL, US or UV (PS3.5 Table 6.2-1) is, as a whole number of values (`V0203`). A
-private dictionary is any implementation of `dcmkit::dictionary::PrivateDictionary`;
+private dictionary is any implementation of `dcmkit::dictionary::PrivateDictionary`, which describes
+an element with `PrivateEntry::new(vrs)`, `with_name` and `with_vm`;
 `DicPrivateDictionary` reads one from text in DCMTK's dictionary format (`.dic`), which
 [`dcmkit validate --private-dictionary`](validate-command.md#private-dictionaries) takes. A data
 set may also describe its private data elements itself, in the Private Data Element

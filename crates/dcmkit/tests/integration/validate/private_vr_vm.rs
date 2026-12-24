@@ -27,12 +27,9 @@ impl PrivateDictionary for Acme {
             0x05 => (&[Vr::Us, Vr::Un], Some(Vm::fixed(1))),
             _ => return None,
         };
-        Some(PrivateEntry {
-            keyword: "",
-            name: "Acme thing",
-            vrs,
-            vm,
-        })
+        let mut entry = PrivateEntry::new(vrs).with_name("Acme thing");
+        entry.vm = vm;
+        Some(entry)
     }
 }
 

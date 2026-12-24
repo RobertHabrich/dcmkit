@@ -16,6 +16,31 @@ use crate::dictionary::Vm;
 /// One private data element as a private dictionary describes it.
 ///
 /// Borrows from the dictionary that returned it, so dictionaries can be loaded at run time.
+///
+/// A dictionary makes one with [`new`](Self::new) and adds what else it knows:
+///
+/// ```
+/// use dcmkit::core::Vr;
+/// use dcmkit::dictionary::{PrivateDictionary, PrivateEntry, Vm};
+///
+/// struct Acme;
+///
+/// impl PrivateDictionary for Acme {
+///     fn get(&self, creator: &str, group: u16, offset: u8) -> Option<PrivateEntry<'_>> {
+///         match (creator, group, offset) {
+///             ("ACME 1.0", 0x0009, 0x01) => Some(
+///                 PrivateEntry::new(&[Vr::Lo])
+///                     .with_name("Serial Number")
+///                     .with_vm(Vm::fixed(1)),
+///             ),
+///             _ => None,
+///         }
+///     }
+/// }
+///
+/// let entry = Acme.get("ACME 1.0", 0x0009, 0x01).expect("known");
+/// assert_eq!((entry.name, entry.vr()), ("Serial Number", Some(Vr::Lo)));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PrivateEntry<'a> {
     /// A keyword-like identifier, if the dictionary has one (private elements have no official
@@ -29,7 +54,40 @@ pub struct PrivateEntry<'a> {
     pub vm: Option<Vm>,
 }
 
-impl PrivateEntry<'_> {
+impl<'a> PrivateEntry<'a> {
+    /// An entry with these VRs, preferred first, and nothing else known. `vrs` is empty if they
+    /// are not known either.
+    #[must_use]
+    pub const fn new(vrs: &'a [Vr]) -> Self {
+        Self {
+            keyword: "",
+            name: "",
+            vrs,
+            vm: None,
+        }
+    }
+
+    /// This entry with a keyword-like identifier.
+    #[must_use]
+    pub const fn with_keyword(mut self, keyword: &'a str) -> Self {
+        self.keyword = keyword;
+        self
+    }
+
+    /// This entry with a human-readable name.
+    #[must_use]
+    pub const fn with_name(mut self, name: &'a str) -> Self {
+        self.name = name;
+        self
+    }
+
+    /// This entry with a value multiplicity.
+    #[must_use]
+    pub const fn with_vm(mut self, vm: Vm) -> Self {
+        self.vm = Some(vm);
+        self
+    }
+
     /// The first (preferred) VR, if known.
     #[must_use]
     pub fn vr(&self) -> Option<Vr> {
@@ -65,21 +123,35 @@ mod tests {
     impl PrivateDictionary for AcmeDictionary {
         fn get(&self, creator: &str, group: u16, offset: u8) -> Option<PrivateEntry<'_>> {
             match (creator, group, offset) {
-                ("ACME 1.0", 0x0009, 0x01) => Some(PrivateEntry {
-                    keyword: "AcmeSerialNumber",
-                    name: "Serial Number",
-                    vrs: &[Vr::Lo],
-                    vm: Some(Vm::fixed(1)),
-                }),
-                ("ACME 1.0", 0x0009, 0x02) => Some(PrivateEntry {
-                    keyword: "",
-                    name: "Calibration Table",
-                    vrs: &[Vr::Ob, Vr::Ow],
-                    vm: None,
-                }),
+                ("ACME 1.0", 0x0009, 0x01) => Some(
+                    PrivateEntry::new(&[Vr::Lo])
+                        .with_keyword("AcmeSerialNumber")
+                        .with_name("Serial Number")
+                        .with_vm(Vm::fixed(1)),
+                ),
+                ("ACME 1.0", 0x0009, 0x02) => {
+                    Some(PrivateEntry::new(&[Vr::Ob, Vr::Ow]).with_name("Calibration Table"))
+                }
                 _ => None,
             }
         }
+    }
+
+    #[test]
+    fn an_entry_has_what_it_was_made_with_and_nothing_else() {
+        // Covers: REQ-CORE-0002
+        const BARE: PrivateEntry<'static> = PrivateEntry::new(&[Vr::Ds]);
+        const FULL: PrivateEntry<'static> = BARE
+            .with_keyword("AcmeDose")
+            .with_name("Dose")
+            .with_vm(Vm::range(1, 3));
+
+        assert_eq!((BARE.keyword, BARE.name), ("", ""));
+        assert_eq!((BARE.vrs, BARE.vm), (&[Vr::Ds][..], None));
+        assert_eq!(PrivateEntry::new(&[]).vr(), None);
+
+        assert_eq!((FULL.keyword, FULL.name), ("AcmeDose", "Dose"));
+        assert_eq!((FULL.vrs, FULL.vm), (BARE.vrs, Some(Vm::range(1, 3))));
     }
 
     #[test]

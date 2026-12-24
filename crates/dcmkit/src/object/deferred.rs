@@ -69,6 +69,9 @@ impl ByteRange {
 ///
 /// [`DataElement::load`](crate::object::DataElement::load) reads it and converts it to the
 /// little-endian byte order the object model holds values in.
+///
+/// A reader makes these. An application that keeps them, in an index of its files say, stores the
+/// fields and makes the value again with [`new`](Self::new).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeferredValue {
     /// Where the value is in the source.
@@ -77,8 +80,17 @@ pub struct DeferredValue {
     pub byte_order: ByteOrder,
 }
 
+impl DeferredValue {
+    /// The value at `range`, encoded in `byte_order`.
+    #[must_use]
+    pub const fn new(range: ByteRange, byte_order: ByteOrder) -> Self {
+        Self { range, byte_order }
+    }
+}
+
 /// Encapsulated Pixel Data left unread (PS3.5 Annex A.4): where its Basic Offset Table and each
-/// of its fragments are. These are byte runs, never byte-swapped.
+/// of its fragments are. These are byte runs, never byte-swapped. A reader makes these, or
+/// [`new`](Self::new) from the ranges.
 ///
 /// # Examples
 /// ```
@@ -86,10 +98,10 @@ pub struct DeferredValue {
 /// use std::io::Cursor;
 ///
 /// let source = [14_u32.to_le_bytes().as_slice(), &[0xA1, 0xA2]].concat();
-/// let deferred = DeferredPixelData {
-///     offset_table: ByteRange { offset: 0, length: 4 },
-///     fragments: vec![ByteRange { offset: 4, length: 2 }],
-/// };
+/// let deferred = DeferredPixelData::new(
+///     ByteRange { offset: 0, length: 4 },
+///     vec![ByteRange { offset: 4, length: 2 }],
+/// );
 /// let mut source = Cursor::new(source);
 /// assert_eq!(deferred.load_offset_table(&mut source)?, [14]);
 /// assert_eq!(deferred.load(&mut source)?.fragments, [vec![0xA1, 0xA2]]);
@@ -105,6 +117,15 @@ pub struct DeferredPixelData {
 }
 
 impl DeferredPixelData {
+    /// The Basic Offset Table at `offset_table`, and the fragments at `fragments`, in order.
+    #[must_use]
+    pub const fn new(offset_table: ByteRange, fragments: Vec<ByteRange>) -> Self {
+        Self {
+            offset_table,
+            fragments,
+        }
+    }
+
     /// Reads the Basic Offset Table from `source`: 32-bit little-endian byte offsets, one per
     /// frame (PS3.5 Annex A.4, Table A.4-1).
     ///
@@ -145,7 +166,8 @@ impl DeferredPixelData {
 
 #[cfg(test)]
 mod tests {
-    use super::{ByteRange, DeferredPixelData};
+    use super::{ByteRange, DeferredPixelData, DeferredValue};
+    use crate::encoding::ByteOrder;
     use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
     #[test]
@@ -165,6 +187,44 @@ mod tests {
         assert_eq!(
             read(99, 1, &mut source).unwrap_err().kind(),
             io::ErrorKind::UnexpectedEof
+        );
+    }
+
+    #[test]
+    fn deferred_values_are_made_again_from_what_was_kept_of_them() {
+        // Covers: REQ-PARSE-0013
+        const RANGE: ByteRange = ByteRange {
+            offset: 2,
+            length: 4,
+        };
+        const VALUE: DeferredValue = DeferredValue::new(RANGE, ByteOrder::BigEndian);
+        assert_eq!(
+            (VALUE.range, VALUE.byte_order),
+            (RANGE, ByteOrder::BigEndian)
+        );
+
+        let fragments = vec![
+            ByteRange {
+                offset: 6,
+                length: 2,
+            },
+            ByteRange {
+                offset: 0,
+                length: 2,
+            },
+        ];
+        let pixels = DeferredPixelData::new(RANGE, fragments.clone());
+        assert_eq!(
+            (pixels.offset_table, &pixels.fragments),
+            (RANGE, &fragments)
+        );
+        let mut source = Cursor::new(vec![1, 2, 0, 0, 0, 0, 7, 8]);
+        let loaded = pixels.load(&mut source).unwrap();
+        assert_eq!(loaded.offset_table, [0]);
+        assert_eq!(
+            loaded.fragments,
+            [vec![7, 8], vec![1, 2]],
+            "in the order given"
         );
     }
 
@@ -201,13 +261,13 @@ mod tests {
     #[test]
     fn an_offset_table_range_of_broken_length_is_refused() {
         // Covers: REQ-PARSE-0013
-        let deferred = DeferredPixelData {
-            offset_table: ByteRange {
+        let deferred = DeferredPixelData::new(
+            ByteRange {
                 offset: 0,
                 length: 3,
             },
-            fragments: vec![],
-        };
+            vec![],
+        );
         let error = deferred
             .load_offset_table(&mut Cursor::new(vec![0; 3]))
             .unwrap_err();
