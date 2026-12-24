@@ -24,6 +24,10 @@ pub struct Status(u16);
 
 /// What a [`Status`] says about its operation: the Status Classes of PS3.7 Annex C.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "PS3.7 Annex C has five classes, and `Unassigned` holds every other code"
+)]
 pub enum StatusClass {
     /// The operation completed successfully.
     Success,
@@ -315,6 +319,10 @@ impl StatusDetail {
 /// Decoding gives `Invalid` only for bytes that are no value of the field. `Debug` and `Display`
 /// show them escaped, and the first 64 at most.
 #[derive(Clone, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a field received is well-formed or not"
+)]
 pub enum Detail<T> {
     /// A value as the standard defines it.
     Valid(T),

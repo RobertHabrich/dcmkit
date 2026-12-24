@@ -16,6 +16,10 @@ pub(in crate::encoding) const UNDEFINED_LENGTH: u32 = 0xFFFF_FFFF;
 /// A value of `0xFFFFFFFF` in the 4-byte length field means the length is undefined and the value
 /// is instead terminated by a delimitation item (sequences, items, encapsulated pixel data).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a length is explicit or undefined (PS3.5 §7.1.1)"
+)]
 pub enum Length {
     /// An explicit byte count.
     Defined(u32),

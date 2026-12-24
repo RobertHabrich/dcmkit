@@ -48,6 +48,10 @@ pub struct AnsweredContext {
 
 /// The Result/Reason of a presentation context (PS3.8 §9.3.3.2).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "PS3.8 Table 9-18 has five results, and `Other` holds any other code"
+)]
 pub enum ContextResult {
     /// 0, acceptance, with the transfer syntax the acceptor has chosen.
     Accepted(Name),

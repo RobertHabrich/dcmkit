@@ -195,6 +195,10 @@ pub struct ModuleUse {
 
 /// The usage of a module or functional group macro in an IOD (PS3.3 §A.1.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a module or macro is M, C or U (PS3.3 §A.1.3)"
+)]
 pub enum Usage {
     /// `M`: the module or macro shall be supported.
     Mandatory,
@@ -592,6 +596,10 @@ impl fmt::Display for ValueKind {
 
 /// The type of an attribute (PS3.5 §7.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "PS3.5 §7.4 has the types 1, 1C, 2, 2C and 3"
+)]
 pub enum AttributeType {
     /// Type 1: required, with a value (PS3.5 §7.4.1).
     One,

@@ -22,6 +22,10 @@ impl fmt::Debug for Redacted<'_> {
 /// Our own is made from an [`Implementation`], which is always well-formed. That of a peer is kept
 /// as received: it is there to be logged, and a malformed one is no reason to refuse the peer.
 #[derive(Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "PS3.7 Annex D.3.3.2 identifies an implementation by these two"
+)]
 pub struct ImplementationIdentity {
     /// The Implementation Class UID.
     pub class_uid: Name,
@@ -52,6 +56,10 @@ impl fmt::Debug for ImplementationIdentity {
 ///
 /// In both directions the numbers are about what the requestor invokes and performs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "the sub-item has these two numbers (PS3.7 §D.3.3.3.1)"
+)]
 pub struct AsynchronousOperations {
     /// Maximum-number-operations-invoked.
     pub invoked: u16,
@@ -69,6 +77,10 @@ impl AsynchronousOperations {
 
 /// Roles of the association-requestor (PS3.7 Annex D.3.3.4). The acceptor has the opposite ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "a service class has two roles, SCU and SCP (PS3.7 §D.3.3.4)"
+)]
 pub struct Roles {
     /// Service class user.
     pub scu: bool,
@@ -105,6 +117,10 @@ impl Roles {
 /// An SCP/SCU Role Selection (PS3.7 Annex D.3.3.4): the roles the requestor proposes for a SOP
 /// Class, or which of them the acceptor accepts.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "the sub-item has a SOP Class and its two roles (PS3.7 §D.3.3.4.1)"
+)]
 pub struct RoleSelection {
     /// The SOP Class or Meta SOP Class: the abstract syntax of a presentation context.
     pub sop_class: Name,
@@ -116,6 +132,10 @@ pub struct RoleSelection {
 ///
 /// Its `Debug` output shows only the length of the application information.
 #[derive(Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "the sub-item has a SOP Class and bytes its service class defines (PS3.7 §D.3.3.5.1)"
+)]
 pub struct ExtendedNegotiation {
     /// The SOP Class or Meta SOP Class.
     pub sop_class: Name,
@@ -171,6 +191,10 @@ impl CommonExtendedNegotiation {
 
 /// A user identity (PS3.7 Annex D.3.3.7).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "the sub-item has a type with its fields, which `Credentials` holds, and this flag (PS3.7 §D.3.3.7.1)"
+)]
 pub struct UserIdentity {
     /// Who the user is, and what proves it.
     pub credentials: Credentials,
@@ -270,6 +294,10 @@ impl fmt::Debug for Credentials {
 ///
 /// Its `Debug` output shows only the length.
 #[derive(Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "the sub-item has this one field (PS3.7 §D.3.3.7.2)"
+)]
 pub struct ServerResponse(pub Vec<u8>);
 
 impl fmt::Debug for ServerResponse {

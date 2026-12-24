@@ -54,6 +54,10 @@ pub enum Matching {
 
 /// The value of [`Matching::Single`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a value is characters or binary, by its VR (PS3.5 Table 6.2-1)"
+)]
 pub enum KeyValue {
     /// One value of a character-string VR, decoded, its insignificant spaces trimmed.
     Text(String),

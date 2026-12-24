@@ -18,6 +18,10 @@ const ITEM_HEADER_LEN: u64 = 5;
 /// Every message is one `Command`, any number of `Data` (none if it has no data set), and one
 /// `End`. `Debug` output shows the length of the data, not its bytes.
 #[derive(Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a message is a command set, then a data set or none (PS3.7 §6.3), then its end"
+)]
 pub enum Part<'a> {
     /// The whole command set, which starts a message.
     Command {

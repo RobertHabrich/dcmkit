@@ -83,6 +83,7 @@ use crate::net::pdu::{Abort, AbortReason};
 
 /// The state of an association on one side of it (PS3.8 §9.2.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(clippy::exhaustive_enums, reason = "the states of PS3.8 §9.2.1")]
 pub enum State {
     /// Idle: no association and no connection.
     Sta1,
@@ -142,6 +143,10 @@ impl fmt::Display for State {
 /// An event carries only what decides the step. A received PDU itself, with its content, stays
 /// with the caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the events of PS3.8 Table 9-10; a new one must not go unnoticed"
+)]
 pub enum Event {
     /// The application requests an association, which makes this side the requestor.
     AssociateRequest,

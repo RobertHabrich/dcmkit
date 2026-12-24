@@ -9,6 +9,10 @@ use crate::core::Vr;
 /// library keeps values in **little-endian** order in memory: decoders that hand out owned bytes
 /// swap big-endian input on the way in (see [`swap_value_bytes`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a number is encoded little endian (PS3.5 §7.3) or big endian"
+)]
 pub enum ByteOrder {
     /// Least significant byte first.
     LittleEndian,

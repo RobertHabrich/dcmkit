@@ -189,6 +189,10 @@ impl Definition {
 /// assert_eq!(ItemCount { min: 1, max: Some(3) }.to_string(), "1-3");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "the attribute states a minimum and a maximum, or one number for both (PS3.3 §C.12.1.1.7.2)"
+)]
 pub struct ItemCount {
     /// The fewest items allowed.
     pub min: u32,

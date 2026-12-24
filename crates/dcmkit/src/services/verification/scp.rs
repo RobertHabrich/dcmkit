@@ -63,6 +63,10 @@ impl<H: EchoHandler> EchoHandler for Arc<H> {
 
 /// The default [`EchoHandler`]: it answers every C-ECHO request with Success (PS3.4 Annex A).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "it has nothing to configure, and is named as a value"
+)]
 pub struct Success;
 
 impl EchoHandler for Success {

@@ -21,6 +21,10 @@ use crate::object::{DataElement, Dataset, DicomFile, TagPath};
 /// assert_eq!(Severity::Error.to_string(), "error");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "users map every severity to what they do about it, so a new one should be noticed"
+)]
 pub enum Severity {
     /// The data set violates a requirement of the standard.
     Error,

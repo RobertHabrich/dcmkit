@@ -31,6 +31,10 @@ use crate::net::negotiation::{AeTitle, Name};
 /// [`from_code`](Self::from_code) gives `Other` only for an undefined code, and so does decoding.
 /// An `Other` cannot be sent, whatever its code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "PS3.7 Table 9.3-1 has three priorities, and `Other` holds any other code"
+)]
 pub enum Priority {
     /// 0000H, MEDIUM.
     Medium,
@@ -272,6 +276,10 @@ impl CFindRsp {
 /// remaining ones can be there only with a Cancel status. Only such a response can be sent. What
 /// is received may differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "PS3.7 Table 9.1-3 counts sub-operations in these four numbers"
+)]
 pub struct SubOperations {
     /// Number of Remaining Sub-operations (0000,1020).
     pub remaining: Option<u16>,

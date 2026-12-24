@@ -18,6 +18,10 @@ use core::fmt;
 /// assert_eq!(private.private_element_offset(), Some(0x01));
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "a tag is a group number and an element number (PS3.5 §7.1.1)"
+)]
 pub struct Tag {
     /// Group number — the high 16 bits of the tag.
     pub group: u16,
