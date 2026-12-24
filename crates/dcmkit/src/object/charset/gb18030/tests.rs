@@ -156,8 +156,8 @@ fn the_codes_that_differ_from_the_web_index() {
 fn gb18030_2022_swaps_the_four_byte_codes_of_its_18_changed_characters() {
     // Covers: REQ-OBJ-0016
     // The two-byte codes have the 2022 characters (the WHATWG index's), and the four-byte codes
-    // those characters had under 2005 the Private Use code points the two-byte codes had (owner
-    // decision on #167): one code per character, both ways.
+    // those characters had under 2005 the Private Use code points the two-byte codes had,
+    // as ICU 73 and later map them: one code per character, both ways.
     let swapped: &[(&[u8], char, &[u8], char)] = &[
         (b"\xA6\xD9", '\u{FE10}', b"\x84\x31\x82\x36", '\u{E78D}'),
         (b"\xA6\xDA", '\u{FE12}', b"\x84\x31\x82\x38", '\u{E78E}'),

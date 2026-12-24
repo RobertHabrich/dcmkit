@@ -4,10 +4,11 @@
 //!
 //! The mapping is GB 18030-2022's, one-to-one: every Unicode scalar has exactly one GB18030 code.
 //! The tables are generated from the WHATWG Encoding Standard's indexes with two overrides (see
-//! `xtask/src/gb18030.rs`; owner decision on #167, 2026-11-12): 0xA3A0 is U+E5E5, not U+3000;
-//! and the four-byte codes of the 18 characters GB 18030-2022 gave two-byte codes (U+FE10,
-//! formerly 0x84318236, is now 0xA6D9) are the Private Use code points those two-byte codes had
-//! under GB 18030-2005 (0x84318236 is U+E78D), as ICU 73 and later map them.
+//! `xtask/src/gb18030.rs`), without which two codes would have one character: 0xA3A0 is U+E5E5,
+//! not U+3000, which 0xA1A1 is; and the four-byte codes of the 18 characters GB 18030-2022 gave
+//! two-byte codes (U+FE10, formerly 0x84318236, is now 0xA6D9) are the Private Use code points
+//! those two-byte codes had under GB 18030-2005 (0x84318236 is U+E78D), as ICU 73 and later map
+//! them.
 //!
 //! - One byte, 0x00–0x7F: ASCII.
 //! - Two bytes, both sets: a lead byte 0x81–0xFE and a trail byte 0x40–0x7E or 0x80–0xFE, through

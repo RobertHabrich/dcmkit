@@ -208,7 +208,7 @@ fn the_sections_of_f_5_name_these_types() {
     ] {
         assert_eq!(record_type_for_sop_class(uid), Some(expected), "{uid}");
     }
-    // Retired: no IOD in the edition, so no type (ADR 0003).
+    // Retired: no IOD in the edition, so no type.
     assert_eq!(
         record_type_for_sop_class(uids::ULTRASOUND_IMAGE_STORAGE_RETIRED),
         None
