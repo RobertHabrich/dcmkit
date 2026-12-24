@@ -182,7 +182,7 @@ pub enum Rule {
     /// Classes, but no IOD was checked; only the checks that need no IOD follow. The message
     /// names the SOP Class that replaced it per PS3.4 Table B.6-1, where there is one
     /// ([`iod::replacement_sop_class`]); the data set is never validated against that
-    /// class's IOD, which postdates it (ADR 0003):
+    /// class's IOD, which postdates it:
     /// [`validate_against`](crate::validate::validate_against) does so on request. Reported, like
     /// [`Rule::UnknownSopClass`], about (0002,0002) in the [File Meta Information](Part::FileMeta)
     /// when [`validate_file`](crate::validate::validate_file) took the SOP Class from there.

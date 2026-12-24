@@ -100,8 +100,7 @@ impl AcceptancePolicy for AcceptAll {
     }
 }
 
-/// [`AcceptancePolicy`] as a trait object, which the [`Scp`](super::Scp) keeps its policy as
-/// (ADR 0007 §3).
+/// [`AcceptancePolicy`] as a trait object, which the [`Scp`](super::Scp) keeps its policy as.
 pub(super) trait DynPolicy: Send + Sync {
     fn decide<'a>(
         &'a self,

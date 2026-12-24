@@ -154,7 +154,7 @@ impl<'a> NamingInput<'a> {
 /// How [`Directory`] names the file of a received instance: a path relative to the directory,
 /// or the response to send instead, with nothing written.
 ///
-/// It only computes, so it is an ordinary method, not an `async` one (ADR 0007 §6). A closure
+/// It only computes, so it is an ordinary method, not an `async` one. A closure
 /// `Fn(&NamingInput<'_>) -> Result<SafePath, StoreResponse>` is one, as is [`SopInstanceUid`],
 /// the default.
 ///
@@ -458,7 +458,7 @@ impl<N: Naming> Directory<N> {
     /// for a [`StoreHandler`] of the application that stores as this one does, and then acts on
     /// the file, or answers otherwise. `store` is this, answering Success where it gives `Ok`.
     ///
-    /// It waits for the data set to arrive and for the disk, so it is `async` (ADR 0007 §6).
+    /// It waits for the data set to arrive and for the disk, so it is `async`.
     ///
     /// A handler that writes each instance as `Directory` does, and then hands the file on:
     ///
@@ -858,7 +858,8 @@ mod tests {
     }
 
     // Covers: REQ-SVC-0006, REQ-SVC-0002
-    // The owner's decision on #807: a malformed UID that is UI text names its file by its bytes.
+    // A malformed UID that is UI text names its file by its bytes (#807): the name is
+    // safe, and peers send such legacy UIDs as they are.
     #[test]
     fn the_default_naming_names_a_malformed_uid_that_is_ui_text_by_its_bytes() {
         let implementation = ImplementationIdentity::from(Implementation::LIBRARY);

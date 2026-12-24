@@ -789,7 +789,7 @@ pub fn iod_for_sop_class(uid: &str) -> Option<&'static Iod> {
 ///
 /// [`iod_for_sop_class`] of the result gives the IOD of the replacing class. That IOD postdates
 /// instances of the retired class, which PS3.4 §B.6 still permits; validating them against it is
-/// a best-effort check, never the IOD they conform to (ADR 0003).
+/// a best-effort check, never the IOD they conform to.
 ///
 /// `uid` is compared exactly: strip the padding of a stored value first.
 ///

@@ -169,8 +169,7 @@ impl<T: Service> Service for Arc<T> {
     }
 }
 
-/// [`Service`] as a trait object, which the [`Scp`](super::Scp) keeps its services as (ADR 0007
-/// §3).
+/// [`Service`] as a trait object, which the [`Scp`](super::Scp) keeps its services as.
 pub(super) trait Registered: Send + Sync {
     fn operations(&self) -> &[CommandField];
 

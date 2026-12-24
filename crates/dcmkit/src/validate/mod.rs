@@ -418,7 +418,7 @@ enum Source {
 
 /// Validates `dataset` against the IOD the SOP Class `uid` from `source` names, after the
 /// findings in `found`; reports a [`Rule::RetiredSopClass`] when it names none and is a retired
-/// SOP Class of the standard, else a [`Rule::UnknownSopClass`] (ADR 0003).
+/// SOP Class of the standard, else a [`Rule::UnknownSopClass`].
 fn by_sop_class(
     dataset: &Dataset<'_>,
     uid: &str,

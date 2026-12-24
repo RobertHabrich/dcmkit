@@ -309,8 +309,8 @@ async fn an_instance_from_a_bare_data_set_is_sent_whole_in_the_callers_transfer_
 }
 
 // Covers: REQ-SVC-0007
-// The owner's decision on #652: a SOP Instance the caller gives is taken as `open` takes a
-// file's.
+// A SOP Instance the caller gives is taken as `open` takes a file's (#652), so that an instance
+// is sent the same whether it comes from a file or from memory.
 #[test]
 fn an_encoded_instance_keeps_a_malformed_sop_instance_that_is_ui_text() {
     let ct = uid(uids::CT_IMAGE_STORAGE);
