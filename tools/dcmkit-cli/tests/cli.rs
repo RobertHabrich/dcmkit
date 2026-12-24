@@ -35,6 +35,17 @@ fn help_lists_the_commands_on_stdout_and_exits_with_0() {
 }
 
 #[test]
+fn version_prints_the_name_and_the_version_of_the_package() {
+    for arg in ["--version", "-V"] {
+        let output = dcmkit(&[arg]);
+        assert_eq!(output.status.code(), Some(0), "{arg}");
+        let expected = format!("dcmkit {}\n", env!("CARGO_PKG_VERSION"));
+        assert_eq!(text(&output.stdout), expected, "{arg}");
+        assert!(output.stderr.is_empty(), "{arg}");
+    }
+}
+
+#[test]
 fn help_on_a_command_is_its_own_help() {
     for (command, usage) in [
         ("dump", "usage: dcmkit dump [--strict]"),

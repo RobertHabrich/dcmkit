@@ -124,6 +124,7 @@ Each release names the edition of the DICOM standard its tables are generated fr
   of their type: `for &level in Level::ALL` replaces `for level in Level::ALL` (#824).
 
 ### Added
+- **cli:** `dcmkit --version` (`-V`) prints the version (#817).
 - **dictionary, object:** `PrivateEntry::new`, `with_keyword`, `with_name` and `with_vm` describe a
   private data element for a `PrivateDictionary`, and `DeferredValue::new` and
   `DeferredPixelData::new` make a value left unread again from what an application kept of it

@@ -11,7 +11,9 @@
 //! (retrieve what a query selects from a peer by C-GET, see [`get`]). `dcmkit help <command>` is
 //! `dcmkit <command> --help`.
 //!
-//! Exit status: that of the command; 0 for `--help` and `help`; 2 for a usage error, such as no
+//! `dcmkit --version` prints `dcmkit` and the version, which is also that of the library.
+//!
+//! Exit status: that of the command; 0 for `--help`, `help` and `--version`; 2 for a usage error, such as no
 //! command or an unknown one.
 
 use std::ffi::OsString;
@@ -34,6 +36,9 @@ mod query_retrieve;
 mod store;
 mod validate;
 
+/// What `--version` prints.
+const VERSION: &str = concat!("dcmkit ", env!("CARGO_PKG_VERSION"), "\n");
+
 const USAGE: &str = "usage: dcmkit <command> [<args>]
 
 Commands:
@@ -55,6 +60,7 @@ Commands:
                 C-GET, into a directory
   help [<command>]
                 print this help, or that of a command
+  --version     print the version
 
 Run `dcmkit <command> --help` for the options of a command.";
 
@@ -95,9 +101,15 @@ fn run(mut args: Vec<OsString>) -> ExitCode {
     let Some(name) = name.to_str() else {
         return usage_error(&format!("unknown command {}", name.to_string_lossy()));
     };
-    if matches!(name, "-h" | "--help") || (name == "help" && rest.is_empty()) {
+    let answer = match name {
+        "-h" | "--help" => Some(format!("{USAGE}\n")),
+        "help" if rest.is_empty() => Some(format!("{USAGE}\n")),
+        "-V" | "--version" => Some(VERSION.to_owned()),
+        _ => None,
+    };
+    if let Some(answer) = answer {
         let mut stdout = out::Stdout::new("dcmkit");
-        stdout.write(&format!("{USAGE}\n"));
+        stdout.write(&answer);
         return if stdout.failed() {
             ExitCode::FAILURE
         } else {
