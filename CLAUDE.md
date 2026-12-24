@@ -10,6 +10,7 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
 
 ## Ground rules
 - **Language:** Rust, edition 2024, pinned toolchain (`rust-toolchain.toml`). No nightly-only features.
+  The one exception is `cfg_attr(docsrs, feature(doc_cfg))`, which only docs.rs sees.
 - **Clean-room:** implement from the DICOM standard (PS3.x). Do **not** copy code from DCMTK or
   `dicom-rs`; they are reference/interop peers only. Cite the PS3.x part/section in code and specs.
 - **Licenses:** dependencies must be permissive (MIT/Apache/BSD/ISC/Zlib). `cargo deny check` gates this.

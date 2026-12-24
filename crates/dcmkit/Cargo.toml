@@ -27,6 +27,12 @@ readme = "README.md"
 keywords = ["dicom", "medical-imaging", "healthcare", "pacs", "dimse"]
 categories = ["parser-implementations", "encoding", "network-programming", "science"]
 
+# docs.rs passes `--cfg docsrs`, for which src/lib.rs marks the items that need a feature. One
+# target: the API is the same on every platform.
+[package.metadata.docs.rs]
+all-features = true
+targets = ["x86_64-unknown-linux-gnu"]
+
 [dependencies]
 # Safe `&[u8]` → `&[u16]`/`&[f64]`/… reinterpretation for zero-copy numeric values.
 bytemuck = "1"
