@@ -63,7 +63,7 @@
 ## REQ-PARSE-0011 — Configurable implementation identity
 - status: implemented
 - milestone: 0.2
-- reference: PS3.10 §7.1 (Table 7.1-1); PS3.7 Annex D.3.3.2, D.3.3.3; PS3.5 §9.1, Table 6.2-1
+- reference: PS3.10 §7.1 (Table 7.1-1); PS3.7 Annex D.3.3.2; PS3.5 §9.1, Table 6.2-1
 - statement: The writer shall declare in (0002,0012)/(0002,0013) an implementation identity supplied by the caller, defaulting to the library's own, validated on construction as a UID of at most 64 characters and an SH of 1 to 16 characters of the basic G0 set without backslash; and, on request, shall instead keep the input's Implementation Class UID and Implementation Version Name, or the latter's absence, byte for byte.
 
 ## REQ-PARSE-0012 — Recovering read of malformed input
