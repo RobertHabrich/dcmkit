@@ -83,6 +83,8 @@ The rest of this guide takes those steps one at a time:
   findings.
 - [Validating from the command line](validate-command.md): `dcmkit validate`, its text and
   JSON output, and its exit status.
+- [De-identification](deidentification.md): the Basic Profile of PS3.15 and its options, on a data
+  set, a file and many files in one run, and what is left for you to check.
 - [Querying](query.md): reading the Identifier of a C-FIND request as a query, building one,
   matching a data set and building the response.
 - [Checking a connection from the command line](echo-listen-commands.md): `dcmkit echo` and

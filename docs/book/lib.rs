@@ -31,6 +31,9 @@ pub mod json {}
 #[doc = include_str!("src/validation.md")]
 pub mod validation {}
 
+#[doc = include_str!("src/deidentification.md")]
+pub mod deidentification {}
+
 #[doc = include_str!("src/query.md")]
 pub mod query {}
 
