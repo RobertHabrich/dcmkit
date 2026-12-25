@@ -29,6 +29,8 @@
 //! - comparing the validator's value-format and enumerated-value findings with dicom3tools'
 //!   dciodvfy (`--dciodvfy`) needs it in `DCIODVFY` or on the PATH; CI runs it in
 //!   `dciodvfy.yml`, weekly and on changes to what it compares, this gate whenever it is there;
+//! - checking the workflow files needs `actionlint` on the PATH, the version that
+//!   `.github/scripts/check-workflows.sh` pins, with which CI checks them in two workflows (#822);
 //! - the vendored standard's checksums need `sha256sum` (Git for Windows ships one);
 //! - building the user guide (`docs/book`) needs `mdbook` on the PATH, the version CI pins.
 //!
@@ -70,6 +72,12 @@ const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 /// The variable of [`CI_WORKFLOW`] that holds the floor, in percent of lines.
 const FLOOR_VARIABLE: &str = "COVERAGE_MIN_LINES:";
 
+/// The flags of `actionlint`, which finds the workflow files itself. It runs shellcheck and pyflakes
+/// on the `run:` scripts wherever they are installed: switched off, so that the result does not
+/// depend on the machine. `.github/scripts/check-workflows.sh` passes the same ones to CI's, and
+/// a test here compares them.
+const ACTIONLINT_FLAGS: [&str; 2] = ["-shellcheck=", "-pyflakes="];
+
 /// The optional features of `dcmkit`, each of which is checked alone too. ci.yml names the same
 /// ones, and a test here compares them with the manifest.
 const FEATURES: [&str; 2] = ["jiff", "tokio"];
@@ -102,6 +110,14 @@ fn run_on(root: &Path, machine: &mut impl Machine) -> ExitCode {
 /// The steps of the gate, in the order of the CI jobs' steps, cheapest first.
 fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(), String> {
     gate.step(machine, "deferred-work markers", Task::Markers)?;
+    if machine.has(Need::Actionlint) {
+        gate.step(machine, "workflow files", Task::Workflows)?;
+    } else {
+        gate.skip(
+            "the workflow files: needs actionlint on the PATH, the version that \
+             .github/scripts/check-workflows.sh pins (https://github.com/rhysd/actionlint)",
+        );
+    }
     gate.step(machine, "format", cargo(&["fmt", "--all", "--check"]))?;
     gate.step(
         machine,
@@ -259,6 +275,8 @@ enum Task {
     /// `cargo` with these arguments.
     Cargo(Vec<String>),
     Markers,
+    /// `actionlint` over the files of `.github/workflows`.
+    Workflows,
     Trace,
     /// The files of one edition of `standard/` against its `SHA256SUMS`.
     Checksums(PathBuf),
@@ -358,6 +376,7 @@ fn doc_tests_bare() -> Task {
 /// A tool or data that a step needs and a machine may lack.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Need {
+    Actionlint,
     Sha256sum,
     Mdbook,
     LlvmCov,
@@ -396,6 +415,7 @@ impl Machine for Local<'_> {
                 run_cargo(&args, &format!("cargo {}", args.join(" ")))
             }
             Task::Markers => lint::todo::run(self.root),
+            Task::Workflows => lint_workflows(self.root),
             Task::Trace => run_trace(true),
             Task::Checksums(edition) => checksums(edition),
             Task::Codegen => codegen::run(self.root, true),
@@ -411,6 +431,7 @@ impl Machine for Local<'_> {
 
     fn has(&self, need: Need) -> bool {
         match need {
+            Need::Actionlint => runs("actionlint", &["-version"]),
             Need::Sha256sum => runs("sha256sum", &["--version"]),
             Need::Mdbook => runs("mdbook", &["--version"]),
             Need::LlvmCov => runs(&cargo_program(), &["llvm-cov", "--version"]),
@@ -562,6 +583,22 @@ fn checksums(edition: &Path) -> ExitCode {
     }
 }
 
+/// Checks every file of `.github/workflows` with `actionlint`.
+fn lint_workflows(root: &Path) -> ExitCode {
+    let status = Command::new("actionlint")
+        .args(ACTIONLINT_FLAGS)
+        .current_dir(root)
+        .status();
+    match status {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(_) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("cannot run actionlint: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Builds the user guide, `docs/book`, into `docs/book/book` (ignored by git).
 fn build_book(root: &Path) -> ExitCode {
     let status = Command::new("mdbook")
@@ -633,9 +670,9 @@ mod tests {
     use std::process::ExitCode;
 
     use super::{
-        FEATURES, Gate, Machine, Need, Task, api_docs_task, cargo, cargo_program, clippy_bare,
-        clippy_with, coverage_floor, doc_tests_bare, docs, floor_in, packaged_library, packages,
-        run_on, runs, standard_editions, steps, tests_bare,
+        ACTIONLINT_FLAGS, FEATURES, Gate, Machine, Need, Task, api_docs_task, cargo, cargo_program,
+        clippy_bare, clippy_with, coverage_floor, doc_tests_bare, docs, floor_in, packaged_library,
+        packages, run_on, runs, standard_editions, steps, tests_bare,
     };
 
     /// A machine that has what it is given, records what it is asked to do, and fails `fails`.
@@ -681,11 +718,14 @@ mod tests {
         ])
     }
 
-    /// The steps before the tests, which every machine runs; the checksums and the user guide
-    /// where it can.
-    fn static_steps(checksums: bool, book: bool) -> Vec<Task> {
-        let mut tasks = vec![
-            Task::Markers,
+    /// The steps before the tests, which every machine runs; those that need a tool, the workflow
+    /// files, the checksums and the user guide, only `with_tools`.
+    fn static_steps(with_tools: bool) -> Vec<Task> {
+        let mut tasks = vec![Task::Markers];
+        if with_tools {
+            tasks.push(Task::Workflows);
+        }
+        tasks.extend([
             cargo(&["fmt", "--all", "--check"]),
             clippy(),
             clippy_bare(),
@@ -693,8 +733,8 @@ mod tests {
             clippy_with("tokio"),
             cargo(&["deny", "check"]),
             Task::Trace,
-        ];
-        if checksums {
+        ]);
+        if with_tools {
             let editions = standard_editions(&crate::repo_root());
             assert!(!editions.is_empty(), "no edition under standard/");
             tasks.extend(editions.into_iter().map(Task::Checksums));
@@ -710,7 +750,7 @@ mod tests {
             docs(&["-p", "dcmkit"]),
             api_docs_task(),
         ]);
-        if book {
+        if with_tools {
             tasks.push(Task::Book);
         }
         tasks
@@ -721,6 +761,7 @@ mod tests {
     fn with_every_tool_runs_the_steps_of_ci_in_order() {
         let root = crate::repo_root();
         let all = [
+            Need::Actionlint,
             Need::Sha256sum,
             Need::Mdbook,
             Need::LlvmCov,
@@ -736,7 +777,7 @@ mod tests {
         steps(&root, &mut machine, &mut gate).expect("every step passes");
 
         let floor = coverage_floor(&root).expect("a floor in ci.yml");
-        let mut expected = static_steps(true, true);
+        let mut expected = static_steps(true);
         expected.extend([
             cargo(&["llvm-cov", "--no-report", "--workspace", "--all-features"]),
             cargo(&["test", "--workspace", "--all-features", "--doc"]),
@@ -770,7 +811,7 @@ mod tests {
         let mut gate = Gate::default();
         steps(&root, &mut machine, &mut gate).expect("every step passes");
 
-        let mut expected = static_steps(false, false);
+        let mut expected = static_steps(false);
         expected.extend([
             cargo(&["test", "--workspace", "--all-targets", "--all-features"]),
             cargo(&["test", "--workspace", "--all-features", "--doc"]),
@@ -778,7 +819,7 @@ mod tests {
             doc_tests_bare(),
         ]);
         assert_eq!(machine.ran, expected);
-        assert_eq!(gate.skipped.len(), 6, "{:?}", gate.skipped);
+        assert_eq!(gate.skipped.len(), 7, "{:?}", gate.skipped);
         assert!(
             gate.skipped.iter().all(|s| s.contains("needs")),
             "{:?}",
@@ -802,7 +843,7 @@ mod tests {
         steps(&root, &mut machine, &mut gate).expect("every step passes");
         let parity = Task::Corpus(vec!["test".into(), "--parity".into()]);
         assert_eq!(machine.ran.last(), Some(&parity));
-        assert_eq!(gate.skipped.len(), 7, "{:?}", gate.skipped);
+        assert_eq!(gate.skipped.len(), 8, "{:?}", gate.skipped);
         assert!(
             gate.skipped.iter().any(|s| s.contains("pydicom")),
             "{:?}",
@@ -883,6 +924,29 @@ mod tests {
             .map(|(name, _)| name.trim())
             .collect();
         assert_eq!(features, FEATURES);
+    }
+
+    /// CI checks the workflow files as the gate does, and from two workflows, because an invalid
+    /// one starts no job and cannot report itself (#822).
+    #[test]
+    fn two_workflows_check_the_workflow_files_with_the_flags_of_the_gate() {
+        let github = crate::repo_root().join(".github");
+        let read = |file: &str| std::fs::read_to_string(github.join(file)).expect(file);
+        let command = format!("/actionlint\" {}", ACTIONLINT_FLAGS.join(" "));
+        assert!(
+            read("scripts/check-workflows.sh")
+                .lines()
+                .any(|line| line.ends_with(&command)),
+            "no `{command}` in check-workflows.sh"
+        );
+        for workflow in ["workflows/ci.yml", "workflows/cross.yml"] {
+            assert!(
+                read(workflow)
+                    .lines()
+                    .any(|line| line.trim() == "run: .github/scripts/check-workflows.sh"),
+                "{workflow} does not check the workflow files"
+            );
+        }
     }
 
     /// The gate stops at the first failing step, and fails.

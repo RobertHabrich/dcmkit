@@ -86,7 +86,10 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   Linux (`cross.yml`). The macOS ARM64 leg, `test (macos-latest)`, is not a required check: its
   pool of free runners sometimes has none to give, and the job then fails without running a step
   (#405). It still runs everywhere the others do, and a real failure there is fixed as any red
-  run is. A PR touching the fuzz targets also gets a short fuzz run (`hardening.yml`).
+  run is. `ci.yml` and `cross.yml` each check all workflow files with `actionlint`, as
+  `cargo xtask check` does where it is installed: a file GitHub cannot read starts none of its jobs,
+  so its required checks stay missing, and the other workflow says why (#822). A PR touching the
+  fuzz targets also gets a short fuzz run (`hardening.yml`).
 - **Miri** runs monthly, on demand, after `Cargo.lock` changes on `main`, and on a PR that changes
   a Rust file holding `unsafe` code or the pinned nightly (`.github/workflows/hardening.yml`). For a
   PR that changes the Miri jobs otherwise, Claude runs them on the branch (`gh workflow run
