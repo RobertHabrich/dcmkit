@@ -11,11 +11,13 @@
 mod common;
 
 mod deid {
+    mod additional;
     mod clean_structured_content;
     mod content_references;
     mod deidentify;
     mod deidentify_bytes;
     mod no_original_remains;
+    mod reviewed;
     mod safe_private;
     mod tables;
     mod uid_as_ui;
