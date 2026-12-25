@@ -33,6 +33,10 @@ beside Annotation Group Label (006A,0005).
    keeps these UIDs too, and Clean Descriptors asks the mapping to clean these texts too. We invent
    no treatment, and an edition that changes the counterpart's row changes ours with it. Where an
    IOD requires a value, the counterpart is one whose action leaves a value.
+   Two exceptions: Text Value (0040,A160) does not act on a TEXT Content Item that the Clean
+   Structured Content Option goes through, which has rules of its own, and gets a dummy inside a
+   sequence that is `D`; and an attribute with several values gets one dummy, or one cleaned value,
+   per value.
 3. **What gets a row:** an attribute that by its definition names or describes a person, an
    organization, a place, an individual device or system or its network address; a UID of an
    instance or of anything else created for the patient; a date or time of the patient or the
