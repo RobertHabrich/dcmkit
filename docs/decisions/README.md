@@ -16,3 +16,4 @@ earlier one supersedes it with a new record and marks the old one `superseded by
 | [0008](0008-codec-strategy.md) | Pixel codecs: our own RLE, JPEG and JPEG-LS; pure-Rust crates for JPEG 2000 and JPEG XL; no C | accepted; point 5 changed by 0009 |
 | [0009](0009-one-library-crate.md) | One published library crate, `dcmkit`: today's crates become its modules, features only for third-party dependencies | accepted |
 | [0010](0010-browser-tools.md) | Browser tools: one React app with five tools over an unpublished WASM package, in a worker bound by the page's security policy | accepted |
+| [0011](0011-attributes-beyond-table-e-1-1.md) | De-identification beyond PS3.15 Table E.1-1: a second table of our own, on by default, each row treated as a counterpart in the standard's | accepted |
