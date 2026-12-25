@@ -7,6 +7,10 @@
 # ci.yml's slowest job, `corpus`, as long as each leg stays shorter than it.
 # They run the tests uninstrumented; the coverage floor is ci.yml's `test` job.
 #
+# The ARM64 Linux leg also checks every workflow file, as ci.yml's `check` job does (#822): an
+# invalid ci.yml starts no job, and the reason shows here, in a required check. An invalid
+# cross.yml shows in `check`.
+#
 # A workflow of its own, so that one of these legs can be re-run without the Linux jobs.
 
 name: Cross-platform
@@ -52,6 +56,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # First, so that the reason shows within seconds. In one leg: the result is the same in all.
+      - name: Workflow files are valid
+        if: matrix.os == 'ubuntu-24.04-arm'
+        run: .github/scripts/check-workflows.sh
       - name: Install pinned toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
