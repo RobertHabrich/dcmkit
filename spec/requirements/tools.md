@@ -71,3 +71,9 @@
 - milestone: 0.6
 - reference: PS3.4 Annex B; PS3.8 §9.3.2.2
 - statement: The `dcmkit store` command shall accept `--transfer-syntaxes TS[,TS...]`, transfer syntaxes by name or UID in order of preference, and with it send as REQ-SVC-0008 says, lossy targets only with `--allow-lossy`, reporting each instance it transcoded with the transfer syntax it was sent in, the new SOP Instance UID of each lossily compressed one, and each instance it did not send with the reason; `--allow-lossy` without `--transfer-syntaxes` shall be a usage error (exit status 2); without the option it shall send each instance unchanged (REQ-SVC-0007). A transfer syntax the command does not know, or one the library cannot transcode into, shall be a usage error (exit status 2).
+
+## REQ-TOOL-0013 — dcmkit deidentify
+- status: draft
+- milestone: 0.7
+- reference: PS3.15 §E.1.1, §E.2, §E.3; PS3.10 §7
+- statement: The `dcmkit deidentify` command shall de-identify one or more files, and the files under the directories it is given, by the Basic Profile and the options of PS3.15 §E.3 the caller selects (REQ-DEID-0002), through the minimal-change edit (REQ-DEID-0005) and with one mapping for all files of a run (REQ-DEID-0003), and write each result into an output directory, named by the SOP Instance UID it now has or by a running number where it has none, never by the original file's name; it shall never change an input file nor overwrite an existing one, shall state that identifying content of the pixel data stays, and shall report each file it cannot de-identify with the reason, writing nothing for it, and then exit with status 1; a usage error shall be exit status 2, before any file is read.

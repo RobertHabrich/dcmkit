@@ -29,20 +29,20 @@ into range.
 | 0.3 — Validate and de-identify | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-15, tagged `v0.3.0` |
 | 0.4 — Network foundation | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-17, tagged `v0.4.0` |
 | 0.5 — Storage services (MVP) | published on crates.io 2026-12-25; GitHub milestone open for its remaining issues, among them the prebuilt binaries of the GitHub release (#218) |
-| 0.6 – 1.0 | not started; 0.6 (#679) decomposed into issues, 0.7 – 1.0 issues as they came up |
+| 0.6 – 1.0 | not started; 0.6 (#679) and 0.7 (#835) decomposed into issues, 0.8 – 1.0 issues as they came up |
 
 Tags: `v0.1.0`, `v0.2.0`, `v0.3.0` and `v0.4.0` mark the commits that completed them.
 `dcmkit` and `dcmkit-cli` are on crates.io from 0.5.0 on
 ([process/releasing.md](process/releasing.md)).
 
-Requirements: 87 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented
-ones), and 19 draft (pixel data, codecs, transcoding while sending, `encapsulate` and `render` for
-0.6; TLS and the conformance statement for 1.0). The library reads and writes the uncompressed
-transfer syntaxes, edits values in place, encodes and decodes the DICOM JSON Model, reads and writes
-DICOMDIRs, validates against the IOD tables of PS3.3, and de-identifies by the Basic Profile of
-PS3.15; over the DICOM Upper Layer it negotiates associations and offers C-ECHO, C-STORE, C-FIND,
-C-MOVE and C-GET as SCU and SCP. One `dcmkit` CLI offers `dump`, `conv`, `validate`, `echo`,
-`probe`, `store`, `find`, `move`, `get` and `listen`.
+Requirements: 87 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented ones),
+and 27 draft (pixel data, codecs, transcoding while sending, `encapsulate` and `render` for 0.6; the
+browser tools and `deidentify` for 0.7; TLS and the conformance statement for 1.0). The library reads and writes the
+uncompressed transfer syntaxes, edits values in place, encodes and decodes the DICOM JSON Model,
+reads and writes DICOMDIRs, validates against the IOD tables of PS3.3, and de-identifies by the
+Basic Profile of PS3.15; over the DICOM Upper Layer it negotiates associations and offers C-ECHO,
+C-STORE, C-FIND, C-MOVE and C-GET as SCU and SCP. One `dcmkit` CLI offers `dump`, `conv`,
+`validate`, `echo`, `probe`, `store`, `find`, `move`, `get` and `listen`.
 
 ## Definitions
 
@@ -263,9 +263,20 @@ to any user of the library: no application-specific hook or API.
 
 **Theme:** client-side, PHI never leaves the machine.
 
-`dcmkit-wasm` (wasm-bindgen), `web/` React + TS apps for dump, validate, and JPEG→DICOM, heavy work
-in a Web Worker, static-hosted on GitHub Pages. Exit: deployed; the corpus passes in-browser with
-results identical to the native tools.
+**Scope** ([ADR 0010](decisions/0010-browser-tools.md))
+- `dcmkit deidentify`: the library's de-identification as a command, for many files at once
+  (`REQ-TOOL-0013`), and the yardstick for its browser page.
+- `dcmkit-wasm`: the library bound to JavaScript with `wasm-bindgen`, unpublished for now.
+- `web/`: one React and TypeScript app at `/tools/` on GitHub Pages, with a page each for the dump,
+  validation, JPEG to DICOM, the image preview and de-identification
+  (`REQ-WEB-0001…0003`, `REQ-WEB-0006/0007`). Files are read and processed in a Web Worker.
+- Nothing of a file leaves the machine: a Content Security Policy that binds the worker too, and
+  tests that hold it (`REQ-WEB-0004`).
+
+**Exit criteria**
+- The tools are deployed on GitHub Pages.
+- The corpus passes in the browser with results identical to the native tools (`REQ-WEB-0005`).
+- With the page loaded and the network cut, every tool works; no request carries anything of a file.
 
 ### 0.8 — Harden and polish
 [GitHub milestone](https://github.com/RobertHabrich/dcmkit/milestone/8)
