@@ -42,7 +42,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! The profile's tables are **generated** from the vendored `DocBook` XML of the pinned edition
+//! The standard's tables are **generated** from the vendored `DocBook` XML of the pinned edition
 //! of the standard ([`dictionary::EDITION`]) by `cargo xtask codegen`; nothing in them is
 //! hand-maintained. The rows the generator could not read cleanly, and those that differ from
 //! the dictionary, are listed with the reason in `src/deid/generated/UNPARSED.md`.
@@ -66,6 +66,14 @@
 //! applies them under that option to the Content Items of those three sequences, the other
 //! attributes there by their rows of Table E.1-1.
 //!
+//! Beside the standard's table stands one of the library's own, of the attributes Table E.1-1
+//! does not list and that can identify the patient or lead back to an original instance, such as
+//! Patient's Birth Date in Alternative Calendar (0010,0033) and SOP Instance UID of Concatenation
+//! Source (0020,0242): every row is an [`AdditionalRule`], an attribute and the [`Rule`] it is
+//! treated as ([`additional_rules`], [`additional_rule_for`], [`additional_action_for`]). It is
+//! written by hand, each other attribute of the dictionary that could hold as much having been
+//! reviewed and left out for a reason. [`rules`], [`rule_for`] and [`action_for`] tell the standard's table alone.
+//!
 //! And PS3.15 Table E.3.10-1 "Safe Private Attributes", the sample list of private data
 //! elements thought safe that the Retain Safe Private Option (§E.3.10) may retain: every row is
 //! a [`SafePrivate`], found by its private creator, group and offset within the creator's block
@@ -75,7 +83,9 @@
 //! # Examples
 //! ```
 //! use dcmkit::core::Tag;
-//! use dcmkit::deid::{Action, Options, ProfileOption, action_for, rule_for};
+//! use dcmkit::deid::{
+//!     Action, Options, ProfileOption, action_for, additional_action_for, rule_for,
+//! };
 //! use dcmkit::dictionary::tags;
 //!
 //! // Accession Number is replaced with a zero length value by the Basic Profile.
@@ -93,6 +103,10 @@
 //!
 //! // Attributes the table does not list, such as Pixel Data, have no action here.
 //! assert_eq!(action_for(tags::PIXEL_DATA, Options::NONE), None);
+//!
+//! // Nor has Segment Label, which the library's own table treats as Annotation Group Label.
+//! assert_eq!(action_for(tags::SEGMENT_LABEL, Options::NONE), None);
+//! assert_eq!(additional_action_for(tags::SEGMENT_LABEL, Options::NONE), Some(Action::Dummy));
 //! ```
 //!
 //! The safe private attributes are found whatever block number a data set assigned to their
@@ -112,6 +126,7 @@
 //! [`dictionary::EDITION`]: crate::dictionary::EDITION
 
 mod action;
+mod additional;
 mod content;
 mod dates;
 mod deidentify;
@@ -124,6 +139,7 @@ mod rule;
 mod safe_private;
 
 pub use action::Action;
+pub use additional::AdditionalRule;
 pub use content::{ContentRule, content_rules, content_rules_for};
 pub use deidentify::{DeidError, Deidentifier};
 pub use mapping::{Mapping, MappingError, MemoryMapping};
@@ -188,4 +204,53 @@ pub fn rule_for(tag: Tag) -> Option<&'static Rule> {
 #[must_use]
 pub fn action_for(tag: Tag, options: Options) -> Option<Action> {
     rule_for(tag).map(|rule| rule.action(options))
+}
+
+/// Every row of the library's own table beside Table E.1-1: the attributes the standard's table
+/// does not list, and that can identify the patient or lead back to an original instance, each
+/// with the row of Table E.1-1 it is treated as. By tag, those of the repeating groups last.
+#[must_use]
+pub fn additional_rules() -> &'static [AdditionalRule] {
+    &additional::ADDITIONAL_RULES
+}
+
+/// The row of the library's own table for `tag`: the row of that tag, or the row of a repeating
+/// group the tag is in. `None` for a tag it does not list, those of Table E.1-1 among them
+/// ([`rule_for`]).
+///
+/// # Examples
+/// ```
+/// use dcmkit::deid::{additional_rule_for, rule_for};
+/// use dcmkit::dictionary::tags;
+///
+/// let rule = additional_rule_for(tags::RETRIEVE_URL).expect("in the library's table");
+/// assert_eq!(rule.name, "Retrieve URL");
+/// assert!(rule_for(tags::RETRIEVE_URL).is_none(), "not in the standard's");
+/// assert!(additional_rule_for(tags::PATIENT_NAME).is_none(), "in the standard's");
+/// assert!(additional_rule_for(tags::ROWS).is_none(), "in neither: kept");
+/// ```
+#[must_use]
+pub fn additional_rule_for(tag: Tag) -> Option<&'static AdditionalRule> {
+    additional::find(tag)
+}
+
+/// The action for `tag` with the selected `options` by the library's own table:
+/// [`AdditionalRule::action`] of [`additional_rule_for`]. `None` for a tag it does not list.
+///
+/// For Text Value (0040,A160) this is the action outside the content trees that the Clean
+/// Structured Content Option cleans: in a TEXT Content Item there, PS3.15 Table E.3.4-1 decides
+/// ([`AdditionalRule`]).
+///
+/// # Examples
+/// ```
+/// use dcmkit::deid::{Action, Options, ProfileOption, additional_action_for};
+/// use dcmkit::dictionary::tags;
+///
+/// let options = Options::NONE.with(ProfileOption::RetainDeviceIdentity);
+/// assert_eq!(additional_action_for(tags::DEVICE_ID, Options::NONE), Some(Action::Remove));
+/// assert_eq!(additional_action_for(tags::DEVICE_ID, options), Some(Action::Keep));
+/// ```
+#[must_use]
+pub fn additional_action_for(tag: Tag, options: Options) -> Option<Action> {
+    additional_rule_for(tag).map(|rule| rule.action(options))
 }
