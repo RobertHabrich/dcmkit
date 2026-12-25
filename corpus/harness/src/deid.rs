@@ -15,10 +15,12 @@
 //!   changes ([`Deidentifier::deidentify_file`], run after the edit with the same mapping, so
 //!   with the same replacements), with the values it gives, File Meta Information included, Group
 //!   Lengths aside, which the in-memory path drops where it changes a group;
-//! - by PS3.15 Table E.1-1 alone, on input and output read anew: no element whose action under
-//!   the run's options is `X` remains, private elements included, and none whose action replaces
-//!   or empties it holds its original value; under the option, the three sequences it cleans
-//!   (action `C`) are gone through item by item, as a kept sequence is;
+//! - by PS3.15 Table E.1-1 and the library's own table beside it ([`additional_action_for`]), as
+//!   tables, on input and output read anew: no element whose action under the run's options is `X`
+//!   remains, private elements included, nor one the dictionary does not know, and none whose
+//!   action replaces or empties it holds its original value; under the option, the three sequences
+//!   it cleans (action `C`) are gone through item by item, as a kept sequence is, the Text Value
+//!   (0040,A160) of their TEXT Content Items left to the check below;
 //! - with the option, by PS3.15 Table E.3.4-1 alone ([`content_rules_for`] as the table, not the
 //!   cleaner's code), on input and output read anew: no Content Item of those trees whose concept
 //!   name and Value Type the table lists with `X` (or another action that only removes) is left,
@@ -59,8 +61,9 @@ use std::time::{Duration, Instant};
 use dcmkit::core::{Tag, Vr};
 use dcmkit::deid::{
     Action, ContentRule, DeidError, Deidentifier, Options, Profile, ProfileOption, action_for,
-    content_rules_for,
+    additional_action_for, content_rules_for,
 };
+use dcmkit::dictionary;
 use dcmkit::dictionary::sr::ValueType;
 use dcmkit::dictionary::tags;
 use dcmkit::object::{DataElement, Dataset, DicomFile, Origin, Value, trim_padding};
@@ -641,15 +644,17 @@ fn same_values(
     }
 }
 
-/// What is wrong with `output`, the de-identification of `input`, by PS3.15 Table E.1-1 alone,
-/// not by what the de-identification decided, with the run's `options`: both read anew by
-/// [`read_file_recovering`], not as the edit reads them. At any depth, File Meta Information
-/// included, Group Lengths aside: no element remains whose action is `X`, private elements
-/// included (no option the runs select retains one); and none whose action replaces or empties
-/// it (`U`, `Z`, `D`, `C`, or a combined code, under which an element may also stay if replaced
-/// or emptied) holds its original value, where that was not empty. A sequence that stays under
-/// `K`, `X/Z/U*` or no action is gone through item by item, and so is, with the Clean Structured
-/// Content Option, a sequence of [`CONTENT_TREES`] under its `C`.
+/// What is wrong with `output`, the de-identification of `input`, by PS3.15 Table E.1-1 and the
+/// library's own table beside it, not by what the de-identification decided, with the run's
+/// `options`: both read anew by [`read_file_recovering`], not as the edit reads them. At any
+/// depth, File Meta Information included, Group Lengths aside: no element remains whose action is
+/// `X`, private elements included (no option the runs select retains one), nor one that neither
+/// table lists and the dictionary does not know; and none whose action replaces or empties it
+/// (`U`, `Z`, `D`, `C`, or a combined code, under which an element may also stay if replaced or
+/// emptied) holds its original value, where that was not empty. A sequence that stays under `K`,
+/// `X/Z/U*` or no action is gone through item by item, and so is, with the Clean Structured
+/// Content Option, a sequence of [`CONTENT_TREES`] under its `C`: the Text Value (0040,A160) of a
+/// TEXT Content Item there is for Table E.3.4-1 to decide, not the library's own table.
 ///
 /// With that option, also [`ContentCheck::by_content_rule`] of the data set, whose count of
 /// Content Items comes with the problems; `basic`, a de-identifier by the Basic Profile alone,
@@ -677,7 +682,14 @@ fn by_rule(
         (input.meta.elements(), output.meta.elements()),
         (&input.dataset, &output.dataset),
     ] {
-        by_rule_in(before, after, options, &mut Vec::new(), &mut problems);
+        by_rule_in(
+            before,
+            after,
+            options,
+            Place::Outside,
+            &mut Vec::new(),
+            &mut problems,
+        );
     }
     if !options.contains(CLEAN_STRUCTURED_CONTENT) {
         return (problems, ContentCount::default());
@@ -706,18 +718,47 @@ fn by_rule(
     (problems, check.count)
 }
 
-/// [`by_rule`] of the data set or item `after`, at `path`, whose original is `before`.
+/// Where a data set or item is, seen from the content trees the Clean Structured Content Option
+/// cleans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// In none.
+    Outside,
+    /// A Content Item of one, whose Value Type is TEXT.
+    TextItem,
+    /// A Content Item of one, of another Value Type or none that reads.
+    OtherItem,
+    /// In one, but an item of another sequence, such as a code.
+    Inside,
+}
+
+/// [`by_rule`] of the data set or item `after`, at `path` and `place`, whose original is `before`.
 fn by_rule_in(
     before: &Dataset<'_>,
     after: &Dataset<'_>,
     options: Options,
+    place: Place,
     path: &mut Vec<PathStep>,
     problems: &mut Vec<String>,
 ) {
     for element in after.iter().filter(|e| !e.tag.is_group_length()) {
         path.push(PathStep::element(element.tag));
         let original = before.get(element.tag);
-        let action = action_for(element.tag, options);
+        let by_standard = action_for(element.tag, options);
+        let by_content = place == Place::TextItem && element.tag == tags::TEXT_VALUE;
+        let action = by_standard
+            .or_else(|| additional_action_for(element.tag, options).filter(|_| !by_content));
+        let table = if by_standard.is_some() {
+            "Table E.1-1"
+        } else {
+            "the library's own table"
+        };
+        if action.is_none() && dictionary::get(element.tag).is_none() {
+            problems.push(format!(
+                "{} remains, which the dictionary does not know",
+                TagPath::new(path.clone())
+            ));
+        }
         let gone_through = match action {
             None | Some(Action::Keep | Action::RemoveOrZeroOrUid) => true,
             Some(Action::Clean) => {
@@ -727,7 +768,7 @@ fn by_rule_in(
         };
         match (action, &element.value) {
             (Some(Action::Remove), _) => problems.push(format!(
-                "{} remains, which Table E.1-1 removes (X)",
+                "{} remains, which {table} removes (X)",
                 TagPath::new(path.clone())
             )),
             (_, Value::Sequence(items)) if gone_through => {
@@ -757,10 +798,22 @@ fn by_rule_in(
                         TagPath::new(path.clone())
                     )),
                 }
+                let content = if place == Place::Outside {
+                    action == Some(Action::Clean)
+                } else {
+                    CONTENT_ITEMS.contains(&element.tag) || action == Some(Action::Clean)
+                };
+                let inner = |item: &Dataset<'_>| match place {
+                    _ if content && value_type(item) == Some(ValueType::Text) => Place::TextItem,
+                    _ if content => Place::OtherItem,
+                    Place::Outside => Place::Outside,
+                    Place::TextItem | Place::OtherItem | Place::Inside => Place::Inside,
+                };
                 let empty = Dataset::new();
                 for (index, (item, old)) in items.iter().zip(originals).enumerate() {
                     set_item(path, Some(index));
-                    by_rule_in(old.unwrap_or(&empty), item, options, path, problems);
+                    let place = inner(old.unwrap_or(item));
+                    by_rule_in(old.unwrap_or(&empty), item, options, place, path, problems);
                     set_item(path, None);
                 }
             }
@@ -775,7 +828,7 @@ fn by_rule_in(
                 });
                 if held && original.is_some_and(|old| same_value(old, element)) {
                     problems.push(format!(
-                        "{} keeps its original value, which Table E.1-1's {action} replaces or \
+                        "{} keeps its original value, which {action} of {table} replaces or \
                          empties",
                         TagPath::new(path.clone())
                     ));
@@ -1647,6 +1700,113 @@ mod tests {
         }
     }
 
+    /// The check knows the library's own table and the attributes the dictionary does not know, at
+    /// any depth: it finds both in a de-identification by Table E.1-1 alone, and neither in one by
+    /// the default.
+    #[test]
+    fn the_rule_check_goes_beyond_the_standards_table() {
+        let mut item = Dataset::new();
+        item.set_str(tags::SEGMENT_LABEL, "Liver of Mr. Doe")
+            .unwrap();
+        item.set_str(tags::SEGMENT_DESCRIPTION, "Liver of Mr. Doe")
+            .unwrap();
+        item.insert(DataElement::bytes(
+            Tag::new(0x0062, 0xFFF0),
+            Vr::Un,
+            &b"Doe^John"[..],
+        ));
+        let mut set = Dataset::new();
+        set.set_uid(tags::SOP_CLASS_UID, uids::SEGMENTATION_STORAGE)
+            .unwrap();
+        set.set_uid(tags::SOP_INSTANCE_UID, "1.2.826.0.1.3680043.2.1125.8")
+            .unwrap();
+        set.set_uid(
+            tags::SOP_INSTANCE_UID_OF_CONCATENATION_SOURCE,
+            "1.2.826.0.1.3680043.2.1125.7",
+        )
+        .unwrap();
+        set.set_sequence(tags::SEGMENT_SEQUENCE, vec![item])
+            .unwrap();
+        let file = DicomFile::new(FileMeta::new(Dataset::new()), set);
+        let explicit = TransferSyntax::ExplicitVrLittleEndian;
+        let bytes = write_file(&file, explicit, WriteOptions::new())
+            .unwrap()
+            .bytes;
+        let read = ReadOptions::new();
+        let problems = |profile: Profile| {
+            let out = Deidentifier::new(profile)
+                .deidentify_bytes(&bytes, &read, &EditOptions::new())
+                .unwrap();
+            by_rule(&bytes, &out, read, Options::NONE, None).0
+        };
+        assert_eq!(problems(Profile::BASIC), Vec::<String>::new());
+        let found = problems(Profile::BASIC.table_only()).join("\n");
+        for problem in [
+            "(0020,0242) keeps its original value, which U of the library's own table",
+            "(0062,0002)[0].(0062,0005) keeps its original value, which D of the library's own table",
+            "(0062,0002)[0].(0062,0006) remains, which the library's own table removes",
+            "(0062,0002)[0].(0062,FFF0) remains, which the dictionary does not know",
+        ] {
+            assert!(found.contains(problem), "{problem}\nin\n{found}");
+        }
+        assert_eq!(found.lines().count(), 4, "{found}");
+    }
+
+    /// The check knows where the library's row of Text Value acts: outside the content trees of the
+    /// option, and inside one only on an item of a sequence that is not gone through as content.
+    #[test]
+    fn the_rule_check_finds_a_text_value_left_outside_a_content_tree() {
+        let mut set = tree(vec![note("Mr. Doe is allergic")]);
+        set.set_uid(tags::SOP_CLASS_UID, uids::COMPREHENSIVE_SR_STORAGE)
+            .unwrap();
+        set.set_uid(tags::SOP_INSTANCE_UID, "1.2.826.0.1.3680043.2.1125.9")
+            .unwrap();
+        let mut inner = Dataset::new();
+        inner
+            .set_sequence(tags::PROTOCOL_CONTEXT_SEQUENCE, vec![note("Mr. Doe")])
+            .unwrap();
+        let mut coded = item("CODE", ("99TEST", "KIND"), None);
+        coded
+            .set_sequence(tags::CONCEPT_CODE_SEQUENCE, vec![inner.clone()])
+            .unwrap();
+        set.push_item(tags::CONTENT_SEQUENCE, coded).unwrap();
+        // A Text Value where the Value Type has none.
+        let stray = item(
+            "NUM",
+            ("99TEST", "SIZE"),
+            Some((tags::TEXT_VALUE, "Mr. Doe")),
+        );
+        set.push_item(tags::CONTENT_SEQUENCE, stray).unwrap();
+        set.set_sequence(tags::PERFORMED_PROTOCOL_CODE_SEQUENCE, vec![inner])
+            .unwrap();
+        let bytes = write_file(
+            &DicomFile::new(FileMeta::new(Dataset::new()), set),
+            TransferSyntax::ExplicitVrLittleEndian,
+            WriteOptions::new(),
+        )
+        .unwrap()
+        .bytes;
+        let read = ReadOptions::new();
+        let options = STRUCTURED;
+        let profile = Profile::new(options).unwrap();
+        let problems = |profile: Profile| {
+            let out = Deidentifier::new(profile)
+                .deidentify_bytes(&bytes, &read, &EditOptions::new())
+                .unwrap();
+            by_rule(&bytes, &out, read, options, None).0
+        };
+        assert_eq!(problems(profile), Vec::<String>::new());
+        let found = problems(profile.table_only());
+        assert_eq!(found.len(), 3, "{found:?}");
+        for (problem, path) in found.iter().zip([
+            "(0040,0260)[0].(0040,0440)[0].(0040,A160) keeps",
+            "(0040,A730)[1].(0040,A168)[0].(0040,0440)[0].(0040,A160) keeps",
+            "(0040,A730)[2].(0040,A160) keeps",
+        ]) {
+            assert!(problem.starts_with(path), "{problem}");
+        }
+    }
+
     /// A count of Content Items.
     fn counted(cleaned: usize, kept: usize) -> ContentCount {
         ContentCount { cleaned, kept }
@@ -1840,7 +2000,14 @@ mod tests {
     fn the_rule_check_pairs_items_added_or_removed() {
         let check = |before: &Dataset<'_>, after: &Dataset<'_>| {
             let mut problems = Vec::new();
-            by_rule_in(before, after, STRUCTURED, &mut Vec::new(), &mut problems);
+            by_rule_in(
+                before,
+                after,
+                STRUCTURED,
+                super::Place::Outside,
+                &mut Vec::new(),
+                &mut problems,
+            );
             problems
         };
         let input = tree(vec![note("a"), subject_uid("2.25.1")]);
