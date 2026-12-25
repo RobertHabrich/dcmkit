@@ -4,7 +4,7 @@
 //! refused.
 
 use dcmkit::core::{Tag, Vr};
-use dcmkit::deid::{Action, DeidError, Deidentifier, Profile, Target, rules};
+use dcmkit::deid::{Action, DeidError, Deidentifier, Profile, Target, additional_rules, rules};
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::{EncodeOptions, TransferSyntax};
 use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta, Value};
@@ -515,8 +515,8 @@ fn a_wrong_group_length_stays_as_wrong() {
     assert!(edited.dataset.get(Tag::new(0x0009, 0x0000)).is_none());
 }
 
-/// The rows of Table E.1-1 of one standard tag whose dictionary VR is a character string, with
-/// that VR, which the Basic Profile removes or replaces.
+/// The rows of Table E.1-1 of one standard tag, and every row of the library's own table, whose
+/// dictionary VR is a character string, with that VR, which the Basic Profile removes or replaces.
 fn text_rows() -> Vec<(Tag, Vr)> {
     rules()
         .iter()
@@ -525,6 +525,14 @@ fn text_rows() -> Vec<(Tag, Vr)> {
             Target::Tag(tag) if !matches!(tag.group, 0x0000 | 0x0002 | 0x0004) => Some(tag),
             _ => None,
         })
+        .chain(
+            additional_rules()
+                .iter()
+                .filter_map(|row| match row.target {
+                    Target::Tag(tag) | Target::Masked { tag, .. } => Some(tag),
+                    _ => None,
+                }),
+        )
         .filter_map(|tag| {
             let vr = dcmkit::dictionary::get(tag)?.vr()?;
             let text = vr.padding().is_some() && !matches!(vr, Vr::Ob | Vr::Un);

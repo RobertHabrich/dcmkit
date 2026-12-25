@@ -355,7 +355,7 @@ impl SpecificCharacterSet {
     /// in G0 is a delimiter (PS3.5 §6.1.2.3): a two-byte character in G0 may hold that byte; and
     /// under GB18030 and GBK only a 05/12 that is a character of its own, not the trail byte of
     /// a two-byte one (PS3.5 §6.1.2.3). `None` if `vr` has no character repertoire.
-    pub(in crate::object) fn split_values(self, vr: Vr, bytes: &[u8]) -> Option<Vec<&[u8]>> {
+    pub(crate) fn split_values(self, vr: Vr, bytes: &[u8]) -> Option<Vec<&[u8]>> {
         if !(vr.uses_specific_character_set() && vr.is_backslash_delimited()) {
             return split_values(vr, bytes);
         }

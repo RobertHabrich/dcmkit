@@ -613,6 +613,10 @@ fn records_the_profile_and_options_applied() {
             "Basic Application Confidentiality Profile",
             "Retain UIDs Option",
             "Retain Longitudinal Temporal Information Modified Dates Option",
+            &format!(
+                "dcmkit additional attributes, DICOM {}",
+                dcmkit::dictionary::EDITION
+            ),
         ]
     );
     let codes: Vec<(String, String, String)> =
@@ -646,10 +650,13 @@ fn records_the_profile_and_options_applied() {
     );
 
     let mut basic = instance(uids::CT_IMAGE_STORAGE);
-    run(&mut basic, &[]);
+    Deidentifier::new(Profile::BASIC.table_only())
+        .deidentify(&mut basic)
+        .unwrap();
     assert_eq!(
         strings(&basic, tags::DEIDENTIFICATION_METHOD),
-        ["Basic Application Confidentiality Profile"]
+        ["Basic Application Confidentiality Profile"],
+        "by Table E.1-1 alone: nothing more to say"
     );
     assert_eq!(
         items(&basic, tags::DEIDENTIFICATION_METHOD_CODE_SEQUENCE).len(),

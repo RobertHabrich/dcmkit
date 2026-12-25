@@ -2,25 +2,25 @@
 //! and its options, PS3.15 Annex E.
 //!
 //! A [`Deidentifier`] applies a [`Profile`] (the Basic Profile with a set of the options of §E.3
-//! that act on attributes) to data sets, nested sequence items and private elements included,
-//! and records what it did (PS3.15 §E.1.1, PS3.16 CID 7050). Inside a sequence that is `D`, such
-//! as Content Sequence, the attributes the table does not list get dummies too, unless coded or
-//! numeric; a sequence that was not read as items is removed rather than kept unseen. A file
-//! also gets its preamble zeroed and its File Meta Information reduced to what describes the
-//! file and names this library as the de-identifying application
-//! ([`Deidentifier::deidentify_file`]). With the Clean Structured Content Option, a Content
-//! Sequence, an Acquisition Context Sequence and a Specimen Preparation Sequence are cleaned
-//! Content Item by Content Item, by the concept names of Table E.3.4-1 (§E.3.4). A DICOMDIR is
-//! refused, to be rebuilt from the de-identified files. Through the minimal-change edit of
-//! `dcmkit::parser` ([`Deidentifier::deidentify_bytes`]), a file is de-identified in place of
-//! being rewritten: only the attributes the profile changes change, and every departure from the
-//! encoding rules elsewhere is kept byte for byte (of a deflated data set, in the inflated
-//! stream: the compressed bytes are the compressor's), while an input whose rest reading cannot
-//! see is refused rather than de-identified in part. It draws replacement UIDs, dummies and date
-//! shifts from a [`Mapping`] ([`MemoryMapping`] by default), the same original giving the same
-//! replacement in every data set of a run, so that instances stay related (PS3.15 §E.1.1).
-//! The options that alter pixel data (Clean Pixel Data, Clean Recognizable Visual Features) are
-//! not supported.
+//! that act on attributes, and by default a table of the library's own beside the standard's) to
+//! data sets, nested sequence items and private elements included, and records what it did (PS3.15
+//! §E.1.1, PS3.16 CID 7050). Inside a sequence that is `D`, such as Content Sequence, the
+//! attributes no table lists get dummies too, unless coded or numeric; a sequence that was not
+//! read as items is removed rather than kept unseen. A file also gets its preamble zeroed and its
+//! File Meta Information reduced to what describes the file and names this library as the
+//! de-identifying application ([`Deidentifier::deidentify_file`]). With the Clean Structured
+//! Content Option, a Content Sequence, an Acquisition Context Sequence and a Specimen Preparation
+//! Sequence are cleaned Content Item by Content Item, by the concept names of Table E.3.4-1
+//! (§E.3.4). A DICOMDIR is refused, to be rebuilt from the de-identified files. Through the
+//! minimal-change edit of `dcmkit::parser` ([`Deidentifier::deidentify_bytes`]), a file is
+//! de-identified in place of being rewritten: only the attributes the profile changes change, and
+//! every departure from the encoding rules elsewhere is kept byte for byte (of a deflated data
+//! set, in the inflated stream: the compressed bytes are the compressor's), while an input whose
+//! rest reading cannot see is refused rather than de-identified in part. It draws replacement
+//! UIDs, dummies and date shifts from a [`Mapping`] ([`MemoryMapping`] by default), the same
+//! original giving the same replacement in every data set of a run, so that instances stay related
+//! (PS3.15 §E.1.1). The options that alter pixel data (Clean Pixel Data, Clean Recognizable Visual
+//! Features) are not supported.
 //!
 //! ```
 //! use dcmkit::deid::{Deidentifier, Options, Profile, ProfileOption};
@@ -72,7 +72,9 @@
 //! Source (0020,0242): every row is an [`AdditionalRule`], an attribute and the [`Rule`] it is
 //! treated as ([`additional_rules`], [`additional_rule_for`], [`additional_action_for`]). It is
 //! written by hand, each other attribute of the dictionary that could hold as much having been
-//! reviewed and left out for a reason. [`rules`], [`rule_for`] and [`action_for`] tell the standard's table alone.
+//! reviewed and left out for a reason. A [`Deidentifier`] applies it by default, and removes the
+//! attributes of the standard groups the dictionary does not know; [`Profile::table_only`]
+//! switches both off. [`rules`], [`rule_for`] and [`action_for`] tell the standard's table alone.
 //!
 //! And PS3.15 Table E.3.10-1 "Safe Private Attributes", the sample list of private data
 //! elements thought safe that the Retain Safe Private Option (§E.3.10) may retain: every row is
@@ -209,6 +211,9 @@ pub fn action_for(tag: Tag, options: Options) -> Option<Action> {
 /// Every row of the library's own table beside Table E.1-1: the attributes the standard's table
 /// does not list, and that can identify the patient or lead back to an original instance, each
 /// with the row of Table E.1-1 it is treated as. By tag, those of the repeating groups last.
+///
+/// A [`Deidentifier`] goes by both tables, unless its [`Profile`] is by the standard's alone
+/// ([`Profile::table_only`]).
 #[must_use]
 pub fn additional_rules() -> &'static [AdditionalRule] {
     &additional::ADDITIONAL_RULES

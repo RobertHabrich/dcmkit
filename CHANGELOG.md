@@ -14,6 +14,21 @@ Each release names the edition of the DICOM standard its tables are generated fr
 ### Added
 - **net:** `negotiation::Name::malformed` says why a name is no UID, as a `core::UidError`; it is
   `None` for a UID (#810).
+- **deid:** a table of the library's own beside PS3.15 Table E.1-1: `additional_rules`,
+  `additional_rule_for`, `additional_action_for` and `AdditionalRule` tell its rows, each an
+  attribute and the row of Table E.1-1 it is treated as. `Profile::table_only` leaves it out, and
+  `Profile::is_table_only` tells
+  ([ADR 0011](docs/decisions/0011-attributes-beyond-table-e-1-1.md), #861).
+
+### Changed
+- **deid:** de-identification removes or replaces more. Attributes that PS3.15 Table E.1-1 does not
+  list, and that can identify the patient or lead back to an original, are treated as their closest
+  relative in the table: Patient's Birth Date in Alternative Calendar (0010,0033), SOP Instance UID
+  of Concatenation Source (0020,0242), Retrieve URL (0008,1190), Segment Label (0062,0005) and over
+  200 more. An attribute the dictionary does not know is removed, and De-identification Method
+  (0012,0063) gets one more value, `dcmkit additional attributes, DICOM 2026e`.
+  `Profile::table_only` gives the output of before:
+  `Deidentifier::new(Profile::BASIC.table_only())` (#861).
 
 ## [0.5.0] - 2026-12-25
 
