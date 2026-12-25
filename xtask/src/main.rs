@@ -38,6 +38,8 @@
 //! - `fuzz-seeds` — regenerate the fuzzers' seed inputs (`fuzz/README.md`): those of the reader in
 //!   `fuzz/seeds/` with the example `fuzz_seeds` of `dcmkit`, and those of the network protocol in
 //!   `fuzz/seeds-net/` with its example `net_fuzz_seeds`: examples, for the same reason.
+//! - `dist <target>` — build the `dcmkit` command for one target and pack it with the notices of
+//!   everything linked into it, as a release carries it (`dist.rs`), into `target/dist/`.
 //! - `lint-todo` — fail on a deferred-work marker that references no issue (`lint/todo.rs`).
 //! - `check` — the local gate: every check of a pull request's CI, in one command (`check.rs`).
 
@@ -51,6 +53,7 @@ mod check;
 mod cid;
 mod codegen;
 mod deid;
+mod dist;
 mod gb18030;
 mod iod;
 mod lint;
@@ -77,11 +80,12 @@ fn main() -> ExitCode {
         Some("lint-todo") => lint::todo::run(&repo_root()),
         Some("corpus") => run_corpus(&args[1..]),
         Some("fuzz-seeds") => run_fuzz_seeds(),
+        Some("dist") => dist::run(&repo_root(), &args[1..]),
         _ => {
             eprintln!(
                 "usage: cargo xtask \
                  <check|trace|codegen|standard|lint-tags|lint-uids|lint-layers|\
-                 lint-citations|lint-todo|corpus|fuzz-seeds> \
+                 lint-citations|lint-todo|corpus|fuzz-seeds|dist> \
                  [--check]"
             );
             ExitCode::FAILURE
