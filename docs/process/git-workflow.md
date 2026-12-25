@@ -104,8 +104,9 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   the `git branch -D` that rebase-and-merge's new SHAs require.
 
 ## Releases
-[releasing.md](releasing.md): the release PR, what the owner runs to publish it, and what cannot be
-undone.
+[releasing.md](releasing.md): the release PR, the workflow that publishes it
+(`.github/workflows/release.yml`, which also builds the release on a PR that changes what it is
+built with), the approval that only the owner gives, and what cannot be undone.
 
 ## Faults found in a local collection of real files
 The owner may keep a collection of real-world files outside the repository and run the corpus
@@ -146,3 +147,5 @@ collection"). The repository is public, so what came from those files stays out 
 - **Pages:** served from GitHub Actions (Settings > Pages > Source: "GitHub Actions"), deployed
   by `.github/workflows/pages.yml` into the `github-pages` environment; no branch holds the site
   (#216).
+- **Releases:** the environment `release`, trusted publishing on crates.io, and immutable releases,
+  as [releasing.md](releasing.md#setup-one-time) lists them (#218).
