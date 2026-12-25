@@ -90,6 +90,10 @@ cargo xtask codegen --check  # gate
 # Dependency licenses and advisories (requires cargo-deny: `cargo install cargo-deny`).
 cargo deny check
 
+# The workflow files (requires actionlint, https://github.com/rhysd/actionlint, the version that
+# .github/scripts/check-workflows.sh pins).
+actionlint -shellcheck= -pyflakes=
+
 # The packages of crates.io, put together as a publish does it; nothing is uploaded.
 cargo publish --workspace --dry-run
 ```
