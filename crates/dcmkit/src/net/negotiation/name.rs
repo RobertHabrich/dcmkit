@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::core::Uid;
+use crate::core::{Uid, UidError};
 
 use crate::net::text::Text;
 
@@ -37,9 +37,9 @@ impl Name {
     /// The name with these bytes.
     #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Self {
-        match std::str::from_utf8(bytes).map(Uid::new) {
-            Ok(Ok(uid)) => Self::Valid(uid),
-            _ => Self::Invalid(bytes.to_vec()),
+        match Uid::from_bytes(bytes) {
+            Ok(uid) => Self::Valid(uid),
+            Err(_) => Self::Invalid(bytes.to_vec()),
         }
     }
 
@@ -66,6 +66,32 @@ impl Name {
                         .iter()
                         .all(|&byte| byte.is_ascii_digit() || byte == b'.')
             }
+        }
+    }
+
+    /// Why the name is no UID (PS3.5 §9.1), or `None` for a UID.
+    ///
+    /// The reason is that of [`Uid::new`]; for bytes that are no UTF-8 it is
+    /// [`UidError::InvalidCharacter`] with the first byte that is not, whatever their length.
+    ///
+    /// An `Invalid` made by hand around the bytes of a well-formed UID gives `None` too, though
+    /// [`uid`](Self::uid) gives no UID for it. [`from_bytes`](Self::from_bytes) never makes one.
+    ///
+    /// ```
+    /// use dcmkit::core::UidError;
+    /// use dcmkit::net::negotiation::Name;
+    ///
+    /// assert_eq!(Name::from_bytes(b"1.2.34").malformed(), None);
+    /// assert_eq!(
+    ///     Name::from_bytes(b"1.2..34").malformed(),
+    ///     Some(UidError::EmptyComponent { offset: 4 })
+    /// );
+    /// ```
+    #[must_use]
+    pub fn malformed(&self) -> Option<UidError> {
+        match self {
+            Self::Valid(_) => None,
+            Self::Invalid(bytes) => Uid::from_bytes(bytes).err(),
         }
     }
 
@@ -99,6 +125,83 @@ impl fmt::Debug for Name {
         match self {
             Self::Valid(uid) => f.debug_tuple("Valid").field(uid).finish(),
             Self::Invalid(bytes) => f.debug_tuple("Invalid").field(&Text(bytes)).finish(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    #[test]
+    fn a_uid_is_not_malformed() {
+        assert_eq!(Name::from_bytes(b"1.2.34").malformed(), None);
+    }
+
+    #[test]
+    fn a_malformed_name_says_why() {
+        let too_long = "1".repeat(Uid::MAX_LEN + 1);
+        for (bytes, reason) in [
+            (&b""[..], UidError::Empty),
+            (too_long.as_bytes(), UidError::TooLong { len: 65 }),
+            (
+                b"1.2.x",
+                UidError::InvalidCharacter {
+                    byte: b'x',
+                    offset: 4,
+                },
+            ),
+            // PS3.8 Annex F.1 allows no padding.
+            (b"1.2\0", UidError::InvalidCharacter { byte: 0, offset: 3 }),
+            (b"1.2..34", UidError::EmptyComponent { offset: 4 }),
+            (b"1.02", UidError::LeadingZero { offset: 2 }),
+            (b"3.1", UidError::InvalidFirstComponent),
+        ] {
+            let name = Name::from_bytes(bytes);
+            assert_eq!(name.malformed(), Some(reason), "{name}");
+        }
+    }
+
+    // The first byte that is no UTF-8 is the reason, before a character that is no digit and
+    // before the length.
+    #[test]
+    fn a_name_that_is_no_utf_8_says_where() {
+        let mut long = vec![b'1'; Uid::MAX_LEN + 1];
+        long.push(0xFF);
+        for (bytes, byte, offset) in [
+            (&b"1.2.\xFF"[..], 0xFF, 4),
+            (b"1.x.\xC3", 0xC3, 4),
+            (&long, 0xFF, 65),
+        ] {
+            let name = Name::from_bytes(bytes);
+            let reason = UidError::InvalidCharacter { byte, offset };
+            assert_eq!(name.malformed(), Some(reason), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_invalid_made_by_hand_around_a_uid_has_no_reason() {
+        let name = Name::Invalid(b"1.2.34".to_vec());
+        assert_eq!(name.uid(), None);
+        assert_eq!(name.malformed(), None);
+    }
+
+    /// Any bytes, and digits and periods, which are often a UID.
+    fn arb_bytes() -> impl Strategy<Value = Vec<u8>> {
+        prop_oneof![
+            prop::collection::vec(any::<u8>(), 0..80),
+            "[0-9.]{0,70}".prop_map(String::into_bytes),
+            r"[0-2](\.(0|[1-9][0-9]{0,4})){0,10}".prop_map(String::into_bytes),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn a_name_from_bytes_is_malformed_or_a_uid(bytes in arb_bytes()) {
+            let name = Name::from_bytes(&bytes);
+            prop_assert_eq!(name.malformed().is_some(), name.uid().is_none());
         }
     }
 }

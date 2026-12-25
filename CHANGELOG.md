@@ -11,6 +11,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
 
 ## [Unreleased]
 
+### Added
+- **net:** `negotiation::Name::malformed` says why a name is no UID, as a `core::UidError`; it is
+  `None` for a UID (#810).
+
 ## [0.5.0] - 2026-12-25
 
 Storage services (MVP), and the first release on crates.io. DICOM standard edition: 2026e.

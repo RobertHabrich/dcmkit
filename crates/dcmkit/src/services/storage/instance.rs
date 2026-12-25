@@ -339,7 +339,7 @@ impl Instance {
     /// not, which is not sent. `None` for a UID.
     #[must_use]
     pub fn malformed_sop_instance(&self) -> Option<UidError> {
-        malformed(&self.sop_instance_uid)
+        self.sop_instance_uid.malformed()
     }
 
     /// The C-STORE request of the instance, with these fields: its Affected SOP Instance UID
@@ -510,21 +510,6 @@ fn ui_text_in(dataset: &Dataset<'_>, tag: Tag) -> Result<Name, InstanceError> {
     }
 }
 
-/// Why `name` is no UID (PS3.5 §9.1), if it is not: `None` for a UID.
-pub(in crate::services) fn malformed(name: &Name) -> Option<UidError> {
-    match name {
-        Name::Valid(_) => None,
-        Name::Invalid(bytes) => Some(match std::str::from_utf8(bytes) {
-            Ok(text) => Uid::new(text).err()?,
-            // UI text is ASCII.
-            Err(error) => UidError::InvalidCharacter {
-                byte: bytes.get(error.valid_up_to()).copied().unwrap_or_default(),
-                offset: error.valid_up_to(),
-            },
-        }),
-    }
-}
-
 /// `name` without the padding of a UI value (PS3.5 §9.1), if it is malformed: a UID, if it is
 /// one without it, even if it was given as malformed.
 fn unpadded(name: Name) -> Name {
@@ -556,17 +541,11 @@ fn value_in<'a>(dataset: &'a Dataset<'_>, tag: Tag) -> Result<&'a [u8], Instance
 
 /// `value`, that of `tag`, as a UID.
 fn to_uid(tag: Tag, value: &[u8]) -> Result<Uid, InstanceError> {
-    let invalid = |source| InstanceError::InvalidUid {
+    Uid::from_bytes(value).map_err(|source| InstanceError::InvalidUid {
         tag,
         value: String::from_utf8_lossy(value).into_owned(),
         source,
-    };
-    let text = std::str::from_utf8(value).map_err(|error| {
-        let offset = error.valid_up_to();
-        let byte = value.get(offset).copied().unwrap_or_default();
-        invalid(UidError::InvalidCharacter { byte, offset })
-    })?;
-    Uid::new(text).map_err(invalid)
+    })
 }
 
 /// Whether a data set of `len` bytes can be sent: it is not empty, and of even length.

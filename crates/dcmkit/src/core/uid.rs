@@ -91,6 +91,18 @@ impl Uid {
         Ok(Uid { bytes, len })
     }
 
+    /// The UID these bytes are, without padding, or why they are none (PS3.5 §9.1): what
+    /// [`new`](Self::new) says of text, and for bytes that are no UTF-8
+    /// [`UidError::InvalidCharacter`] with the first byte that is not, whatever their length.
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Uid, UidError> {
+        let text = core::str::from_utf8(bytes).map_err(|error| {
+            let offset = error.valid_up_to();
+            let byte = bytes.get(offset).copied().unwrap_or_default();
+            UidError::InvalidCharacter { byte, offset }
+        })?;
+        Uid::new(text)
+    }
+
     /// Checks the component `src[start..end]`, which contains digits only (PS3.5 §9.1).
     const fn check_component(src: &[u8], start: usize, end: usize) -> Result<(), UidError> {
         let digits = end - start;

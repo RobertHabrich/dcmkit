@@ -12,7 +12,6 @@ use crate::net::server::Connection;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use super::attributes::{Prefix, read_prefix};
-use super::instance::malformed;
 use super::{Attributes, OUT_OF_RESOURCES, Received, SafePath, StoreHandler, StoreResponse};
 
 /// The facts of a received C-STORE request a [`Naming`] policy names its file from: those of
@@ -520,7 +519,7 @@ impl<N: Naming> Directory<N> {
         let header = received
             .file_header()
             .map_err(|_| StoreResponse::from(Status::PROCESSING_FAILURE))?;
-        let malformed_sop_instance = malformed(&received.request().sop_instance);
+        let malformed_sop_instance = received.request().sop_instance.malformed();
         let mut stored = self
             .write_file(&name, &header, &prefix.bytes, received.data())
             .await
