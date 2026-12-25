@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use crate::core::{CharacterRepertoire, Tag, Vr};
 use crate::dictionary::cid::{Code, DEIDENTIFICATION_METHOD};
-use crate::dictionary::{tags, uids};
+use crate::dictionary::{EDITION, tags, uids};
 use crate::iod::iod_for_sop_class;
 use crate::object::{
     DataElement, Dataset, DicomFile, FileMeta, SetError, SpecificCharacterSet, Value, split_values,
@@ -16,8 +16,8 @@ use crate::parser::{EditError, IllegalReason, TagPath};
 use crate::deid::dates::{shift_date, shift_date_time};
 use crate::deid::iod_types::{Requirement, Scope};
 use crate::deid::{
-    Action, Mapping, MappingError, MemoryMapping, Options, Profile, ProfileOption, Rule, rule_for,
-    safe_private_tag,
+    Action, Mapping, MappingError, MemoryMapping, Options, Profile, ProfileOption, Rule,
+    additional_rule_for, rule_for, safe_private_tag,
 };
 
 /// Why a data set could not be de-identified. The data set may then be partly de-identified:
@@ -115,37 +115,64 @@ pub enum DeidError {
 /// in a stored data set ([`IllegalReason`]): no row of Table E.1-1 vouches for what they hold, and
 /// no option keeps them, Retain Safe Private included. The File Meta Information is
 /// de-identified on its own ([`deidentify_file`](Self::deidentify_file)).
-/// Each other attribute, at the top level and in every item of every sequence, gets the action
-/// of its row of PS3.15 Table E.1-1 for the profile's options ([`rule_for`], [`Rule::action`]):
+///
+/// An attribute that Table E.1-1 does not list, and that can identify the patient or lead back to
+/// an original instance, is treated as another that Table E.1-1 does list, its counterpart in the
+/// library's own table ([`additional_rule_for`]): below, "its row" is then the counterpart's,
+/// while the type in the IOD that chooses among combined codes is the attribute's own. "No table
+/// lists" means neither of the two. An attribute of a standard group that the dictionary does not
+/// know, and neither table covers, is removed, at the top level and in every item, whatever the
+/// options: nothing can be said of what it holds. (A Group Length (gggg,0000) is not meant.) With
+/// [`Profile::table_only`] neither holds: Table E.1-1 is then the only table, and the attributes
+/// it does not list are kept, known or not.
+///
+/// Text Value (0040,A160) is in the library's own table for the Content Items outside the content
+/// trees that the Clean Structured Content Option goes through, such as those of a Protocol
+/// Context Sequence (0040,0440) or a Specimen Localization Content Item Sequence (0040,0620): it
+/// gets a dummy, or with the Clean Descriptors Option a cleaned value. In a Content Item gone
+/// through by that option (below) whose Value Type (0040,A040) reads as TEXT the row does not act;
+/// in one of any other Value Type, or none that can be read, a Text Value is no value of the
+/// item, and the row acts. Inside a sequence that is `D`, a Text Value gets a dummy, with Clean
+/// Descriptors too.
+///
+/// Each attribute of the remaining groups, at the top level and in every item of every sequence,
+/// gets the action of its row of PS3.15 Table E.1-1 for the profile's options ([`rule_for`],
+/// [`Rule::action`]):
 /// - `X` removes it; `Z` empties it; `K` keeps it, and a kept sequence has its items
-///   de-identified (Table E.1-1a); an attribute the table does not list is kept likewise, except
-///   inside a sequence that is `D` (below).
+///   de-identified (Table E.1-1a); an attribute no table lists is kept likewise, except inside a
+///   sequence that is `D` (below).
 /// - `D` replaces it with a dummy: from [`Mapping::dummy`] for the VRs AE, CS, LO, LT, PN, SH, ST,
 ///   UC, UR and UT; `19000101` for DA, `000000` for TM, `19000101000000` for DT, `000D` for AS,
 ///   `0` for DS and IS; a zero value for the binary VRs (one number, or a word of the VR's size,
 ///   AT `(0000,0000)`); a new UID from [`Mapping::uid`] for UI. A sequence gets one empty item if
 ///   it has none; otherwise its items are de-identified, and inside them, and inside every
-///   sequence nested in them, an attribute the table does not list gets a dummy too, except for
+///   sequence nested in them, an attribute no table lists gets a dummy too, except for
 ///   the coded and numeric VRs CS, UI, AT, IS, DS, US, SS, UL, SL, UV, SV, FL and FD, which are
 ///   kept: the free text of a Content Sequence (0040,A730) and the codes of a Person
 ///   Identification Code Sequence (0040,1101) do not survive, their Value Types and class UIDs
 ///   do. A Referenced Content Item Identifier (0040,DB73) is kept too, whatever its VR (such as
 ///   UN): it is a position in a content tree, not the patient's, and the Clean Structured Content
-///   Option repairs it (below). An attribute the table lists keeps its own row there.
+///   Option repairs it (below). An attribute a table lists keeps its own row there. An attribute
+///   of the library's own table that may have several values (its VM in PS3.6), such as Frame Label
+///   Vector (0018,2002), gets a dummy for each value, an empty one staying empty; one dummy alone
+///   where theirs would not fit the 65534 bytes of an Explicit VR value of its VR (PS3.5 §7.1.2).
+///   An attribute of Table E.1-1 always gets one for its whole value.
 /// - `U` replaces each UID with [`Mapping::uid`]'s, and writes the element as UI, the VR PS3.6
 ///   gives every attribute that action applies to, whatever VR the input encoded it with (such
 ///   as CS, LO or UN): the value is read as UI's is, its values split at backslashes, each without
 ///   the spaces and NULLs around it, which no UID holds (PS3.5 §9.1), so that a UID maps alike
 ///   under any VR.
-/// - `C` on a date (DA, DT) that the Retain Longitudinal Temporal Information With Modified
-///   Dates Option gave it moves it by [`Mapping::date_shift`] of the patient; a time (TM) that
-///   option gave it stays, since the shift is whole days; a DT without a day, or a value that is
-///   no date, gets the Basic Profile's action instead. On any other value `C` asks
-///   [`Mapping::clean`], and without a cleaned value applies the Basic Profile's action. A
-///   mapping does not clean a sequence: one gets the Basic Profile's action, such as `X/D` for a
-///   Waveform Annotation Sequence (0040,B020) with the Clean Structured Content Option, or `X`
-///   for an Admitting Diagnoses Code Sequence (0008,1084) with the Clean Descriptors Option;
-///   except for the three content trees of the Clean Structured Content Option (below).
+/// - `C` on a date (DA, DT) that the Retain Longitudinal Temporal Information With Modified Dates
+///   Option gave it moves it by [`Mapping::date_shift`] of the patient; a time (TM) that option
+///   gave it stays, since the shift is whole days; a DT without a day, or a value that is no date,
+///   gets the Basic Profile's action instead. On any other value `C` asks [`Mapping::clean`], and
+///   without a cleaned value applies the Basic Profile's action; for an attribute of the library's
+///   own table that has several values, as for `D`, it asks for each that is not empty, and
+///   applies that action to all if one gets no cleaned value. A mapping does not clean a sequence:
+///   one gets the Basic Profile's action, such as `X/D` for a Waveform Annotation Sequence
+///   (0040,B020) with the Clean Structured Content Option, or `X` for an Admitting Diagnoses Code
+///   Sequence (0008,1084) with the Clean Descriptors Option; except for the three content trees of
+///   the Clean Structured Content Option (below).
 /// - The combined codes choose by the attribute's type in the IOD of the data set's SOP Class
 ///   UID (0008,0016) ([`iod_for_sop_class`]), at its level of nesting, the strictest type where
 ///   the IOD defines the attribute more than once, a 1C as a 1 and a 2C as a 2: `Z/D` is `D` for
@@ -163,9 +190,9 @@ pub enum DeidError {
 /// Preparation Sequence (0040,0610), are cleaned by the concept names of PS3.15 Table E.3.4-1
 /// ([`content_rules_for`](crate::deid::content_rules_for)) rather than given the Basic Profile's
 /// action. The sequence stays, and each item is a Content Item, gone through as the items of a
-/// kept sequence are: each attribute by its own row of Table E.1-1, one the table does not list
-/// kept (or, inside a sequence that is `D`, given a dummy as there). A nested Content Sequence is
-/// cleaned the same way, through its own row; so are, inside a content tree, the items of
+/// kept sequence are: each attribute by its own row of Table E.1-1, one no table lists kept (or,
+/// inside a sequence that is `D`, given a dummy as there). A nested Content Sequence is cleaned
+/// the same way, through its own row; so are, inside a content tree, the items of
 /// Specimen Preparation Step Content Item Sequence (0040,0612) and of Content Item Modifier
 /// Sequence (0040,0441), which are Content Items too (PS3.3 §C.7.6.22, §10.2.1). Then, for each
 /// Content Item:
@@ -182,8 +209,8 @@ pub enum DeidError {
 ///   fails closed: a Value Type, Code Value or Coding Scheme Designator left unread is a
 ///   [`DeidError::Deferred`]; a Concept Name Code Sequence not read as items, a code that is not
 ///   text, or a concept name the table lists with a Value Type absent, not text or unknown, gives
-///   the item the treatment of an item of a sequence that is `D`, every attribute the table does
-///   not list getting a dummy unless coded or numeric (above), since it could be a listed one.
+///   the item the treatment of an item of a sequence that is `D`, every attribute no table lists
+///   getting a dummy unless coded or numeric (above), since it could be a listed one.
 /// - A Content Item the table does not list for its Value Type gets nothing more: its value
 ///   attributes go by their own rows of Table E.1-1 too, so that a PNAME, DATE, TIME or
 ///   DATETIME gets its dummy or its option's action, a UIDREF a new UID, and a TEXT, NUM, CODE,
@@ -252,9 +279,10 @@ pub enum DeidError {
 /// keep it or go into its items (`K`, `C`, `U`, `D`, `X/Z/U*` on Type 1, or no row at all), it is
 /// removed, without its value being read. A sequence encoded as UN under a tag the dictionary
 /// does not know, such as one a later edition of the standard added, cannot be told from any
-/// other UN value (PS3.5 §6.2.2), and is judged by its VR UN, as Table E.1-1a has an attribute of
-/// a later edition judged by what this one knows of it: at the top level or in a kept sequence
-/// it stays as bytes; inside a sequence that is `D` it gets a dummy (zeros).
+/// other UN value (PS3.5 §6.2.2); it is removed as every attribute the dictionary does not know
+/// (above). Only with [`Profile::table_only`] is it judged by its VR UN: at the top level or in a
+/// kept sequence it then stays as bytes, and inside a sequence that is `D` it gets a dummy
+/// (zeros).
 ///
 /// Patient ID (0010,0020) has `Z`, which would make the patients of a run one: it gets
 /// [`Mapping::dummy`]'s value instead (Table E.1-1a allows a dummy for `Z`), so that instances of
@@ -275,9 +303,12 @@ pub enum DeidError {
 /// Identity Removed (0012,0062) `YES`; a value of De-identification Method (0012,0063) and an
 /// item of De-identification Method Code Sequence (0012,0064) for the Basic Profile and for each
 /// option, from CID 7050 ([`DEIDENTIFICATION_METHOD`]), after those an earlier de-identification
-/// left; and Longitudinal Temporal Information Modified (0028,0303) (PS3.15 §E.3.6):
-/// `UNMODIFIED` with the Retain Longitudinal Temporal Information With Full Dates Option,
-/// `MODIFIED` with the With Modified Dates Option, else `REMOVED`.
+/// left; one more value of De-identification Method, `dcmkit additional attributes, DICOM` and
+/// the [edition](crate::dictionary::EDITION) of the tables, for the library's own table, unless
+/// the profile leaves it out ([`Profile::table_only`]); and Longitudinal Temporal Information
+/// Modified (0028,0303) (PS3.15 §E.3.6): `UNMODIFIED` with the Retain Longitudinal Temporal
+/// Information With Full Dates Option, `MODIFIED` with the With Modified Dates Option, else
+/// `REMOVED`.
 ///
 /// Each element added or replaced drops the Group Length (gggg,0000) of its group, which no
 /// longer holds, as removing one does.
@@ -386,14 +417,16 @@ impl<M: Mapping> Deidentifier<M> {
         };
         let mut run = Run {
             options,
+            table_only: self.profile.is_table_only(),
             mapping: &mut self.mapping,
             patient,
             shift: None,
             content_depth: 0,
+            text_item: false,
             tree: None,
         };
         run.level(dataset, &Scope::top(iod), false)?;
-        record(dataset, options)
+        record(dataset, self.profile)
     }
 
     /// De-identifies the data set of `file` ([`deidentify`](Self::deidentify)), and replaces
@@ -462,10 +495,12 @@ impl<M: Mapping> Deidentifier<M> {
         if replace && elements.get(tag).is_some() {
             let mut run = Run {
                 options: self.profile.options(),
+                table_only: self.profile.is_table_only(),
                 mapping: &mut self.mapping,
                 patient: Some(Vec::new()),
                 shift: None,
                 content_depth: 0,
+                text_item: false,
                 tree: None,
             };
             run.uid(&mut elements, tag)?;
@@ -549,6 +584,8 @@ fn resolve(action: Action, requirement: Option<Requirement>) -> Step {
 /// One `deidentify` call.
 struct Run<'m, M> {
     options: Options,
+    /// Whether Table E.1-1 is the only table ([`Profile::table_only`]).
+    table_only: bool,
     mapping: &'m mut M,
     /// The original Patient ID of the top-level data set, padding removed; `None` if it was
     /// left unread.
@@ -558,6 +595,9 @@ struct Run<'m, M> {
     /// How many content trees cleaned by Table E.3.4-1 the attribute at hand is inside
     /// ([`content_items`](Self::content_items)).
     content_depth: u32,
+    /// Whether the attributes at hand are those of a TEXT Content Item so cleaned itself, not of an
+    /// item of another sequence in it: Table E.3.4-1 decides on its Text Value.
+    text_item: bool,
     /// The content tree being cleaned, whose by-reference relationships are repaired once it is
     /// ([`content_items`](Self::content_items)).
     tree: Option<references::Tree>,
@@ -646,9 +686,21 @@ impl<M: Mapping> Run<'_, M> {
         Ok(safe)
     }
 
-    /// A standard element: its row's action; without a row, kept, or inside a sequence that is
-    /// `D` ([`dummied`](Self::level)) a dummy unless of a coded or numeric VR ([`KEPT_IN_DUMMY`])
-    /// or a Referenced Content Item Identifier (0040,DB73).
+    /// The row of Table E.1-1 the standard attribute `tag` goes by: its own, or its counterpart's
+    /// by the library's table; none for the Text Value (0040,A160) of a TEXT Content Item that Table
+    /// E.3.4-1 decides on.
+    fn rule(&self, tag: Tag) -> Option<&'static Rule> {
+        let listed = rule_for(tag);
+        if listed.is_some() || self.table_only || (tag == tags::TEXT_VALUE && self.text_item) {
+            return listed;
+        }
+        additional_rule_for(tag).map(|row| row.counterpart)
+    }
+
+    /// A standard element: its row's action; without a row, removed if the dictionary does not
+    /// know it either ([`is_unknown`]), else kept, or inside a sequence that is `D`
+    /// ([`dummied`](Self::level)) a dummy unless of a coded or numeric VR ([`KEPT_IN_DUMMY`]) or a
+    /// Referenced Content Item Identifier (0040,DB73).
     /// A sequence without a row whose items are Content Items ([`CONTENT_ITEM_SEQUENCES`]) is
     /// gone through as content inside a content tree being cleaned.
     fn public(
@@ -658,7 +710,11 @@ impl<M: Mapping> Run<'_, M> {
         scope: &Scope,
         dummied: bool,
     ) -> Result<(), DeidError> {
-        let Some(rule) = rule_for(tag) else {
+        let Some(rule) = self.rule(tag) else {
+            if !self.table_only && is_unknown(tag) {
+                dataset.remove(tag);
+                return Ok(());
+            }
             let Some(element) = dataset.get(tag) else {
                 return Ok(());
             };
@@ -682,7 +738,11 @@ impl<M: Mapping> Run<'_, M> {
                 Ok(())
             };
         };
-        let step = resolve(option_action(rule, self.options), scope.requirement(tag));
+        let step = if dummied && tag == tags::TEXT_VALUE {
+            Step::Dummy
+        } else {
+            resolve(option_action(rule, self.options), scope.requirement(tag))
+        };
         self.apply(dataset, tag, step, rule, scope, dummied)
     }
 
@@ -766,11 +826,13 @@ impl<M: Mapping> Run<'_, M> {
             Some(Value::Sequence(items)) => items.len(),
             _ => return Ok(()),
         };
+        let outer = std::mem::replace(&mut self.text_item, false);
         for index in 0..count {
             if let Some(item) = dataset.item_mut(tag, index) {
                 self.level(item, scope, dummied)?;
             }
         }
+        self.text_item = outer;
         Ok(())
     }
 
@@ -790,7 +852,8 @@ impl<M: Mapping> Run<'_, M> {
         set_text(dataset, tag, vr, &[dummy])
     }
 
-    /// `D`: a dummy of the VR.
+    /// `D`: a dummy of the VR; for an attribute of the library's own table that may have several
+    /// values, one for each ([`dummies`](Self::dummies)).
     fn dummy(&mut self, dataset: &mut Dataset<'_>, tag: Tag, vr: Vr) -> Result<(), DeidError> {
         let fixed: &[u8] = match vr {
             Vr::Ae
@@ -804,6 +867,9 @@ impl<M: Mapping> Run<'_, M> {
             | Vr::Ur
             | Vr::Ut => {
                 let value = read(dataset, tag)?;
+                if self.by_values(tag, vr, &value) {
+                    return self.dummies(dataset, tag, vr, &value);
+                }
                 let dummy = self
                     .mapping
                     .dummy(vr, &value)
@@ -825,6 +891,78 @@ impl<M: Mapping> Run<'_, M> {
         };
         replace(dataset, DataElement::bytes(tag, vr, fixed.to_vec()));
         Ok(())
+    }
+
+    /// Whether the value field `value` of the element `tag` is acted on value by value: the
+    /// attribute is of the library's own table, may have several values, and has them here.
+    fn by_values(&self, tag: Tag, vr: Vr, value: &[u8]) -> bool {
+        !self.table_only
+            && vr.is_backslash_delimited()
+            && value.contains(&b'\\')
+            && is_additional_of_many_values(tag)
+    }
+
+    /// `D` on the values of `value`, the field of the element `tag`: a dummy for each, an empty one
+    /// staying empty. One dummy for the whole where theirs, as encoded, would not fit a value of
+    /// `vr`.
+    fn dummies(
+        &mut self,
+        dataset: &mut Dataset<'_>,
+        tag: Tag,
+        vr: Vr,
+        value: &[u8],
+    ) -> Result<(), DeidError> {
+        let mut dummies = Vec::new();
+        for original in values_of(dataset, vr, value) {
+            dummies.push(if original.is_empty() {
+                String::new()
+            } else {
+                self.mapping
+                    .dummy(vr, original)
+                    .map_err(|source| DeidError::Mapping { tag, source })?
+            });
+        }
+        if dummies.is_empty() {
+            // Delimiters alone: every value is empty.
+            return Ok(());
+        }
+        let element = text_element(dataset, tag, vr, &dummies)?;
+        if vr != Vr::Uc && element.value_len() > SHORT_FORM_MAX {
+            let dummy = self
+                .mapping
+                .dummy(vr, value)
+                .map_err(|source| DeidError::Mapping { tag, source })?;
+            return set_text(dataset, tag, vr, &[dummy]);
+        }
+        replace(dataset, element);
+        Ok(())
+    }
+
+    /// `C` on the values of `value`, the field of the element `tag`: each cleaned by the mapping, an
+    /// empty one staying empty. `None` if the mapping has no answer for one.
+    fn cleaned_values(
+        &mut self,
+        dataset: &Dataset<'_>,
+        tag: Tag,
+        vr: Vr,
+        value: &[u8],
+    ) -> Result<Option<Vec<String>>, DeidError> {
+        let mut cleaned = Vec::new();
+        for original in values_of(dataset, vr, value) {
+            if original.is_empty() {
+                cleaned.push(String::new());
+                continue;
+            }
+            let answer = self
+                .mapping
+                .clean(tag, vr, original)
+                .map_err(|source| DeidError::Mapping { tag, source })?;
+            match answer {
+                Some(value) => cleaned.push(value),
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(cleaned))
     }
 
     /// `U`: every UID of the value replaced by the mapping's, the element written as UI whatever
@@ -877,6 +1015,13 @@ impl<M: Mapping> Run<'_, M> {
         let value = read(dataset, tag)?;
         let cleaned = match vr {
             Vr::Da | Vr::Dt if by_dates => self.shifted(tag, vr, &value)?,
+            _ if self.by_values(tag, vr, &value) => {
+                match self.cleaned_values(dataset, tag, vr, &value)? {
+                    // Delimiters alone: every value is empty.
+                    Some(values) if values.is_empty() => return Ok(()),
+                    cleaned => cleaned,
+                }
+            }
             _ => self
                 .mapping
                 .clean(tag, vr, &value)
@@ -936,7 +1081,7 @@ impl<M: Mapping> Run<'_, M> {
 /// The group of the Directory Information a DICOMDIR alone holds (PS3.15 §E.1.1).
 const DIRECTORY_GROUP: u16 = 0x0004;
 
-/// The VRs an attribute without a row of Table E.1-1 keeps inside a sequence that is `D`: coded
+/// The VRs an attribute no table lists keeps inside a sequence that is `D`: coded
 /// and numeric values, which carry the structure of the content rather than the patient's.
 const KEPT_IN_DUMMY: [Vr; 13] = [
     Vr::Cs,
@@ -953,6 +1098,34 @@ const KEPT_IN_DUMMY: [Vr; 13] = [
     Vr::Fl,
     Vr::Fd,
 ];
+
+/// The longest value, in bytes, of a VR with a 2-byte length under Explicit VR (PS3.5 §7.1.2): the
+/// even one below 65535.
+const SHORT_FORM_MAX: u64 = 65_534;
+
+/// The values of the value field `value` of VR `vr`, split as the character set of `dataset` has it;
+/// none if every one is empty.
+fn values_of<'v>(dataset: &Dataset<'_>, vr: Vr, value: &'v [u8]) -> Vec<&'v [u8]> {
+    dataset
+        .character_set()
+        .split_values(vr, value)
+        .unwrap_or_default()
+}
+
+/// Whether `tag` is of the library's own table, and may have more than one value by the dictionary.
+fn is_additional_of_many_values(tag: Tag) -> bool {
+    rule_for(tag).is_none()
+        && additional_rule_for(tag).is_some()
+        && crate::dictionary::get(tag)
+            .and_then(|entry| entry.vm)
+            .is_some_and(|vm| !vm.is_single())
+}
+
+/// Whether the dictionary does not define the attribute `tag` of a standard group. A Group Length
+/// (gggg,0000), which it does not list for each group (PS3.5 §7.2), counts as known.
+fn is_unknown(tag: Tag) -> bool {
+    !tag.is_group_length() && crate::dictionary::get(tag).is_none()
+}
 
 /// The Basic Profile's action of `rule` for the attribute `tag` of `scope`, for where an option's
 /// `C` gives no value. No row cleans in the Basic Profile; should one, removing is safe.
@@ -1072,15 +1245,27 @@ fn replace(dataset: &mut Dataset<'_>, element: DataElement<'static>) {
     dataset.insert(element);
 }
 
-/// Sets the element `tag` of VR `vr` to the text `values`: encoded in the data set's character
-/// set (ASCII the same in each), validated as values of the VR; for a VR without a repertoire
-/// (such as UN), the ASCII bytes as they are, padded with NULL.
+/// Sets the element `tag` of VR `vr` to the text `values` ([`text_element`]).
 fn set_text(
     dataset: &mut Dataset<'_>,
     tag: Tag,
     vr: Vr,
     values: &[String],
 ) -> Result<(), DeidError> {
+    let element = text_element(dataset, tag, vr, values)?;
+    replace(dataset, element);
+    Ok(())
+}
+
+/// The element `tag` of VR `vr` with the text `values`: encoded in the character set of `dataset`
+/// (ASCII the same in each), validated as values of the VR; for a VR without a repertoire (such
+/// as UN), the ASCII bytes as they are, padded with NULL.
+fn text_element(
+    dataset: &Dataset<'_>,
+    tag: Tag,
+    vr: Vr,
+    values: &[String],
+) -> Result<DataElement<'static>, DeidError> {
     let element = if vr.repertoire() == CharacterRepertoire::NotApplicable {
         let mut bytes = values.join("\\").into_bytes();
         if bytes.len() % 2 == 1 {
@@ -1097,8 +1282,7 @@ fn set_text(
             .map_err(|source| DeidError::Set { tag, source })?
             .into_owned()
     };
-    replace(dataset, element);
-    Ok(())
+    Ok(element)
 }
 
 /// The code of CID 7050 for the Basic Profile (`None`) or an option (PS3.16 CID 7050).
@@ -1119,8 +1303,15 @@ fn method_code(option: Option<ProfileOption>) -> Option<&'static Code> {
     DEIDENTIFICATION_METHOD.code("DCM", value)
 }
 
-/// Records the de-identification in the top-level data set (PS3.15 §E.1.1, §E.3.6).
-fn record(dataset: &mut Dataset<'_>, options: Options) -> Result<(), DeidError> {
+/// What De-identification Method (0012,0063) says of the library's own table: an LO value, of at
+/// most 64 characters (PS3.5 Table 6.2-1).
+fn additional_method() -> String {
+    format!("dcmkit additional attributes, DICOM {EDITION}")
+}
+
+/// Records the de-identification by `profile` in the top-level data set (PS3.15 §E.1.1, §E.3.6).
+fn record(dataset: &mut Dataset<'_>, profile: Profile) -> Result<(), DeidError> {
+    let options = profile.options();
     set_text(
         dataset,
         tags::PATIENT_IDENTITY_REMOVED,
@@ -1142,11 +1333,13 @@ fn record(dataset: &mut Dataset<'_>, options: Options) -> Result<(), DeidError> 
                 .to_vec(),
         ),
     };
-    for code in &codes {
+    let additional = (!profile.is_table_only()).then(additional_method);
+    let methods = codes.iter().map(|code| code.meaning);
+    for method in methods.chain(additional.as_deref()) {
         if !bytes.is_empty() {
             bytes.push(b'\\');
         }
-        bytes.extend_from_slice(code.meaning.as_bytes());
+        bytes.extend_from_slice(method.as_bytes());
     }
     if bytes.len() % 2 == 1 {
         bytes.push(vr.padding().unwrap_or(b' '));
@@ -1187,9 +1380,13 @@ fn record(dataset: &mut Dataset<'_>, options: Options) -> Result<(), DeidError> 
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::{Step, method_code, resolve};
-    use crate::deid::Action;
-    use crate::deid::iod_types::Requirement;
+    use crate::core::Tag;
+    use crate::deid::iod_types::{Requirement, Scope};
+    use crate::deid::{Action, Options, additional_rule_for, rule_for};
+    use crate::iod::Entry;
 
     // Covers: REQ-DEID-0002
     #[test]
@@ -1236,13 +1433,65 @@ mod tests {
         }
     }
 
+    /// Adds to `broken` each attribute of the library's own table that the Basic Profile would
+    /// leave without the value, or the element, the IOD requires of it in `scope`, the scope at
+    /// `path`, or in the items of a sequence that stays; and to `seen` each attribute checked.
+    fn check_types(
+        scope: &Scope,
+        path: &str,
+        gone_through: &mut HashSet<Vec<*const Entry>>,
+        seen: &mut HashSet<Tag>,
+        broken: &mut Vec<String>,
+    ) {
+        for (tag, requirement, items) in scope.attributes() {
+            let here = format!("{path} > {tag}");
+            let step = |action| resolve(action, Some(requirement));
+            if let Some(row) = additional_rule_for(tag) {
+                seen.insert(tag);
+                let step = step(row.action(Options::NONE));
+                let conforms = match requirement {
+                    Requirement::Value => matches!(step, Step::Dummy | Step::Uid | Step::Keep),
+                    Requirement::Present => step != Step::Remove,
+                    Requirement::Optional => true,
+                };
+                if !conforms {
+                    broken.push(format!("{here} {}: {step:?} of {requirement:?}", row.name));
+                }
+            }
+            let goes = rule_for(tag)
+                .is_some_and(|rule| matches!(step(rule.basic), Step::Remove | Step::Zero));
+            if !items.is_empty() && !goes && gone_through.insert(items) {
+                check_types(&scope.items(tag), &here, gone_through, seen, broken);
+            }
+        }
+    }
+
+    // Covers: REQ-DEID-0002
+    #[test]
+    fn no_row_of_the_additional_table_breaks_an_iod() {
+        let mut seen = HashSet::new();
+        let mut broken = Vec::new();
+        for iod in crate::iod::iods() {
+            let scope = Scope::top(Some(iod));
+            check_types(
+                &scope,
+                iod.name,
+                &mut HashSet::new(),
+                &mut seen,
+                &mut broken,
+            );
+        }
+        assert!(seen.len() > 100, "{} attributes checked", seen.len());
+        assert!(broken.is_empty(), "{broken:#?}");
+    }
+
     // Covers: REQ-DEID-0002
     #[test]
     fn a_time_stays_only_where_modified_dates_gave_the_c() {
         use crate::dictionary::tags;
         use crate::object::Dataset;
 
-        use super::{Run, Scope};
+        use super::Run;
         use crate::deid::{MemoryMapping, ProfileOption, Rule, Target};
 
         // No row of the pinned edition cleans a time by another option where Modified Dates has
@@ -1270,10 +1519,12 @@ mod tests {
             let mut mapping = MemoryMapping::new();
             let mut run = Run {
                 options,
+                table_only: false,
                 mapping: &mut mapping,
                 patient: Some(Vec::new()),
                 shift: None,
                 content_depth: 0,
+                text_item: false,
                 tree: None,
             };
             let mut dataset = Dataset::new();
@@ -1289,6 +1540,14 @@ mod tests {
             .unwrap();
             assert_eq!(dataset.get(tag).is_some(), kept, "{:?}", rule.options);
         }
+    }
+
+    // Covers: REQ-DEID-0004
+    #[test]
+    fn the_method_of_the_additional_table_is_a_value_of_its_vr() {
+        let method = super::additional_method();
+        assert!(method.ends_with(crate::dictionary::EDITION), "{method}");
+        assert!(method.len() <= 64 && !method.contains('\\'), "{method}");
     }
 
     // Covers: REQ-DEID-0004

@@ -1,19 +1,25 @@
 //! A property of de-identification: no original value of an attribute the profile removes or
 //! replaces is left anywhere in the output, nested items and private elements included
-//! (PS3.15 §E.1.1); nor the free text of an attribute the table does not list inside a sequence
-//! that is `D`, or in one the profile cannot go through. (With the Clean Structured Content
-//! Option, a content tree is cleaned by the concept names of Table E.3.4-1 instead, and the
-//! attributes Table E.1-1 does not list in a Content Item the table does not list stay.)
+//! (PS3.15 §E.1.1), by Table E.1-1 or by the library's own table beside it; nor the free text of
+//! an attribute neither lists inside a sequence that is `D`, or in one the profile cannot go
+//! through. (With the Clean Structured Content Option, a content tree is cleaned by the concept
+//! names of Table E.3.4-1 instead, and in a Content Item that table does not list, the attributes
+//! neither Table E.1-1 nor the library's own lists stay. The Content Items here have no Value Type,
+//! so that their Text Value goes too.)
 
 use dcmkit::core::{Tag, Vr};
-use dcmkit::deid::{Action, Deidentifier, Options, Profile, ProfileOption, Target, rules};
+use dcmkit::deid::{
+    Action, Deidentifier, Options, Profile, ProfileOption, Target, additional_rule_for,
+    additional_rules, rules,
+};
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::object::{DataElement, Dataset, Value};
 use proptest::prelude::*;
 
-/// The rows of Table E.1-1 of one standard tag whose dictionary VR is a character string, with
-/// that VR: every one of them is removed or replaced by the Basic Profile and by the options
-/// that clean (which fall back to the Basic Profile without a cleaned value).
+/// The rows of Table E.1-1 of one standard tag, and every row of the library's own table, whose
+/// dictionary VR is a character string, with that VR: every one of them is removed or replaced by
+/// the Basic Profile and by the options that clean (which fall back to the Basic Profile without a
+/// cleaned value).
 fn text_rows() -> Vec<(Tag, Vr)> {
     rules()
         .iter()
@@ -22,6 +28,14 @@ fn text_rows() -> Vec<(Tag, Vr)> {
             Target::Tag(tag) if !matches!(tag.group, 0x0000 | 0x0002) => Some(tag),
             _ => None,
         })
+        .chain(
+            additional_rules()
+                .iter()
+                .filter_map(|row| match row.target {
+                    Target::Tag(tag) | Target::Masked { tag, .. } => Some(tag),
+                    _ => None,
+                }),
+        )
         .filter_map(|tag| {
             let vr = dcmkit::dictionary::get(tag)?.vr()?;
             let text = vr.padding().is_some() && !matches!(vr, Vr::Ob | Vr::Un);
@@ -30,14 +44,14 @@ fn text_rows() -> Vec<(Tag, Vr)> {
         .collect()
 }
 
-/// The standard tags Table E.1-1 does not list whose dictionary VR is free text, a name or a
-/// date, with that VR: kept where the table does not reach, given a dummy inside a sequence that
-/// is `D`.
+/// The standard tags neither table lists whose dictionary VR is free text, a name or a date, with
+/// that VR: kept where no table reaches, given a dummy inside a sequence that is `D`.
 fn unlisted_text() -> Vec<(Tag, Vr)> {
     dcmkit::dictionary::entries()
         .iter()
         .filter(|entry| !matches!(entry.tag.group, 0x0000 | 0x0002))
         .filter(|entry| dcmkit::deid::rule_for(entry.tag).is_none())
+        .filter(|entry| additional_rule_for(entry.tag).is_none())
         .filter_map(|entry| {
             let vr = entry.vr()?;
             let text = matches!(
@@ -205,9 +219,9 @@ proptest! {
             .collect();
         let structured = options.contains(ProfileOption::CleanStructuredContent);
         let rows = text_rows();
-        prop_assert!(rows.len() > 300, "{} rows", rows.len());
+        prop_assert!(rows.len() > 500, "{} rows", rows.len());
         let unlisted_rows = unlisted_text();
-        prop_assert!(unlisted_rows.len() > 400, "{} unlisted", unlisted_rows.len());
+        prop_assert!(unlisted_rows.len() > 250, "{} unlisted", unlisted_rows.len());
         let mut set = Dataset::new();
         if let Some(uid) = SOP_CLASSES[sop_class] {
             set.set_uid(tags::SOP_CLASS_UID, uid).unwrap();

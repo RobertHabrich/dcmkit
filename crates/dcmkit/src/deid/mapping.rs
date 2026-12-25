@@ -44,10 +44,11 @@ pub trait Mapping {
     /// The dummy for an original value of VR `vr` (action `D`, and Patient ID (0010,0020); see
     /// [`Deidentifier`](crate::deid::Deidentifier)), keyed by the VR and the value field without
     /// its trailing padding, not by the tag: an identifier stored under two tags maps alike. The
-    /// same original gives the same dummy, distinct originals distinct dummies.
+    /// same original gives the same dummy, distinct originals distinct dummies. For an attribute of
+    /// the library's own table that may have several values, asked for each value.
     ///
-    /// Asked for the VRs AE, CS, LO, LT, PN, SH, ST, UC, UR and UT, also for the attributes the
-    /// table does not list inside a sequence that is `D`; the dummy is to be a value of that VR,
+    /// Asked for the VRs AE, CS, LO, LT, PN, SH, ST, UC, UR and UT, also for the attributes no
+    /// table lists inside a sequence that is `D`; the dummy is to be a value of that VR,
     /// no longer than its Length of Value (PS3.5 Table 6.2-1). Other VRs get fixed dummies,
     /// which carry no relation between instances. For Patient ID the key is without its leading
     /// spaces too, an LO's padding (PS3.5 Table 6.2-1).
@@ -68,6 +69,11 @@ pub trait Mapping {
     /// a value, and items are no value. With the Clean Structured Content Option, asked for the
     /// Text Value (0040,A160), as VR UT, of a TEXT Content Item that PS3.15 Table E.3.4-1 has
     /// cleaned by another option (Clean Descriptors), whatever VR the element was read with.
+    ///
+    /// For an attribute of the library's own table that may have several values, such as Frame
+    /// Label Vector (0018,2002), asked for each value that is not empty: the answer replaces that
+    /// value, and `None` for one applies the Basic Profile's action to the whole attribute. For any
+    /// other attribute, `value` is the whole value field, its backslashes included.
     ///
     /// The default returns `None`.
     fn clean(&mut self, tag: Tag, vr: Vr, value: &[u8]) -> Result<Option<String>, MappingError> {

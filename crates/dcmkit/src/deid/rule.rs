@@ -17,8 +17,9 @@ pub enum Target {
     /// ([`dictionary::get`]), which bounds a repeating group to the groups xx00 to xx1E
     /// (PS3.5 §7.6). A tag such as `(6020,3000)` or `(50FE,0005)` is no standard attribute; a
     /// writer that puts one in a data set most likely means overlay or curve data by it, which
-    /// can hold identifying marks. Since de-identification keeps an attribute Table E.1-1 does
-    /// not list, matching only the bounded groups would keep it as it is; matching it here
+    /// can hold identifying marks. De-identification by the table alone
+    /// ([`Profile::table_only`](crate::deid::Profile::table_only)) keeps an attribute the table
+    /// does not list, so matching only the bounded groups would keep it as it is; matching it here
     /// removes it, or cleans it under the Clean Graphics Option, the safe side. PS3.15 §E.1.1:
     /// "If non-pixel data graphics or overlays contain identification, the de-identifier is
     /// required to remove them, or clean them if the Clean Graphics Option is supported", and its

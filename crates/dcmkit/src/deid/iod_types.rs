@@ -60,6 +60,17 @@ impl Scope {
         self.attributes.get(&key(tag)).map(|&(r, _)| r)
     }
 
+    /// Each attribute of this scope with its strictest requirement, and what tells the scope of
+    /// its items from another: the item rows it is made of.
+    #[cfg(test)]
+    pub(in crate::deid) fn attributes(
+        &self,
+    ) -> impl Iterator<Item = (Tag, Requirement, Vec<*const Entry>)> {
+        self.attributes
+            .iter()
+            .map(|(&tag, (r, items))| (tag, *r, items.iter().map(|rows| rows.as_ptr()).collect()))
+    }
+
     fn of(lists: &[&'static [Entry]]) -> Scope {
         let mut scope = Scope::default();
         let mut including = Vec::new();

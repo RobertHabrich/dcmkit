@@ -2,7 +2,8 @@
 
 `dcmkit::deid` makes a de-identified copy of a data set or file by the Basic Application Level
 Confidentiality Profile of PS3.15 (§E.2) and its options (§E.3): it removes, empties or replaces
-the attributes that PS3.15 Table E.1-1 lists, at any depth, and records that it did.
+the attributes that PS3.15 Table E.1-1 lists, and others that identify as much, at any depth, and
+records that it did.
 
 That lowers the risk that a patient is recognized; it does not rule it out. The standard says so
 itself: conformance to the profile "does not necessarily guarantee confidentiality", and "It is
@@ -64,16 +65,14 @@ Each attribute of Table E.1-1 has an action code (PS3.15 Table E.1-1a):
 | `X` | the attribute is removed, a sequence with all its items |
 | `Z` | it is emptied; Patient ID (0010,0020) gets a dummy instead, so that the instances of one patient stay together |
 | `D` | it gets a dummy: a made-up text such as `DEID7`, a fixed date or number (`19000101`, `0`), or a new UID |
-| `U` | each UID is replaced by a new one; class UIDs are not listed, nor are [some that name instances](#what-the-library-does-not-do) |
+| `U` | each UID is replaced by a new one; class UIDs are not listed |
 | `K` | it is kept; a kept sequence has its items de-identified |
 | `C` | it is cleaned; only options give this code, see [below](#cleaning-needs-your-code) |
 
 Many rows combine codes, such as `X/Z/D`: the attribute is removed unless the IOD of the data
 set's SOP Class needs it, empty (Type 2) or with a value (Type 1). Private attributes are removed,
 as are elements that have no place in a stored data set, such as those of group 0002.
-**An attribute the table does not list is kept as it is**, except in a sequence whose action is
-`D`: there it gets a dummy too, unless it is a number, a UID, a tag or a code string (VR CS); a
-Code Value (0008,0100), an SH, gets one. `action_for` tells the action of a tag:
+`action_for` tells the action of a tag:
 
 ```rust
 use dcmkit::deid::{Action, Options, action_for};
@@ -81,8 +80,60 @@ use dcmkit::dictionary::tags;
 
 assert_eq!(action_for(tags::PATIENT_NAME, Options::NONE), Some(Action::Zero));
 assert_eq!(action_for(tags::INSTITUTION_NAME, Options::NONE), Some(Action::RemoveOrZeroOrDummy));
-assert_eq!(action_for(tags::MODALITY, Options::NONE), None, "not listed: kept");
+assert_eq!(action_for(tags::MODALITY, Options::NONE), None, "not listed");
 ```
+
+### Beyond the standard's table
+
+Table E.1-1 leaves out attributes that identify a patient or lead back to the original, such as
+Patient's Birth Date in Alternative Calendar (0010,0033) and SOP Instance UID of Concatenation
+Source (0020,0242). "The Attributes listed […] may not be sufficient to guarantee confidentiality
+of patient identity", says the standard (PS3.15 §E.1.1). So the library has a second table, its own.
+Each row names an attribute and its **counterpart**, the attribute of Table E.1-1 it is treated as,
+under every option too. In the table are dates, UIDs of instances, links, names of persons,
+organizations and single devices, and the labels, descriptions and comments users write. A
+Selector UI Value (0072,007F) is treated as the UID of an instance, so UIDs the standard registers,
+such as a class UID, are replaced in it too.
+
+`additional_rules` lists the rows, `additional_rule_for` finds one:
+
+```rust
+use dcmkit::deid::{Action, Deidentifier, Options, Profile, additional_rule_for, action_for};
+use dcmkit::dictionary::tags;
+use dcmkit::object::Dataset;
+
+let rule = additional_rule_for(tags::SEGMENT_LABEL).ok_or("in the library's table")?;
+assert_eq!(rule.counterpart.name, "Annotation Group Label");
+assert_eq!(rule.action(Options::NONE), Action::Dummy);
+assert_eq!(action_for(tags::SEGMENT_LABEL, Options::NONE), None, "not in the standard's");
+
+let mut dataset = Dataset::new();
+dataset.set_str(tags::PATIENT_BIRTH_DATE_IN_ALTERNATIVE_CALENDAR, "Showa 45-01-02")?;
+dataset.set_str(tags::SEGMENT_LABEL, "Liver of Mr. Doe")?;
+let mut by_table_only = dataset.clone();
+Deidentifier::new(Profile::BASIC).deidentify(&mut dataset)?;
+let date = dataset.get(tags::PATIENT_BIRTH_DATE_IN_ALTERNATIVE_CALENDAR).ok_or("missing")?;
+assert_eq!(date.value_len(), 0);
+assert_eq!(dataset.get(tags::SEGMENT_LABEL).ok_or("missing")?.strings()?, ["DEID1"]);
+
+// By the standard's table alone.
+Deidentifier::new(Profile::BASIC.table_only()).deidentify(&mut by_table_only)?;
+let label = by_table_only.get(tags::SEGMENT_LABEL).ok_or("missing")?;
+assert_eq!(label.strings()?, ["Liver of Mr. Doe"]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A label such as the "Liver" of a Segment Label (0062,0005) is replaced too, whatever it says; the
+coded meaning beside it stays. To keep labels, [clean them](#cleaning-needs-your-code).
+
+**An attribute this edition of the standard does not know is removed** (`dictionary::EDITION`):
+nothing can be said of what it holds. Any other attribute in neither table is **kept as it is**,
+except in a sequence whose action is `D`: there it gets a dummy too, unless it is a number, a UID, a
+tag or a code string (VR CS); a Code Value (0008,0100), an SH, gets one.
+
+`Profile::table_only` switches both off, the second table and the removal of unknown attributes. It
+is for who needs exactly the standard's table, and
+[leaves more to look for](#what-the-library-does-not-do).
 
 When `deidentify` returns an error, the data set may be **de-identified in part: discard it**.
 
@@ -90,7 +141,8 @@ When `deidentify` returns an error, the data set may be **de-identified in part:
 
 The Basic Profile removes much that a study may need. The options of PS3.15 §E.3 keep or clean
 some of it; an option overrides the Basic Profile for the attributes it names. `Profile::new`
-takes a set of them:
+takes a set of them. An option acts on an attribute of the library's own table as on its
+counterpart:
 
 ```rust
 use dcmkit::deid::{Deidentifier, Options, Profile, ProfileError, ProfileOption};
@@ -123,7 +175,7 @@ assert!(matches!(Profile::new(both), Err(ProfileError::ConflictingOptions(..))))
 | `ProfileOption` | PS3.15 | What it does |
 |-----------------|--------|--------------|
 | `RetainSafePrivate` | §E.3.10 | keeps the private attributes of Table E.3.10-1, with their Private Creators; all others are still removed |
-| `RetainUids` | §E.3.9 | keeps the UIDs, except Digital Signature UID (0400,0100) and, but for a few Content Items, UID (0040,A124): the copy then has the same SOP Instance UID as its original |
+| `RetainUids` | §E.3.9 | keeps the UIDs, except Digital Signature UID (0400,0100) and, but for a few Content Items, UID (0040,A124): the copy then has the same SOP Instance UID as its original; links such as Retrieve URL (0008,1190) are replaced all the same |
 | `RetainDeviceIdentity` | §E.3.8 | keeps what names the device, such as Station Name and Device Serial Number |
 | `RetainInstitutionIdentity` | §E.3.11 | keeps the institution's name, address and department |
 | `RetainPatientCharacteristics` | §E.3.7 | keeps age, sex, height, weight and the like |
@@ -131,7 +183,7 @@ assert!(matches!(Profile::new(both), Err(ProfileError::ConflictingOptions(..))))
 | `RetainLongitudinalModifiedDates` | §E.3.6 | moves dates by a number of whole days, one per patient, so that the time between two studies stays; times of day are kept |
 | `CleanDescriptors` | §E.3.5 | cleans descriptions and comments instead of removing them |
 | `CleanStructuredContent` | §E.3.4 | goes through a structured report item by item, instead of replacing its text |
-| `CleanGraphics` | §E.3.3 | cleans Overlay Data and Overlay Comments instead of removing them; graphic annotations as [below](#cleaning-needs-your-code) |
+| `CleanGraphics` | §E.3.3 | cleans Overlay Data, Overlay Comments, Overlay Description and Overlay Label instead of removing them; graphic annotations as [below](#cleaning-needs-your-code) |
 
 `Profile::new` refuses one combination, the two options for dates, which PS3.15 §E.3.6 makes
 mutually exclusive. Every other set is accepted. The two options of the standard that change
@@ -146,7 +198,9 @@ is kept as it is; nothing looks into the value.
 To clean a text is to keep what is useful in it and drop what identifies, and the library cannot
 tell the two apart. It asks `Mapping::clean`, which by default gives no answer, and then applies
 the action of the Basic Profile. So **`CleanDescriptors` and `CleanGraphics` alone change nothing
-but the record** of the method; a `Mapping` of your own makes them useful. This one keeps a Study
+but the record** of the method; a `Mapping` of your own makes them useful. It is asked about the
+whole value of an attribute, and only for an attribute of the
+[library's own table](#beyond-the-standards-table) with several values about each. This one keeps a Study
 Description only if it is on a list of known ones:
 
 ```rust
@@ -333,9 +387,8 @@ let copy = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOption
 
 The files of a study refer to each other by UID, and a patient's files share a Patient ID. To
 keep them together, give all of them to one `Deidentifier`. It draws replacements from its
-`Mapping`, which gives the same one each time it is asked for the same original. That holds for the
-UIDs the table lists; a reference in [another attribute](#what-the-library-does-not-do) still
-names the original.
+`Mapping`, which gives the same one each time it is asked for the same original, whichever
+attribute holds it.
 
 ```rust
 use dcmkit::deid::{Deidentifier, Profile};
@@ -406,12 +459,14 @@ values: keep it out of logs.
 Every data set de-identified says so (PS3.15 §E.1.1, PS3.3 §C.7.1.1): Patient Identity Removed
 (0012,0062) is `YES`, and the profile and each option selected are named in De-identification
 Method (0012,0063), as text, and in De-identification Method Code Sequence (0012,0064), by the
-codes of PS3.16 CID 7050. Longitudinal Temporal Information Modified (0028,0303) is `REMOVED`, or
+codes of PS3.16 CID 7050. One more value of De-identification Method, without a code, says that the
+[library's own table](#beyond-the-standards-table) was applied, and of which edition of the
+standard; `Profile::table_only` leaves it out. Longitudinal Temporal Information Modified (0028,0303) is `REMOVED`, or
 with an option for dates `UNMODIFIED` or `MODIFIED`:
 
 ```rust
 use dcmkit::deid::{Deidentifier, Options, Profile, ProfileOption};
-use dcmkit::dictionary::tags;
+use dcmkit::dictionary::{EDITION, tags};
 use dcmkit::object::{Dataset, Value};
 
 let mut dataset = Dataset::new();
@@ -421,7 +476,11 @@ Deidentifier::new(profile).deidentify(&mut dataset)?;
 
 assert_eq!(
     dataset.get(tags::DEIDENTIFICATION_METHOD).ok_or("missing")?.strings()?,
-    ["Basic Application Confidentiality Profile", "Retain UIDs Option"]
+    [
+        "Basic Application Confidentiality Profile",
+        "Retain UIDs Option",
+        &format!("dcmkit additional attributes, DICOM {EDITION}"),
+    ]
 );
 let sequence = dataset.get(tags::DEIDENTIFICATION_METHOD_CODE_SEQUENCE).ok_or("missing")?;
 let Value::Sequence(items) = &sequence.value else { panic!("a sequence") };
@@ -451,9 +510,8 @@ looked at the Pixel Data. Whether it holds is for you to check.
   image. So does anything a compressed image carries in its own header.
 - Faces stay recognizable: a photograph, or a head CT or MR from which a face can be rendered
   (PS3.15 §E.3.2).
-- An Icon Image Sequence (0088,0200), Overlay Data (60xx,3000) and Overlay Comments (60xx,4000)
-  are removed. An overlay in unused bits of the Pixel Data, as old files have it, stays, and so do
-  the free texts Overlay Description (60xx,0022) and Overlay Label (60xx,1500).
+- An Icon Image Sequence (0088,0200) and Overlay Data (60xx,3000) are removed, with the texts of an
+  overlay. An overlay in unused bits of the Pixel Data, as old files have it, stays.
 - A waveform is kept, recorded speech included.
 - Nothing warns of what stays. Burned In Annotation (0028,0301) and Recognizable Visual Features
   (0028,0302) are neither used nor changed; and where they are absent, the image "may or may not"
@@ -478,88 +536,82 @@ assert_eq!(dataset.get(tags::PATIENT_IDENTITY_REMOVED).ok_or("missing")?.strings
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-**Attributes the table does not list are kept**, whatever they hold, and nothing warns of them:
+**An attribute neither table lists is kept**, whatever it holds, and nothing warns of it. Each one
+that could hold a text, a date, a UID or a link was reviewed, and kept because by its definition it
+does not identify the patient or the instance:
 
-- Dates of birth and death: Patient's Birth Date and Patient's Death Date in Alternative Calendar
-  (0010,0033) and (0010,0034).
-- UIDs that name original instances, such as SOP Instance UID of Concatenation Source (0020,0242)
-  and Multi-frame Source SOP Instance UID (0008,1167). They lead back to the original, and no
-  longer match the copies.
-- Free text and links, such as Document Title (0042,0010), RT Image Description (3002,0004),
-  Segment Description (0062,0006) and Retrieve URL (0008,1190).
-- Attributes this edition of the standard does not know. One that is a sequence encoded as UN does
-  not have its items gone through.
+- the maker and model of a device, its settings, techniques and algorithms, such as Manufacturer
+  (0008,0070) and Convolution Kernel (0018,1210);
+- names of drugs, and the species, breed or strain of an animal;
+- the texts of protocols, templates and hanging protocols, which are made for any patient;
+- codes with their meaning, and explanations of values, such as Window Center & Width Explanation
+  (0028,1055).
 
-List what is left, look at it, and remove what should not go out, from items too:
+What a writer puts there against the definition stays, such as a name in a Code Meaning (0008,0104).
+Code strings (VR CS) and numbers were not reviewed: Content Label (0070,0080), which a user
+can choose, stays. And the review may have erred. So list the texts that are left and look at them:
 
 ```rust
 use dcmkit::core::{Tag, Vr};
-use dcmkit::deid::{Deidentifier, Options, Profile, action_for};
-use dcmkit::dictionary::{self, tags, uids};
-use dcmkit::object::{Dataset, Value};
+use dcmkit::deid::{Deidentifier, Options, Profile, action_for, additional_action_for};
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::object::{DataElement, Dataset, Value};
 
-/// The texts, and the UIDs the standard does not register, that Table E.1-1 does not list.
-fn unlisted(dataset: &Dataset<'_>, found: &mut Vec<Tag>) {
+/// The texts neither table lists, items included.
+fn unlisted(dataset: &Dataset<'_>, found: &mut Vec<(Tag, String)>) {
     for element in dataset.iter() {
-        let suspect = match (&element.value, element.vr) {
-            (Value::Sequence(items), _) => {
-                items.iter().for_each(|item| unlisted(item, found));
-                false
-            }
-            (_, Vr::Ui) => !element.strings().is_ok_and(|values| {
-                values.iter().all(|value| dictionary::uid(value).is_some())
-            }),
-            (_, vr) => matches!(
-                vr,
-                Vr::Lo | Vr::Lt | Vr::Pn | Vr::Sh | Vr::St | Vr::Uc | Vr::Un | Vr::Ur | Vr::Ut
-            ),
-        };
-        if suspect && action_for(element.tag, Options::NONE).is_none() {
-            found.push(element.tag);
+        if let Value::Sequence(items) = &element.value {
+            items.iter().for_each(|item| unlisted(item, found));
         }
-    }
-}
-
-/// Removes `tag` from `dataset` and its items.
-fn remove(dataset: &mut Dataset<'_>, tag: Tag) {
-    dataset.remove(tag);
-    let held: Vec<Tag> = dataset.iter().map(|element| element.tag).collect();
-    for sequence in held {
-        let mut index = 0;
-        while let Some(item) = dataset.item_mut(sequence, index) {
-            remove(item, tag);
-            index += 1;
+        let text = matches!(
+            element.vr,
+            Vr::Cs | Vr::Lo | Vr::Lt | Vr::Pn | Vr::Sh | Vr::St | Vr::Uc | Vr::Ur | Vr::Ut | Vr::Un
+        );
+        let listed = action_for(element.tag, Options::NONE)
+            .or_else(|| additional_action_for(element.tag, Options::NONE));
+        if text && listed.is_none() {
+            let text = match element.strings_in(dataset.character_set()) {
+                Ok(values) => values.join("\\"),
+                // No text of the character set, or of unknown VR (UN): its bytes.
+                Err(_) => {
+                    String::from_utf8_lossy(element.value_bytes().unwrap_or_default()).into_owned()
+                }
+            };
+            found.push((element.tag, text));
         }
     }
 }
 
 let mut dataset = Dataset::new();
-dataset.set_uid(tags::SOP_CLASS_UID, uids::SEGMENTATION_STORAGE)?;
-dataset.set_str(tags::PATIENT_BIRTH_DATE_IN_ALTERNATIVE_CALENDAR, "Showa 45-01-02")?;
-let source = "1.2.826.0.1.3680043.9.9999.1";
-dataset.set_uid(tags::SOP_INSTANCE_UID_OF_CONCATENATION_SOURCE, source)?;
+dataset.set_uid(tags::SOP_CLASS_UID, uids::CT_IMAGE_STORAGE)?;
+dataset.set_str(tags::MANUFACTURER, "ACME")?;
+dataset.set_str(tags::STUDY_DESCRIPTION, "CT chest, Mr. Doe")?;
+let unknown = DataElement::bytes(tags::CONVOLUTION_KERNEL, Vr::Un, b"B30, Doe".to_vec());
+dataset.insert(unknown);
 dataset
-    .push_item(tags::SEGMENT_SEQUENCE, Dataset::new())?
-    .set_str(tags::SEGMENT_DESCRIPTION, "Liver of Mr. Doe")?;
+    .push_item(tags::ANATOMIC_REGION_SEQUENCE, Dataset::new())?
+    .set_str(tags::CODE_MEANING, "Chest of Mr. Doe")?; // no meaning of a code
 Deidentifier::new(Profile::BASIC).deidentify(&mut dataset)?;
 
 let mut found = Vec::new();
 unlisted(&dataset, &mut found);
-let left = [
-    tags::PATIENT_BIRTH_DATE_IN_ALTERNATIVE_CALENDAR,
-    tags::SOP_INSTANCE_UID_OF_CONCATENATION_SOURCE,
-    tags::SEGMENT_DESCRIPTION,
-];
-assert!(left.iter().all(|tag| found.contains(tag)));
-assert!(!found.contains(&tags::SOP_CLASS_UID), "a UID of the standard");
-for tag in left {
-    remove(&mut dataset, tag);
+assert!(found.contains(&(tags::MANUFACTURER, "ACME".into())));
+assert!(found.contains(&(tags::CODE_MEANING, "Chest of Mr. Doe".into())));
+assert!(found.contains(&(tags::CONVOLUTION_KERNEL, "B30, Doe".into())));
+assert!(!found.iter().any(|(tag, _)| *tag == tags::STUDY_DESCRIPTION), "removed");
+// Look, and remove what should not go out.
+dataset.remove(tags::CONVOLUTION_KERNEL);
+if let Some(item) = dataset.item_mut(tags::ANATOMIC_REGION_SEQUENCE, 0) {
+    item.remove(tags::CODE_MEANING);
 }
 found.clear();
 unlisted(&dataset, &mut found);
-assert!(!left.iter().any(|tag| found.contains(tag)));
+assert!(!found.iter().any(|(_, text)| text.contains("Doe")));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+With `Profile::table_only` the attributes of the [library's own table](#beyond-the-standards-table)
+stay too, and those this edition of the standard does not know: finding them is then up to you.
 
 **The options leave work to you:**
 
@@ -573,9 +625,9 @@ assert!(!left.iter().any(|tag| found.contains(tag)));
   guarantee" to be safe (PS3.15 §E.3.10). What a file itself declares safe, in its Private Data
   Element Characteristics Sequence (0008,0300), is not taken into account, and the values kept are
   not checked.
-- `RetainLongitudinalModifiedDates` moves the dates the table lists; times of day stay. An original
-  date left beside a moved one gives away the shift, and with it all dates of the patient: look for
-  one in unlisted attributes, free text, private attributes kept, and UIDs with a time stamp.
+- `RetainLongitudinalModifiedDates` moves the dates either table gives to this option; times of day
+  stay. An original date left beside a moved one gives away the shift, and with it all dates of the
+  patient: look for one in free text, private attributes kept, and UIDs with a time stamp.
 
 **What is around the file is yours:**
 

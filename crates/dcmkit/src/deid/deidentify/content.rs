@@ -93,6 +93,15 @@ fn parse_value_type(code: &str) -> Option<ValueType> {
     }
 }
 
+/// Whether the Content Item `item` is a TEXT one, whose value its Text Value (0040,A160) is. A Value
+/// Type absent or not to be read is none; one left unread fails in [`concept`].
+fn is_text(item: &Dataset<'_>) -> bool {
+    item.get(tags::VALUE_TYPE)
+        .and_then(text)
+        .and_then(parse_value_type)
+        == Some(ValueType::Text)
+}
+
 /// What Table E.3.4-1 says of a Content Item.
 #[derive(Debug, Clone, Copy)]
 enum Concept {
@@ -242,7 +251,9 @@ impl<M: Mapping> Run<'_, M> {
             if positions && let Some(tree) = &mut self.tree {
                 tree.enter(item);
             }
+            let outer = std::mem::replace(&mut self.text_item, is_text(item));
             let kept = self.content_item(item, scope, dummied)?;
+            self.text_item = outer;
             if positions && let Some(tree) = &mut self.tree {
                 tree.leave(kept);
             }
@@ -427,12 +438,14 @@ impl<M: Mapping> Run<'_, M> {
             }
         };
         let instance = tags::REFERENCED_SOP_INSTANCE_UID;
+        let outer = std::mem::replace(&mut self.text_item, false);
         for index in 0..count {
             if let Some(reference) = item.item_mut(tag, index) {
                 self.level_except(reference, scope, dummied, &[instance])?;
                 self.uid(reference, instance)?;
             }
         }
+        self.text_item = outer;
         Ok(())
     }
 }

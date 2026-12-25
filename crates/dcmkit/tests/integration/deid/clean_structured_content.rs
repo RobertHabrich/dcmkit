@@ -687,13 +687,25 @@ fn an_item_whose_concept_name_cannot_be_read_fails_closed() {
     empty
         .set_sequence(tags::CONCEPT_NAME_CODE_SEQUENCE, Vec::new())
         .unwrap();
-    // Listed, but for another Value Type.
-    let mut other = text("DCM", "121022", "ACC-6");
-    other.set_str(tags::VALUE_TYPE, "CODE").unwrap();
-    let unlisted = vec![long, nameless, empty, other];
+    let unlisted = vec![long, nameless, empty];
     let mut set = report(unlisted.clone());
     run(&mut set, &[STRUCTURED]);
     assert_eq!(content(&set), &unlisted[..], "kept as they are");
+
+    // Listed, but for another Value Type: not cleaned as listed. Its Text Value is no value of a
+    // CODE, and goes by the library's own table; by Table E.1-1 alone it stays.
+    let mut other = text("DCM", "121022", "ACC-6");
+    other.set_str(tags::VALUE_TYPE, "CODE").unwrap();
+    let mut set = report(vec![other.clone()]);
+    let mut by_table_only = set.clone();
+    run(&mut set, &[STRUCTURED]);
+    assert_eq!(content(&set).len(), 1);
+    assert!(string(&content(&set)[0], tags::TEXT_VALUE).starts_with("DEID"));
+    let profile = Profile::new(STRUCTURED.into()).unwrap().table_only();
+    Deidentifier::new(profile)
+        .deidentify(&mut by_table_only)
+        .unwrap();
+    assert_eq!(content(&by_table_only), [other]);
 
     // Listed, with a Value Type that cannot be read; a concept name not read as items, or not
     // text: dummies, as in a sequence that is `D`.
@@ -767,6 +779,70 @@ fn an_item_whose_concept_name_cannot_be_read_fails_closed() {
             "{tag}: {error}"
         );
     }
+}
+
+/// A Text Value on an item that is no TEXT is not its value, and no row of Table E.3.4-1 is about
+/// it: the library's own table acts on it, whether the table lists the item or not.
+// Covers: REQ-DEID-0002
+#[test]
+fn a_text_value_on_an_item_of_another_value_type_goes() {
+    let stray = |mut item: Dataset<'static>| {
+        item.set_str(tags::TEXT_VALUE, "Mr. Doe is allergic")
+            .unwrap();
+        item
+    };
+    let mut untyped = text("99ACME", "NOTE", "Mr. Doe is allergic");
+    untyped.remove(tags::VALUE_TYPE);
+    let mut binary = untyped.clone();
+    binary.insert(DataElement::bytes(
+        tags::VALUE_TYPE,
+        Vr::Cs,
+        &b"\xFF\xFE"[..],
+    ));
+    let tree = || {
+        report(vec![
+            stray(num("99ACME", "SIZE", "12")),
+            stray(coded("99ACME", "KIND", code("99ACME", "A", "a kind"))),
+            stray(valued(
+                "PNAME",
+                ("DCM", "121008"),
+                tags::PERSON_NAME,
+                "Doe^John",
+            )),
+            stray(uidref("99ACME", "UID", IMAGE)),
+            untyped.clone(),
+            binary.clone(),
+            text("99ACME", "NOTE", "kept"),
+        ])
+    };
+    let left = |options: &[ProfileOption]| {
+        let mut set = tree();
+        run_with(&mut set, options, Fixed::new(true));
+        let texts: Vec<String> = content(&set)
+            .iter()
+            .map(|item| string(item, tags::TEXT_VALUE))
+            .collect();
+        texts
+    };
+    let texts = left(&[STRUCTURED]);
+    assert_eq!(texts.len(), 7);
+    assert_eq!(texts[6], "kept");
+    for text in &texts[..6] {
+        assert!(text.starts_with("DEID"), "{texts:?}");
+    }
+    let texts = left(&[STRUCTURED, ProfileOption::CleanDescriptors]);
+    assert_eq!(texts[..6], ["CLEANED"; 6]);
+    assert_eq!(texts[6], "kept");
+
+    // A Value Type left unread is an error, and nothing is guessed.
+    let mut unread = text("99ACME", "NOTE", "Mr. Doe is allergic");
+    unread.insert(deferred(tags::VALUE_TYPE, Vr::Cs));
+    let mut set = report(vec![unread]);
+    let result = Deidentifier::new(Profile::new(STRUCTURED.into()).unwrap()).deidentify(&mut set);
+    assert!(
+        matches!(result, Err(DeidError::Deferred { tag }) if tag == tags::VALUE_TYPE),
+        "{result:?}"
+    );
 }
 
 // Covers: REQ-DEID-0002
