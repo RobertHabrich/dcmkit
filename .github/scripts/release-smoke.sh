@@ -29,7 +29,9 @@ clean_up() {
 trap clean_up EXIT
 
 case $archive in
-    *.zip) unzip -q "$archive" -d "$work" ;;
+    # Windows' own tar, which reads zip: Git Bash has no unzip on GitHub's runner, and its tar is
+    # GNU's, which does not read zip.
+    *.zip) "$SYSTEMROOT/System32/tar.exe" -xf "$archive" -C "$work" ;;
     *) tar -xzf "$archive" -C "$work" ;;
 esac
 top=$work/$(basename "$archive" | sed -E 's/\.(zip|tar\.gz)$//')
