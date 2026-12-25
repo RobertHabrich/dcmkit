@@ -13,6 +13,8 @@
 #   - `check` runs the full static gate on Linux (fmt, clippy -D warnings, cargo-deny), and builds
 #     the API docs with rustdoc's warnings denied and the user guide (`mdbook build docs/book`),
 #     as pages.yml publishes them after merge; the guide's examples run as doc tests in `test`.
+#   - `check` also checks every workflow file (.github/scripts/check-workflows.sh), and cross.yml
+#     does so too: an invalid file starts no job, so this one cannot report itself (#822).
 #   - What `--all-features` cannot see, `dcmkit` with none of its features and with each alone
 #     (ADR 0009, point 3), is split the same way: clippy and the docs in `check`, the tests in
 #     `test`, each beside the builds whose dependencies it shares, and no job of its own. A
@@ -73,6 +75,8 @@ jobs:
       # Deferred work lives in GitHub issues: every marker of it references one (#NN).
       - name: Deferred-work markers reference an issue
         run: cargo xtask lint-todo
+      - name: Workflow files are valid
+        run: .github/scripts/check-workflows.sh
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
       # A use of tokio or jiff, or of what needs one of them, outside its feature fails here.
