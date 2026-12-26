@@ -25,6 +25,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
   Patient Identity Removed (0012,0062) stays `YES`, as the standard requires
   ([ADR 0012](docs/decisions/0012-pixel-data-not-examined.md), #862).
 
+### Fixed
+- **deid:** with the Retain Safe Private Option, a private sequence that PS3.15 Table E.3.10-1
+  lists and that was not read as items, as UN bytes or a value left unread, is removed, at any
+  depth, with its Private Creator if nothing else of the block stays. It was kept as it was,
+  whatever it held: a name in Harmonisation Sequence (2001,xx79) of `Philips Imaging DD 001` as
+  UN bytes stayed in the copy. A listed sequence read as items is kept with its items
+  de-identified, and a listed element of another VR in UN stays. Affected: 0.3.0 to 0.5.1, and
+  only with Retain Safe Private (#870).
+
 ## [0.5.1] - 2026-12-26
 
 De-identification beyond the standard's table, and the first built `dcmkit` commands. DICOM standard
