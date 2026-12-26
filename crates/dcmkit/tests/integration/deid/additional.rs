@@ -881,7 +881,10 @@ fn a_profile_by_the_table_alone_keeps_what_it_does_not_list() {
         let method = set.get(tags::DEIDENTIFICATION_METHOD).unwrap();
         assert_eq!(
             method.strings().unwrap(),
-            ["Basic Application Confidentiality Profile"]
+            [
+                "Basic Application Confidentiality Profile",
+                "dcmkit: pixel data not examined"
+            ]
         );
     }
 }
@@ -891,6 +894,7 @@ fn a_profile_by_the_table_alone_keeps_what_it_does_not_list() {
 fn the_method_names_the_table_each_time_it_was_applied() {
     let basic = "Basic Application Confidentiality Profile";
     let additional = format!("dcmkit additional attributes, DICOM {EDITION}");
+    let pixels = "dcmkit: pixel data not examined";
     let mut set = instance(&[]);
     Deidentifier::new(Profile::BASIC)
         .deidentify(&mut set)
@@ -904,7 +908,16 @@ fn the_method_names_the_table_each_time_it_was_applied() {
     let method = set.get(tags::DEIDENTIFICATION_METHOD).unwrap();
     assert_eq!(
         method.strings().unwrap(),
-        [basic, &additional, basic, basic, &additional]
+        [
+            basic,
+            &additional,
+            pixels,
+            basic,
+            pixels,
+            basic,
+            &additional,
+            pixels
+        ]
     );
     let codes = set
         .get(tags::DEIDENTIFICATION_METHOD_CODE_SEQUENCE)

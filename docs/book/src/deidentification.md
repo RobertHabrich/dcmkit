@@ -375,7 +375,9 @@ assert!(matches!(refused, Err(DeidError::Unreadable { .. })));
 
 let mut file = read_file_recovering(&bytes, ReadOptions::new())?.file;
 deidentifier.deidentify_file(&mut file)?;
-file.clear_unread(); // The copy ends where reading stopped, here without its Pixel Data.
+// The copy ends where reading stopped, here without its Pixel Data. Its De-identification Method
+// says `dcmkit: pixel data not examined` all the same: read in part, it may have had some.
+file.clear_unread();
 let copy = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 # let copy = dcmkit::parser::read_file(&copy)?;
 # assert!(copy.dataset.get(tags::PIXEL_DATA).is_none());
@@ -461,16 +463,19 @@ Every data set de-identified says so (PS3.15 §E.1.1, PS3.3 §C.7.1.1): Patient 
 Method (0012,0063), as text, and in De-identification Method Code Sequence (0012,0064), by the
 codes of PS3.16 CID 7050. One more value of De-identification Method, without a code, says that the
 [library's own table](#beyond-the-standards-table) was applied, and of which edition of the
-standard; `Profile::table_only` leaves it out. Longitudinal Temporal Information Modified (0028,0303) is `REMOVED`, or
-with an option for dates `UNMODIFIED` or `MODIFIED`:
+standard; `Profile::table_only` leaves it out. Where the copy holds pixel data, a last value says
+`dcmkit: pixel data not examined`, whatever the profile. Longitudinal Temporal Information Modified
+(0028,0303) is `REMOVED`, or with an option for dates `UNMODIFIED` or `MODIFIED`:
 
 ```rust
+use dcmkit::core::Vr;
 use dcmkit::deid::{Deidentifier, Options, Profile, ProfileOption};
 use dcmkit::dictionary::{EDITION, tags};
-use dcmkit::object::{Dataset, Value};
+use dcmkit::object::{DataElement, Dataset, Value};
 
 let mut dataset = Dataset::new();
 dataset.set_str(tags::PATIENT_NAME, "Doe^John")?;
+dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0; 64]));
 let profile = Profile::new(Options::NONE.with(ProfileOption::RetainUids))?;
 Deidentifier::new(profile).deidentify(&mut dataset)?;
 
@@ -480,6 +485,7 @@ assert_eq!(
         "Basic Application Confidentiality Profile",
         "Retain UIDs Option",
         &format!("dcmkit additional attributes, DICOM {EDITION}"),
+        "dcmkit: pixel data not examined",
     ]
 );
 let sequence = dataset.get(tags::DEIDENTIFICATION_METHOD_CODE_SEQUENCE).ok_or("missing")?;
@@ -499,8 +505,12 @@ was selected, not what was found: a Clean option is recorded even if there was n
 or no `Mapping` to clean it.
 
 `YES` is a strong statement. PS3.3 §C.7.1.1 defines it as "The true identity of the Patient has
-been removed from the Attributes and the Pixel Data", and the library, which sets it, has not
-looked at the Pixel Data. Whether it holds is for you to check.
+been removed from the Attributes and the Pixel Data", and PS3.15 §E.1.1 requires it of every
+de-identifier. The library sets it without having looked at the pixel data, and
+`dcmkit: pixel data not examined` is how the copy says so. The value is there for pixel data at any
+depth, also where the file itself declares that nothing is burned in, and for a data set read only
+in part, which may have some. A program that reads only Patient Identity Removed does not see that.
+Whether `YES` holds for the image is for you to check.
 
 ## What the library does not do
 
@@ -513,26 +523,61 @@ looked at the Pixel Data. Whether it holds is for you to check.
 - An Icon Image Sequence (0088,0200) and Overlay Data (60xx,3000) are removed, with the texts of an
   overlay. An overlay in unused bits of the Pixel Data, as old files have it, stays.
 - A waveform is kept, recorded speech included.
-- Nothing warns of what stays. Burned In Annotation (0028,0301) and Recognizable Visual Features
-  (0028,0302) are neither used nor changed; and where they are absent, the image "may or may not"
-  have them (PS3.3 §C.7.6.1).
+- There is no error or warning. The copy says `dcmkit: pixel data not examined`
+  ([above](#how-the-method-is-recorded)), and nothing more.
+- It says so for Pixel Data (7FE0,0010), Float Pixel Data (7FE0,0008) and Double Float Pixel Data
+  (7FE0,0009) only. Image data elsewhere is not looked at either, and **nothing reports it**:
+  - in a private element that `RetainSafePrivate` keeps, such as Frame Pixel Data (2001,xx7D) of
+    `Philips Imaging DD 001`, or Acoustic Image and Footer Data (7FD1,xx01) of
+    `SIEMENS Ultrasound SC2000`;
+  - in the retired Variable Pixel Data (7Fxx,0010), which every profile keeps, except inside a
+    sequence whose action is `D`;
+  - in a value that was not read as items, where one is kept, such as an unknown attribute of VR UN
+    with `Profile::table_only`.
+
+**Which images to look at,** `PixelDataDeclaration` helps to tell: whether a data set holds pixel
+data, and what it declares in Burned In Annotation (0028,0301) and Recognizable Visual Features
+(0028,0302), each `Some(true)` for `YES`, `Some(false)` for `NO`, or `None`. `None` is not "no":
+where the attribute is absent, the image "may or may not" have such content (PS3.3 §C.7.6.1), and
+most files declare nothing. So look at every image that does not declare both `NO`. A `NO` is the
+file's claim, which the library does not check. And a data set said to hold no pixel data can still
+have image data in one of the other places just named: with `RetainSafePrivate`, or in old files,
+look for it yourself. De-identification changes neither attribute, so you can ask the original or
+the copy:
 
 ```rust
 use dcmkit::core::Vr;
-use dcmkit::deid::{Deidentifier, Profile};
+use dcmkit::deid::{Deidentifier, PixelDataDeclaration, Profile};
 use dcmkit::dictionary::tags;
 use dcmkit::object::{DataElement, Dataset};
 
+/// Whether someone has to look at the image.
+fn to_look_at(dataset: &Dataset<'_>) -> bool {
+    let declared = PixelDataDeclaration::of(dataset);
+    let both_no = declared.burned_in_annotation == Some(false)
+        && declared.recognizable_visual_features == Some(false);
+    declared.present && !both_no
+}
+
 let mut dataset = Dataset::new();
-dataset.set_str(tags::BURNED_IN_ANNOTATION, "YES")?;
 let pixels = DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![1; 64]);
 dataset.insert(pixels.clone());
 Deidentifier::new(Profile::BASIC).deidentify(&mut dataset)?;
 
-// No error, and the image, with the text in it, is as it was.
+// No error, and the image, with any text in it, is as it was.
 assert_eq!(dataset.get(tags::PIXEL_DATA), Some(&pixels));
-assert_eq!(dataset.get(tags::BURNED_IN_ANNOTATION).ok_or("missing")?.strings()?, ["YES"]);
 assert_eq!(dataset.get(tags::PATIENT_IDENTITY_REMOVED).ok_or("missing")?.strings()?, ["YES"]);
+let method = dataset.get(tags::DEIDENTIFICATION_METHOD).ok_or("missing")?.strings()?;
+assert_eq!(method.last().ok_or("empty")?, "dcmkit: pixel data not examined");
+
+// It says nothing of what is in the image: look at it.
+assert_eq!(PixelDataDeclaration::of(&dataset).burned_in_annotation, None);
+assert!(to_look_at(&dataset));
+// One `NO` is not enough: a face may still be recognizable.
+dataset.set_str(tags::BURNED_IN_ANNOTATION, "NO")?;
+assert!(to_look_at(&dataset));
+dataset.set_str(tags::RECOGNIZABLE_VISUAL_FEATURES, "NO")?;
+assert!(!to_look_at(&dataset), "if you trust what the file declares");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
