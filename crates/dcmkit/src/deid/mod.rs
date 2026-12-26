@@ -20,9 +20,9 @@
 //! UIDs, dummies and date shifts from a [`Mapping`] ([`MemoryMapping`] by default), the same
 //! original giving the same replacement in every data set of a run, so that instances stay related
 //! (PS3.15 §E.1.1). The options that alter pixel data (Clean Pixel Data, Clean Recognizable Visual
-//! Features) are not supported: pixel data is never looked at. A [`PixelDataDeclaration`] tells
-//! whether a data set holds some, and what it declares of burned-in annotation and recognizable
-//! visual features.
+//! Features) are not supported: pixel data is never looked at, and a copy that holds some says so
+//! in its De-identification Method. A [`PixelDataDeclaration`] tells whether a data set holds
+//! some, and what it declares of burned-in annotation and recognizable visual features.
 //!
 //! ```
 //! use dcmkit::deid::{Deidentifier, Options, Profile, ProfileOption};

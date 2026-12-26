@@ -15,6 +15,7 @@ use crate::parser::{EditError, IllegalReason, TagPath};
 
 use crate::deid::dates::{shift_date, shift_date_time};
 use crate::deid::iod_types::{Requirement, Scope};
+use crate::deid::pixel_data::may_hold_pixel_data;
 use crate::deid::{
     Action, Mapping, MappingError, MemoryMapping, Options, Profile, ProfileOption, Rule,
     additional_rule_for, rule_for, safe_private_tag,
@@ -305,10 +306,31 @@ pub enum DeidError {
 /// option, from CID 7050 ([`DEIDENTIFICATION_METHOD`]), after those an earlier de-identification
 /// left; one more value of De-identification Method, `dcmkit additional attributes, DICOM` and
 /// the [edition](crate::dictionary::EDITION) of the tables, for the library's own table, unless
-/// the profile leaves it out ([`Profile::table_only`]); and Longitudinal Temporal Information
+/// the profile leaves it out ([`Profile::table_only`]); a last one, `dcmkit: pixel data not
+/// examined`, where the data set holds pixel data (below); and Longitudinal Temporal Information
 /// Modified (0028,0303) (PS3.15 §E.3.6): `UNMODIFIED` with the Retain Longitudinal Temporal
 /// Information With Full Dates Option, `MODIFIED` with the With Modified Dates Option, else
 /// `REMOVED`.
+///
+/// **`YES` is written although pixel data is never looked at.** PS3.3 §C.7.1.1 defines it as "The
+/// true identity of the Patient has been removed from the Attributes and the Pixel Data", and
+/// PS3.15 §E.1.1 requires it of every de-identifier; but text burned into the image, and a face
+/// that can be recognized, stay. So the copy says in De-identification Method `dcmkit: pixel data
+/// not examined` where, once de-identified, it holds pixel data at any depth, loaded or left
+/// unread, or was read in part and so may ([`PixelDataDeclaration::present`]): whatever the
+/// profile, and also where Burned In Annotation (0028,0301) is `NO`, which is the file's claim.
+/// An Icon Image Sequence (0088,0200) that was removed does not count. No code says it, since CID
+/// 7050 has none. [`PixelDataDeclaration`] tells which images to look at.
+///
+/// Only Pixel Data (7FE0,0010), Float Pixel Data (7FE0,0008) and Double Float Pixel Data
+/// (7FE0,0009) count. Image data elsewhere is not examined either, and the copy does not say so:
+/// in a private element the Retain Safe Private Option keeps, such as Frame Pixel Data (2001,xx7D)
+/// of `Philips Imaging DD 001`; in the retired Variable Pixel Data (7Fxx,0010), which every profile
+/// keeps, except inside a sequence that is `D`; and in a value that was not read as items, where
+/// one is kept.
+///
+/// [`PixelDataDeclaration`]: crate::deid::PixelDataDeclaration
+/// [`PixelDataDeclaration::present`]: crate::deid::PixelDataDeclaration::present
 ///
 /// Each element added or replaced drops the Group Length (gggg,0000) of its group, which no
 /// longer holds, as removing one does.
@@ -1309,7 +1331,11 @@ fn additional_method() -> String {
     format!("dcmkit additional attributes, DICOM {EDITION}")
 }
 
-/// Records the de-identification by `profile` in the top-level data set (PS3.15 §E.1.1, §E.3.6).
+/// What De-identification Method (0012,0063) says of a data set that holds pixel data (ADR 0012).
+const PIXEL_DATA_METHOD: &str = "dcmkit: pixel data not examined";
+
+/// Records the de-identification by `profile` in the top-level data set, whose attributes are
+/// de-identified by now (PS3.15 §E.1.1, §E.3.6).
 fn record(dataset: &mut Dataset<'_>, profile: Profile) -> Result<(), DeidError> {
     let options = profile.options();
     set_text(
@@ -1334,8 +1360,9 @@ fn record(dataset: &mut Dataset<'_>, profile: Profile) -> Result<(), DeidError> 
         ),
     };
     let additional = (!profile.is_table_only()).then(additional_method);
+    let pixel_data = may_hold_pixel_data(dataset).then_some(PIXEL_DATA_METHOD);
     let methods = codes.iter().map(|code| code.meaning);
-    for method in methods.chain(additional.as_deref()) {
+    for method in methods.chain(additional.as_deref()).chain(pixel_data) {
         if !bytes.is_empty() {
             bytes.push(b'\\');
         }
@@ -1544,10 +1571,12 @@ mod tests {
 
     // Covers: REQ-DEID-0004
     #[test]
-    fn the_method_of_the_additional_table_is_a_value_of_its_vr() {
+    fn the_methods_without_a_code_are_values_of_their_vr() {
         let method = super::additional_method();
         assert!(method.ends_with(crate::dictionary::EDITION), "{method}");
-        assert!(method.len() <= 64 && !method.contains('\\'), "{method}");
+        for method in [&method, super::PIXEL_DATA_METHOD] {
+            assert!(method.len() <= 64 && !method.contains('\\'), "{method}");
+        }
     }
 
     // Covers: REQ-DEID-0004

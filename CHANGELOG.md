@@ -17,6 +17,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (0028,0301) and of recognizable visual features (0028,0302): `Some(true)` for `YES`,
   `Some(false)` for `NO`, and `None` where it does not say, as most files do not (#862).
 
+### Changed
+- **deid:** a de-identified copy that holds pixel data says that the library did not look at
+  it: De-identification Method (0012,0063) gets one more value, the last,
+  `dcmkit: pixel data not examined`. It is there whatever the profile, `Profile::table_only`
+  included, and whatever the file declares, and also where the data set was read only in part.
+  Patient Identity Removed (0012,0062) stays `YES`, as the standard requires
+  ([ADR 0012](docs/decisions/0012-pixel-data-not-examined.md), #862).
+
 ## [0.5.1] - 2026-12-26
 
 De-identification beyond the standard's table, and the first built `dcmkit` commands. DICOM standard
