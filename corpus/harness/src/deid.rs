@@ -43,6 +43,11 @@
 //!   searched, for the same reason. A sequence the oracle finds replaced whole because items of it
 //!   were removed (Content Items under `X`) is compared item by item instead ([`refine`]):
 //!   what its kept items kept is kept;
+//! - where the output holds pixel data at any depth, as a walk of the check's own finds it,
+//!   De-identification Method (0012,0063) ends with [`NOT_EXAMINED`], added once; elsewhere it is
+//!   not added (REQ-DEID-0004, ADR 0012). [`PixelDataDeclaration`] finds pixel data in the output
+//!   just there, and in input and output the same Burned In Annotation and Recognizable Visual
+//!   Features;
 //! - over the whole corpus, each UID replaced (at the same path in input and output) maps to one
 //!   replacement, and no two to the same: relationships between instances, such as a Study
 //!   Instance UID or a Referenced SOP Instance UID, survive.
@@ -60,8 +65,8 @@ use std::time::{Duration, Instant};
 
 use dcmkit::core::{Tag, Vr};
 use dcmkit::deid::{
-    Action, ContentRule, DeidError, Deidentifier, Options, Profile, ProfileOption, action_for,
-    additional_action_for, content_rules_for,
+    Action, ContentRule, DeidError, Deidentifier, Options, PixelDataDeclaration, Profile,
+    ProfileOption, action_for, additional_action_for, content_rules_for,
 };
 use dcmkit::dictionary;
 use dcmkit::dictionary::sr::ValueType;
@@ -216,6 +221,9 @@ const CONTENT_ITEMS: [Tag; 3] = [
     tags::SPECIMEN_PREPARATION_STEP_CONTENT_ITEM_SEQUENCE,
 ];
 
+/// What De-identification Method says of a copy that holds pixel data (ADR 0012).
+const NOT_EXAMINED: &str = "dcmkit: pixel data not examined";
+
 /// A de-identification run over the corpus.
 pub struct Run {
     /// What the run's problems are prefixed with.
@@ -233,6 +241,8 @@ pub struct Run {
     /// Each replacement, and the original it replaced.
     replacements: BTreeMap<String, String>,
     deidentified: usize,
+    /// Of the files de-identified, those whose output holds pixel data.
+    with_pixel_data: usize,
     refused: BTreeMap<&'static str, usize>,
     changed: usize,
     /// With the Clean Structured Content Option, a de-identifier by the Basic Profile alone, with
@@ -273,6 +283,7 @@ impl Run {
             uids: BTreeMap::new(),
             replacements: BTreeMap::new(),
             deidentified: 0,
+            with_pixel_data: 0,
             refused: BTreeMap::new(),
             changed: 0,
             basic: options
@@ -342,6 +353,9 @@ impl Run {
         };
         let (before, after) = (&before.file.file, &after.file.file);
         problems.extend(self.as_in_memory(before, after, &found));
+        // Covers: REQ-DEID-0004
+        self.with_pixel_data += usize::from(holds_pixel_data(&after.dataset));
+        problems.extend(pixel_data_recorded(&before.dataset, &after.dataset));
         let (by_table, content) = by_rule(bytes, &out, read, self.options, self.basic.as_mut());
         problems.extend(by_table);
         self.content.cleaned += content.cleaned;
@@ -503,12 +517,14 @@ impl Run {
         };
         println!(
             "de-identified {} file(s) by {} through the edit in {:.1} s, {} attribute(s) \
-             changed{cleaned}, {} UID(s) replaced consistently (REQ-DEID-0005); refused: {}",
+             changed{cleaned}, {} UID(s) replaced consistently (REQ-DEID-0005), {} with pixel \
+             data, and saying that it was not examined (REQ-DEID-0004); refused: {}",
             self.deidentified,
             self.profile,
             self.elapsed.as_secs_f64(),
             self.changed,
             self.uids.len(),
+            self.with_pixel_data,
             if refused.is_empty() {
                 "none".into()
             } else {
@@ -518,19 +534,27 @@ impl Run {
     }
 
     /// What is wrong with a run over the whole corpus: no file de-identified, so nothing checked;
-    /// or with the Clean Structured Content Option, no Content Item kept with its value where the
-    /// Basic Profile alone does not keep it ([`ContentCount::kept`]), so that no content tree was
-    /// cleaned rather than replaced: the run did no more than the Basic Profile. (Under the Basic
-    /// Profile a Content Sequence is `D`: its items stay, the values of coded and numeric VRs,
-    /// such as a SCOORD's Graphic Data, with them, which is why the count is against the Basic
-    /// Profile's own output. Content Items cleaned by Table E.3.4-1 would not tell either: the
-    /// Basic Profile's dummies also replace their values.)
+    /// none with pixel data, or none without, so that what the record says of it was not checked
+    /// both ways; or with the Clean Structured Content Option, no Content Item kept with its
+    /// value where the Basic Profile alone does not keep it ([`ContentCount::kept`]), so that
+    /// no content tree was cleaned rather than replaced: the run did no more than the Basic
+    /// Profile. (Under the Basic Profile a Content Sequence is `D`: its items stay, the values
+    /// of coded and numeric VRs, such as a SCOORD's Graphic Data, with them, which is why the
+    /// count is against the Basic Profile's own output. Content Items cleaned by Table E.3.4-1
+    /// would not tell either: the Basic Profile's dummies also replace their values.)
     pub fn vacuous(&self) -> Vec<String> {
         let mut problems = Vec::new();
         if self.deidentified == 0 || self.uids.is_empty() {
             problems.push(format!(
                 "{}: no file de-identified, or no UID replaced",
                 self.name
+            ));
+        }
+        if self.with_pixel_data == 0 || self.with_pixel_data == self.deidentified {
+            problems.push(format!(
+                "{}: {} of {} file(s) de-identified with pixel data: not some with and some \
+                 without",
+                self.name, self.with_pixel_data, self.deidentified
             ));
         }
         if self.options.contains(CLEAN_STRUCTURED_CONTENT) && self.content.kept == 0 {
@@ -541,6 +565,64 @@ impl Run {
         }
         problems
     }
+}
+
+/// Whether `set` holds pixel data at any depth: Float Pixel Data (7FE0,0008), Double Float Pixel
+/// Data (7FE0,0009) or Pixel Data (7FE0,0010), by their numbers, not as the library finds them.
+fn holds_pixel_data(set: &Dataset<'_>) -> bool {
+    let mut levels = vec![set];
+    while let Some(level) = levels.pop() {
+        for element in level {
+            if element.tag.group == 0x7FE0
+                && matches!(element.tag.element, 0x0008 | 0x0009 | 0x0010)
+            {
+                return true;
+            }
+            levels.extend(element.items().unwrap_or_default());
+        }
+    }
+    false
+}
+
+/// What is wrong with what `output`, the de-identification of `input`, says of pixel data, both
+/// read whole: [`NOT_EXAMINED`] must be the last value of its De-identification Method, and there
+/// once more than in `input`, if `output` holds pixel data ([`holds_pixel_data`]); else neither.
+/// And [`PixelDataDeclaration`] must find as much in `output`, and there what it finds in `input`
+/// of what the file declares.
+fn pixel_data_recorded(input: &Dataset<'_>, output: &Dataset<'_>) -> Vec<String> {
+    let holds = holds_pixel_data(output);
+    let methods = |set: &Dataset<'_>| -> Vec<Vec<u8>> {
+        let value = trimmed_value(set, tags::DEIDENTIFICATION_METHOD).unwrap_or_default();
+        value
+            .split(|&b| b == b'\\')
+            .map(|method| method.trim_ascii().to_vec())
+            .collect()
+    };
+    let says = |method: &Vec<u8>| method == NOT_EXAMINED.as_bytes();
+    let (before, after) = (methods(input), methods(output));
+    let count = |methods: &[Vec<u8>]| methods.iter().filter(|method| says(method)).count();
+    let mut problems = Vec::new();
+    if after.last().is_some_and(says) != holds
+        || count(&after) != count(&before) + usize::from(holds)
+    {
+        problems.push(format!(
+            "holds pixel data: {holds}, and De-identification Method says {:?}",
+            String::from_utf8_lossy(&after.join(&b'\\'))
+        ));
+    }
+    let (old, new) = (
+        PixelDataDeclaration::of(input),
+        PixelDataDeclaration::of(output),
+    );
+    if new.present != holds
+        || new.burned_in_annotation != old.burned_in_annotation
+        || new.recognizable_visual_features != old.recognizable_visual_features
+    {
+        problems.push(format!(
+            "holds pixel data: {holds}, declared as {new:?}, in the input as {old:?}"
+        ));
+    }
+    problems
 }
 
 /// Adds to `paths` the path of each element that differs from `before` to `after` (the File
@@ -1541,8 +1623,8 @@ mod tests {
     use dcmkit_edit_oracle::{Change, ChangeKind};
 
     use super::{
-        ContentCheck, ContentCount, Refused, Run, align, by_rule, by_rule_in, refusal, remains,
-        same_values,
+        ContentCheck, ContentCount, NOT_EXAMINED, Refused, Run, align, by_rule, by_rule_in,
+        pixel_data_recorded, refusal, remains, same_values,
     };
 
     const STRUCTURED: Options = Options::NONE.with(ProfileOption::CleanStructuredContent);
@@ -2080,6 +2162,60 @@ mod tests {
         assert_eq!(problems.len(), 3, "{problems:?}");
     }
 
+    /// The check of what the record says of pixel data finds the value missing, there without pixel
+    /// data, there twice, and not the last; and a declaration changed.
+    #[test]
+    fn the_pixel_data_check_finds_a_wrong_record() {
+        let set = |pixels: bool, methods: &str| {
+            let mut set = Dataset::new();
+            set.insert(DataElement::bytes(
+                tags::DEIDENTIFICATION_METHOD,
+                Vr::Lo,
+                methods.as_bytes().to_vec(),
+            ));
+            if pixels {
+                let mut item = Dataset::new();
+                item.insert(DataElement::bytes(
+                    tags::FLOAT_PIXEL_DATA,
+                    Vr::Of,
+                    vec![0; 4],
+                ));
+                set.insert(DataElement::sequence(
+                    tags::ANATOMIC_REGION_SEQUENCE,
+                    vec![item],
+                ));
+            }
+            set
+        };
+        let said = format!("Basic\\{NOT_EXAMINED} ");
+        let twice = format!("Basic\\{NOT_EXAMINED}\\{NOT_EXAMINED}");
+        let not_last = format!("{NOT_EXAMINED}\\Basic");
+        let none = Dataset::new();
+        for (pixels, methods, right) in [
+            (true, said.as_str(), true),
+            (false, "Basic", true),
+            (true, "Basic", false),
+            (false, &said, false),
+            (true, &twice, false),
+            (true, &not_last, false),
+        ] {
+            let problems = pixel_data_recorded(&none, &set(pixels, methods));
+            assert_eq!(
+                problems.is_empty(),
+                right,
+                "{pixels} {methods}: {problems:?}"
+            );
+        }
+        // What an earlier de-identification said stays.
+        let earlier = set(true, &said);
+        assert!(pixel_data_recorded(&earlier, &set(true, &twice)).is_empty());
+        assert!(pixel_data_recorded(&earlier, &set(false, &format!("{said}\\Basic"))).is_empty());
+
+        let mut declaring = set(true, &said);
+        declaring.set_str(tags::BURNED_IN_ANNOTATION, "NO").unwrap();
+        assert_eq!(pixel_data_recorded(&none, &declaring).len(), 1);
+    }
+
     /// Every fuzzer seed, and an SR whose content Table E.3.4-1 acts on, is de-identified
     /// through the edit, a bare one as a bare data set, and passes every check, in both runs.
     #[test]
@@ -2213,8 +2349,10 @@ mod tests {
             assert_eq!(run.check(&bytes, raw, None), Vec::<String>::new(), "{id}");
         }
         let vacuous = run.vacuous();
-        assert_eq!(vacuous.len(), 1, "{vacuous:?}");
-        assert!(vacuous[0].contains("no Content Item kept"), "{vacuous:?}");
+        // Every seed holds pixel data, so the record was not checked without it either.
+        assert_eq!(vacuous.len(), 2, "{vacuous:?}");
+        assert!(vacuous[0].contains("with pixel data"), "{vacuous:?}");
+        assert!(vacuous[1].contains("no Content Item kept"), "{vacuous:?}");
 
         let input = report();
         let read = ReadOptions::new();
