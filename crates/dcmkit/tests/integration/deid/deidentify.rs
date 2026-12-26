@@ -11,6 +11,7 @@ use dcmkit::deid::{
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::ByteOrder;
 use dcmkit::object::{ByteRange, DataElement, Dataset, DeferredValue, DicomFile, FileMeta, Value};
+use dcmkit::parser::{EditOptions, ReadOptions, WriteOptions, read_file, write_file};
 
 /// A data set of the SOP Class `sop_class`, with an instance and patient.
 fn instance(sop_class: &str) -> Dataset<'static> {
@@ -534,6 +535,147 @@ fn safe_private_elements_are_kept_with_their_creator() {
         basic.iter().all(|e| !e.tag.is_private()),
         "X without the option"
     );
+}
+
+const PHILIPS: &[u8] = b"Philips Imaging DD 001";
+
+/// Items as bytes, Doe^John in them.
+fn secret_items() -> Vec<u8> {
+    b"\xFE\xFF\x00\xE0\x08\x00\x00\x00Doe^John".to_vec()
+}
+
+/// A data set with Harmonisation Sequence (2001,xx79) of Philips Imaging DD 001, a listed
+/// sequence, in block 0x10 as `held` and in block 0x11 as `lone`, and a listed element of another
+/// VR as UN, (7053,xx00) of Philips PET Private Group, a DS. Block 0x10 also holds the listed
+/// MR Image Chemical Shift Number (2001,xx02), so that its creator stays; block 0x11 holds nothing
+/// else.
+fn with_unseen_private_sequences(
+    held: DataElement<'static>,
+    lone: DataElement<'static>,
+) -> Dataset<'static> {
+    let mut set = instance(uids::CT_IMAGE_STORAGE);
+    private(&mut set, 0x2001, 0x0010, Vr::Lo, PHILIPS);
+    private(&mut set, 0x2001, 0x0011, Vr::Lo, PHILIPS);
+    private(&mut set, 0x2001, 0x1002, Vr::Is, b"7 ");
+    set.insert(held);
+    set.insert(lone);
+    private(
+        &mut set,
+        0x7053,
+        0x0010,
+        Vr::Lo,
+        b"Philips PET Private Group ",
+    );
+    private(&mut set, 0x7053, 0x1000, Vr::Un, b"1.5 ");
+    set
+}
+
+fn assert_unseen_sequences_removed(set: &Dataset<'_>) {
+    assert!(set.get(Tag::new(0x2001, 0x1079)).is_none());
+    assert!(set.get(Tag::new(0x2001, 0x1179)).is_none());
+    // Its block has nothing else: the creator goes too; the other block stays.
+    assert!(set.get(Tag::new(0x2001, 0x0011)).is_none());
+    assert!(set.get(Tag::new(0x2001, 0x0010)).is_some());
+    assert_eq!(bytes(set, Tag::new(0x2001, 0x1002)), b"7 ");
+    // A listed element of another VR stays as UN.
+    let kept = set.get(Tag::new(0x7053, 0x1000)).unwrap();
+    assert_eq!(kept.vr, Vr::Un);
+    assert_eq!(bytes(set, Tag::new(0x7053, 0x1000)), b"1.5 ");
+}
+
+// Covers: REQ-DEID-0002
+#[test]
+fn a_listed_private_sequence_not_read_as_items_is_removed_in_memory() {
+    let un = |tag| DataElement::bytes(tag, Vr::Un, secret_items());
+    // At the top level and inside an item of a kept sequence, as UN bytes and left unread.
+    for (held, lone) in [
+        (un(Tag::new(0x2001, 0x1079)), un(Tag::new(0x2001, 0x1179))),
+        (
+            deferred(Tag::new(0x2001, 0x1079), Vr::Un),
+            deferred(Tag::new(0x2001, 0x1179), Vr::Un),
+        ),
+        (
+            deferred(Tag::new(0x2001, 0x1079), Vr::Sq),
+            un(Tag::new(0x2001, 0x1179)),
+        ),
+    ] {
+        let mut set = with_unseen_private_sequences(held.clone(), lone.clone());
+        let item = with_unseen_private_sequences(held, lone);
+        set.insert(DataElement::new(
+            Tag::new(0x2001, 0x105F),
+            Vr::Sq,
+            Value::Sequence(vec![item]),
+        ));
+        private(&mut set, 0x2001, 0x0012, Vr::Lo, PHILIPS);
+        run(&mut set, &[ProfileOption::RetainSafePrivate]);
+        assert_unseen_sequences_removed(&set);
+        assert_unseen_sequences_removed(&items(&set, Tag::new(0x2001, 0x105F))[0]);
+        // Block 0x12 held nothing: its creator goes.
+        assert!(set.get(Tag::new(0x2001, 0x0012)).is_none());
+    }
+}
+
+// Covers: REQ-DEID-0002
+#[test]
+fn a_listed_private_sequence_read_as_items_is_kept_with_its_items_de_identified() {
+    let mut item = Dataset::new();
+    item.set_str(tags::PATIENT_NAME, "Doe^John").unwrap();
+    private(&mut item, 0x2001, 0x0010, Vr::Lo, PHILIPS);
+    private(&mut item, 0x2001, 0x1002, Vr::Is, b"7 ");
+    private(&mut item, 0x2001, 0x10F0, Vr::Lo, b"Doe^John");
+    let mut set = instance(uids::CT_IMAGE_STORAGE);
+    private(&mut set, 0x2001, 0x0010, Vr::Lo, PHILIPS);
+    set.insert(DataElement::new(
+        Tag::new(0x2001, 0x1079),
+        Vr::Sq,
+        Value::Sequence(vec![item]),
+    ));
+    run(&mut set, &[ProfileOption::RetainSafePrivate]);
+    let item = &items(&set, Tag::new(0x2001, 0x1079))[0];
+    assert_eq!(item.get(tags::PATIENT_NAME).unwrap().value_len(), 0);
+    assert_eq!(bytes(item, Tag::new(0x2001, 0x1002)), b"7 ");
+    assert!(item.get(Tag::new(0x2001, 0x10F0)).is_none());
+    assert!(set.get(Tag::new(0x2001, 0x0010)).is_some());
+}
+
+// Covers: REQ-DEID-0002
+#[test]
+fn a_listed_private_sequence_not_read_as_items_is_removed_through_deidentify_bytes() {
+    let un = |tag| DataElement::bytes(tag, Vr::Un, secret_items());
+    let mut set =
+        with_unseen_private_sequences(un(Tag::new(0x2001, 0x1079)), un(Tag::new(0x2001, 0x1179)));
+    let mut item = Dataset::new();
+    private(&mut item, 0x2001, 0x0010, Vr::Lo, PHILIPS);
+    private(&mut item, 0x2001, 0x1002, Vr::Is, b"7 ");
+    item.insert(un(Tag::new(0x2001, 0x1079)));
+    set.insert(DataElement::new(
+        Tag::new(0x2001, 0x105F),
+        Vr::Sq,
+        Value::Sequence(vec![item]),
+    ));
+    let file = DicomFile::new(FileMeta::new(Dataset::new()), set);
+    let explicit = dcmkit::encoding::TransferSyntax::ExplicitVrLittleEndian;
+    let input = write_file(&file, explicit, WriteOptions::new())
+        .unwrap()
+        .bytes;
+    assert!(
+        input.windows(8).any(|w| w == b"Doe^John"),
+        "the name is in the input"
+    );
+
+    let mut deidentifier = Deidentifier::new(profile(&[ProfileOption::RetainSafePrivate]));
+    let out = deidentifier
+        .deidentify_bytes(&input, &ReadOptions::new(), &EditOptions::new())
+        .unwrap();
+    assert!(!out.windows(8).any(|w| w == b"Doe^John"));
+    let edited = read_file(&out).unwrap();
+    assert_unseen_sequences_removed(&edited.dataset);
+    let item = &items(&edited.dataset, Tag::new(0x2001, 0x105F))[0];
+    assert!(item.get(Tag::new(0x2001, 0x1079)).is_none());
+    assert_eq!(bytes(item, Tag::new(0x2001, 0x1002)), b"7 ");
+    let mut memory = read_file(&input).unwrap();
+    deidentifier.deidentify_file(&mut memory).unwrap();
+    assert_eq!(edited.dataset, memory.dataset);
 }
 
 /// An element whose value was left unread.

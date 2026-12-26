@@ -297,8 +297,10 @@ pub enum DeidError {
 /// Private attributes are removed, unless the profile has the Retain Safe Private Option
 /// (PS3.15 §E.3.10): then an element that Table E.3.10-1 lists for its Private Creator
 /// ([`safe_private_tag`], with the creator's padding removed) is kept, a listed sequence with
-/// its items de-identified, each element on its own merits. A Private Creator element stays as
-/// long as an element of its block does.
+/// its items de-identified, each element on its own merits. A listed sequence whose items were not
+/// read (bytes, as UN, or a value left unread) is removed, at any depth, since the table's row
+/// says it is one and nothing in it was de-identified. A Private Creator element stays as long as
+/// an element of its block does.
 ///
 /// At the end, the data set records what was done (PS3.15 §E.1.1, PS3.3 §C.7.1.1): Patient
 /// Identity Removed (0012,0062) `YES`; a value of De-identification Method (0012,0063) and an
@@ -692,14 +694,22 @@ impl<M: Mapping> Run<'_, M> {
         dummied: bool,
     ) -> Result<bool, DeidError> {
         let clean = rule_for(tag).is_some_and(|rule| rule.action(self.options) == Action::Clean);
-        let safe = clean
-            && tag
-                .private_creator()
-                .and_then(|creator| dataset.get(creator))
-                .and_then(DataElement::value_bytes)
-                .and_then(creator_name)
-                .and_then(|creator| safe_private_tag(creator, tag))
-                .is_some();
+        let listed = clean
+            .then(|| {
+                tag.private_creator()
+                    .and_then(|creator| dataset.get(creator))
+                    .and_then(DataElement::value_bytes)
+                    .and_then(creator_name)
+                    .and_then(|creator| safe_private_tag(creator, tag))
+            })
+            .flatten();
+        // A private attribute in UN has no VR of the dictionary's: the table's row says SQ, and
+        // bytes or a value left unread hold items nobody went through (PS3.5 §6.2.2).
+        let unseen = listed.is_some_and(|row| row.vrs.contains(&Vr::Sq))
+            && dataset
+                .get(tag)
+                .is_some_and(|element| !matches!(element.value, Value::Sequence(_)));
+        let safe = listed.is_some() && !unseen;
         if safe {
             self.items(dataset, tag, &Scope::default(), dummied)?;
         } else {
