@@ -21,8 +21,8 @@
 ## REQ-DEID-0004 — Recording de-identification
 - status: implemented
 - milestone: 0.3
-- reference: PS3.15 §E.1.1; PS3.3 §C.7.1.1; PS3.16 CID 7050
-- statement: A de-identified data set shall have Patient Identity Removed set to YES, and De-identification Method and De-identification Method Code Sequence describing the profile and options applied, using the codes of CID 7050; De-identification Method shall also say whether the library's own table (REQ-DEID-0002) was applied.
+- reference: PS3.15 §E.1.1; PS3.3 §C.7.1.1, §C.7.6.1; PS3.16 CID 7050
+- statement: A de-identified data set shall have Patient Identity Removed set to YES, and De-identification Method and De-identification Method Code Sequence describing the profile and options applied, using the codes of CID 7050; De-identification Method shall also say whether the library's own table (REQ-DEID-0002) was applied and, for a data set that holds pixel data, that the library did not examine it. The library shall tell a caller whether a data set holds pixel data, and whether it declares burned-in annotation and recognizable visual features: YES, NO or nothing.
 
 ## REQ-DEID-0005 — Defect-preserving de-identification
 - status: implemented
