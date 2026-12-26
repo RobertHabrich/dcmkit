@@ -354,6 +354,12 @@ given the one the reader infers, as for the edits). Of each output:
   4 bytes or more without padding — is a value the edit wrote, nor is left among the other values
   of the output unless a kept attribute held it too (De-identification Method and its Code
   Sequence aside, which a de-identification appends to);
+- De-identification Method ends with `dcmkit: pixel data not examined`, added once, exactly where
+  the output holds Pixel Data, Float Pixel Data or Double Float Pixel Data at any depth, as a walk
+  of the check's own finds them (REQ-DEID-0004); `PixelDataDeclaration` finds pixel data in the
+  output just there, and the same Burned In Annotation and Recognizable Visual Features in input
+  and output. A run that de-identifies no file with pixel data, or none without, fails, so that
+  neither case can pass untried;
 - across the corpus, each UID replaced maps to one replacement and no two to the same, so that
   relationships between instances survive.
 
