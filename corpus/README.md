@@ -339,9 +339,10 @@ given the one the reader infers, as for the edits). Of each output:
   included, as it was; and those elements are exactly the ones the in-memory path
   (`deidentify_file`, run after the edit with the same mapping, so the same replacements)
   changes, with the values it gives, File Meta Information included, Group Lengths aside;
-- by PS3.15 Table E.1-1 alone, input and output read anew (`read_file_recovering`): no element
-  whose action under the run's options is `X` remains at any depth, private elements included,
-  and none whose action replaces or empties it (`U`, `Z`, `D`, `C`, or a combined code) holds its
+- by PS3.15 Table E.1-1 and, for what it does not list, the library's own table
+  (`additional_rule_for`, since #861), input and output read anew (`read_file_recovering`): no
+  element whose action under the run's options is `X` remains at any depth, private elements
+  included, and none whose action replaces or empties it (`U`, `Z`, `D`, `C`, or a combined code) holds its
   original value; under the option, the three sequences it cleans are gone through item by item;
 - with the option, by PS3.15 Table E.3.4-1 alone (`content_rules_for`, not the cleaner's code):
   no Content Item of those trees whose concept name and Value Type the table lists with an
