@@ -17,6 +17,7 @@ mod deid {
     mod deidentify;
     mod deidentify_bytes;
     mod no_original_remains;
+    mod pixel_data;
     mod reviewed;
     mod safe_private;
     mod tables;

@@ -11,6 +11,12 @@ Each release names the edition of the DICOM standard its tables are generated fr
 
 ## [Unreleased]
 
+### Added
+- **deid:** `PixelDataDeclaration::of` tells which images to look at, since the library does not look
+  at pixel data: whether a data set holds any, and what it declares of burned-in annotation
+  (0028,0301) and of recognizable visual features (0028,0302): `Some(true)` for `YES`,
+  `Some(false)` for `NO`, and `None` where it does not say, as most files do not (#862).
+
 ## [0.5.1] - 2026-12-26
 
 De-identification beyond the standard's table, and the first built `dcmkit` commands. DICOM standard

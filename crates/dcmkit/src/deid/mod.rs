@@ -20,7 +20,9 @@
 //! UIDs, dummies and date shifts from a [`Mapping`] ([`MemoryMapping`] by default), the same
 //! original giving the same replacement in every data set of a run, so that instances stay related
 //! (PS3.15 §E.1.1). The options that alter pixel data (Clean Pixel Data, Clean Recognizable Visual
-//! Features) are not supported.
+//! Features) are not supported: pixel data is never looked at. A [`PixelDataDeclaration`] tells
+//! whether a data set holds some, and what it declares of burned-in annotation and recognizable
+//! visual features.
 //!
 //! ```
 //! use dcmkit::deid::{Deidentifier, Options, Profile, ProfileOption};
@@ -136,6 +138,7 @@ mod generated;
 mod iod_types;
 mod mapping;
 mod options;
+mod pixel_data;
 mod profile;
 mod rule;
 mod safe_private;
@@ -146,6 +149,7 @@ pub use content::{ContentRule, content_rules, content_rules_for};
 pub use deidentify::{DeidError, Deidentifier};
 pub use mapping::{Mapping, MappingError, MemoryMapping};
 pub use options::{Options, ProfileOption};
+pub use pixel_data::PixelDataDeclaration;
 pub use profile::{Profile, ProfileError};
 pub use rule::{Rule, Target};
 pub use safe_private::{SafePrivate, safe_private, safe_private_attributes, safe_private_tag};
