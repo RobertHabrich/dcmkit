@@ -33,7 +33,9 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 
 To use the library, `cargo add dcmkit`, with the feature `tokio` for the network and `jiff` for
 conversions to that crate's date-time types; both are off by default. To use the command,
-`cargo install --locked dcmkit-cli`. The [user guide](https://roberthabrich.github.io/dcmkit/) starts from
+`cargo install --locked dcmkit-cli`, or
+[download it built](https://roberthabrich.github.io/dcmkit/getting-started.html#installing-the-command)
+for Windows, macOS or Linux. The [user guide](https://roberthabrich.github.io/dcmkit/) starts from
 there (its source is [`docs/book`](docs/book/)), and the
 [API docs](https://roberthabrich.github.io/dcmkit/api/dcmkit/) document every public item; both
 are published from `main` on each merge.
@@ -100,8 +102,9 @@ cargo publish --workspace --dry-run
 
 ## Try it
 
-`cargo install --locked dcmkit-cli` installs the `dcmkit` command; in a clone of this repository,
-`cargo run -p dcmkit-cli --` runs it.
+`cargo install --locked dcmkit-cli` installs the `dcmkit` command, and each
+[release](https://github.com/RobertHabrich/dcmkit/releases/latest) has it built for five targets; in a
+clone of this repository, `cargo run -p dcmkit-cli --` runs it.
 
 `dcmkit dump` prints the File Meta Information and data set of a DICOM file, one line per element
 with its tag, VR, dictionary keyword, value length and a value preview:

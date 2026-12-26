@@ -11,7 +11,16 @@ Each release names the edition of the DICOM standard its tables are generated fr
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-26
+
+De-identification beyond the standard's table, and the first built `dcmkit` commands. DICOM standard
+edition: 2026e.
+
 ### Added
+- **CLI:** each GitHub release from this one on has the `dcmkit` command built for Windows, macOS
+  (Intel and Apple silicon) and Linux (x86-64 and ARM64), with checksums and an attestation of the
+  workflow that built it
+  ([Installing the command](docs/book/src/getting-started.md#installing-the-command), #218).
 - **net:** `negotiation::Name::malformed` says why a name is no UID, as a `core::UidError`; it is
   `None` for a UID (#810).
 - **deid:** a table of the library's own beside PS3.15 Table E.1-1: `additional_rules`,
@@ -28,7 +37,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
   200 more. An attribute the dictionary does not know is removed, and De-identification Method
   (0012,0063) gets one more value, `dcmkit additional attributes, DICOM 2026e`.
   `Profile::table_only` gives the output of before:
-  `Deidentifier::new(Profile::BASIC.table_only())` (#861).
+  `Deidentifier::new(Profile::BASIC.table_only())`. A `Mapping` of your own is asked for these
+  attributes too, and for one that may have several values, `clean` and `dummy` are asked for each
+  value (#861).
 
 ## [0.5.0] - 2026-12-25
 
@@ -980,7 +991,8 @@ release.
   for private dictionaries.
 - **CLI:** `dcmdump` prints a file as a listing or as the DICOM JSON Model.
 
-[Unreleased]: https://github.com/RobertHabrich/dcmkit/compare/v0.5.0...main
+[Unreleased]: https://github.com/RobertHabrich/dcmkit/compare/v0.5.1...main
+[0.5.1]: https://github.com/RobertHabrich/dcmkit/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/RobertHabrich/dcmkit/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/RobertHabrich/dcmkit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/RobertHabrich/dcmkit/compare/v0.2.0...v0.3.0

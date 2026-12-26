@@ -128,14 +128,53 @@ line](probe-command.md)); `dcmkit store` sends files to one by C-STORE, and `dcm
 title by C-MOVE, and `dcmkit get` retrieves that by C-GET into a directory ([Querying and
 retrieving from the command line](query-retrieve-commands.md)).
 `dcmkit help` lists them, and `dcmkit help <command>` gives the
-options of one. The command is a package of its own:
-
-```sh
-cargo install --locked dcmkit-cli
-```
+options of one.
 
 ```text
 dcmkit dump path/to/file.dcm
 dcmkit conv --ts ExplicitVRLittleEndian in.dcm out.dcm
 dcmkit validate --format json a.dcm b.dcm
 ```
+
+### Installing the command
+
+With Rust, build it from crates.io, where it is a package of its own:
+
+```sh
+cargo install --locked dcmkit-cli
+```
+
+Without, download the archive for your system from the
+[latest release](https://github.com/RobertHabrich/dcmkit/releases/latest) and unpack it. It holds
+one directory with the command, a single file that needs no installation, its README and the
+licenses.
+
+| Archive | Runs on |
+|---------|---------|
+| `dcmkit-<version>-x86_64-pc-windows-msvc.zip` | Windows 10 or later, x64 |
+| `dcmkit-<version>-aarch64-apple-darwin.tar.gz` | macOS 11 or later, Apple silicon |
+| `dcmkit-<version>-x86_64-apple-darwin.tar.gz` | macOS 10.12 or later, Intel |
+| `dcmkit-<version>-x86_64-unknown-linux-musl.tar.gz` | Linux of any distribution, x86-64 |
+| `dcmkit-<version>-aarch64-unknown-linux-musl.tar.gz` | Linux of any distribution, ARM64 |
+
+`SHA256SUMS`, beside the archives, shows whether a download is complete. In the directory of the
+downloads, on Linux:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+On macOS, compare the output of `shasum -a 256 <archive>` with the line in the file, and in
+PowerShell that of `Get-FileHash <archive>` (capital or small letters make no difference).
+
+Each file also has an attestation, a signed record that this repository's release workflow built it.
+The [GitHub CLI](https://cli.github.com/) checks it:
+
+```sh
+gh attestation verify <archive> -R RobertHabrich/dcmkit --signer-workflow RobertHabrich/dcmkit/.github/workflows/release.yml --source-ref refs/heads/main
+```
+
+The command is not signed with a certificate of Apple or Microsoft, so macOS and Windows may warn
+about it, or refuse to start it, when a browser downloaded it. Once you have checked the archive,
+remove the mark the browser left, in the unpacked directory: on macOS with
+`xattr -d com.apple.quarantine dcmkit`, on Windows with `Unblock-File dcmkit.exe`.

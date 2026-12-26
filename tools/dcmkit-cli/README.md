@@ -7,6 +7,10 @@ the library [`dcmkit`](https://crates.io/crates/dcmkit).
 cargo install --locked dcmkit-cli
 ```
 
+Without Rust, take the built command for Windows, macOS or Linux from the
+[latest release](https://github.com/RobertHabrich/dcmkit/releases/latest). The user guide tells
+[what each file runs on and how to check it](https://roberthabrich.github.io/dcmkit/getting-started.html#installing-the-command).
+
 | Command | What it does |
 |---------|--------------|
 | `dcmkit dump` | Prints the elements of a file, as a listing or as the DICOM JSON Model |
