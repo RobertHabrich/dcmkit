@@ -14,7 +14,8 @@ use crate::parser::writer::{
 /// Why [`transcode`] refused a file, or [`transcode_dataset`] a data set. All of these but
 /// [`Write`](Self::Write) are found before anything is encoded, as are a value left unread, a
 /// value under a sequence tag that Implicit VR cannot carry, and a missing SOP UID; a value too
-/// long or of odd length is found when encoding reaches it. Either way the result is the error
+/// long that is not written as UN (see [`transcode`]), or one of odd length, is found when encoding
+/// reaches it. Either way the result is the error
 /// alone.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -52,8 +53,9 @@ pub enum TranscodeError {
     },
 
     /// What [`write_file`](crate::parser::write_file) refuses: a value left unread, a missing SOP
-    /// UID, a value too long for a 16-bit explicit length, a Media Storage Directory in a transfer
-    /// syntax other than Explicit VR Little Endian or with an offset that names no record.
+    /// UID, a Media Storage Directory in a transfer syntax other than Explicit VR Little Endian or
+    /// with an offset that names no record, and a value too long for a 16-bit explicit length where
+    /// [`transcode`] does not write it as UN.
     #[error(transparent)]
     Write(#[from] WriteError),
 }
@@ -85,6 +87,17 @@ pub enum TranscodeError {
 ///   exactly `US or SS` takes SS when Pixel Representation (0028,0103), looked up in the nearest
 ///   enclosing data set first, is 1; and an element whose entry lists several VRs and whose value
 ///   exceeds 65534 bytes takes one with a long length form, as LUT Data does OW.
+/// - **UN for a long value from Implicit VR.** Implicit VR has a 32-bit length for every value, and
+///   Explicit VR a 16-bit one for many VRs. A value read from Implicit VR that is longer than 65534
+///   bytes, and whose entry lists no VR with a long length form, is written with VR UN for an
+///   explicit target, as PS3.5 §6.2.2 says: a long list of US, AT or DS, for example. Its bytes are
+///   unchanged, padded as its own VR pads them, and little endian in Explicit VR Big Endian too.
+///   Each is reported in [`Written::warnings`] as
+///   [`WriteWarningKind::Relabelled`](crate::parser::WriteWarningKind::Relabelled), with the VR it
+///   had. Back in Implicit VR it has that VR again. [`write_file`](crate::parser::write_file) and
+///   the other writers refuse such a value, as does a transcode from an explicit source: §6.2.2
+///   allows UN for a standard element that was encoded in Implicit VR before, and they write the
+///   VR the data set says.
 /// - **Sequences into Implicit VR.** A sequence whose tag the dictionary does not resolve to SQ,
 ///   such as a private one, takes an undefined length even under
 ///   [`ReadLengths::Keep`](crate::encoding::ReadLengths::Keep), so that it reads back as items of
@@ -141,7 +154,10 @@ pub enum TranscodeError {
 ///   [`WriteError::DeferredValue`]: call
 ///   [`Dataset::load_deferred`](crate::object::Dataset::load_deferred) first, as for
 ///   [`write_file`](crate::parser::write_file). A value too long for the 16-bit length of its VR is
-///   [`WriteError::Encode`], refused, never relabelled.
+///   [`WriteError::Encode`] where it is not written as UN: if the source is an explicit VR transfer
+///   syntax, and, from Implicit VR, for a Private Creator Data Element and an element of group 0002
+///   kept in the data set, which shall not be UN (PS3.5 §6.2.2), and for a VR set by the caller in
+///   place of the long-form one the dictionary lists.
 ///
 /// # Examples
 /// ```
@@ -205,8 +221,9 @@ pub fn transcode(
 /// follows `to`, a data-set Group Length is recomputed, a data set read from Implicit VR Little
 /// Endian has the VRs the dictionary gives it (UN for a private or unknown tag, as the read gave
 /// it), US or SS by the nearest Pixel Representation (0028,0103), and a value too long for the
-/// short form of the VR it was read as another its entry lists with a long length form; a sequence
-/// written into Implicit VR whose tag does not resolve to SQ takes an undefined length. What a
+/// short form of the VR it was read as another its entry lists with a long length form, or else UN,
+/// reported in [`Written::warnings`] (PS3.5 §6.2.2); a sequence written into Implicit VR whose tag
+/// does not resolve to SQ takes an undefined length. What a
 /// trip there and back keeps is what it keeps for [`transcode`].
 ///
 /// Of `options`, the encoding ([`WriteOptions::encoding`]), the elements a stored data set shall
@@ -246,7 +263,7 @@ pub fn transcode(
 ///   [`EncodeError::ValueUnderSequenceTag`](crate::encoding::EncodeError::ValueUnderSequenceTag)
 ///   for a value of bytes under a sequence tag that an Implicit VR frame cannot carry; and, once
 ///   encoding reaches it, [`WriteError::Encode`] for a value too long for the 16-bit length of its
-///   VR, or of odd length with no padding byte.
+///   VR where [`transcode`] does not write it as UN, or of odd length with no padding byte.
 ///
 /// [`TranscodeError::NoSourceTransferSyntax`] never comes from here: `from` names the source.
 ///

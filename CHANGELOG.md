@@ -80,6 +80,13 @@ Each release names the edition of the DICOM standard its tables are generated fr
   one; so are tables that do not fit each other or the fragments (#683).
 
 ### Changed
+- **parser:** `transcode` and `transcode_dataset` convert an Implicit VR data set with a value longer
+  than 65534 bytes to explicit VR where they refused it: a value whose VR has a 16-bit length there,
+  such as a long list of US or DS, is written with VR UN, its bytes unchanged, as PS3.5 §6.2.2 says.
+  Each is reported in `Written::warnings` as the new `WriteWarningKind::Relabelled`, with the VR it
+  had; `dcmkit conv` prints it, and the C-GET SCP now sends such an instance. Still refused are a
+  Private Creator that long and an element of group 0002 that long kept in the data set, as neither
+  may be UN, and any such value in `write_file`, `encode_dataset` and `edit_file` (#134).
 - **deid:** a de-identified copy that holds pixel data says that the library did not look at
   it: De-identification Method (0012,0063) gets one more value, the last,
   `dcmkit: pixel data not examined`. It is there whatever the profile, `Profile::table_only`

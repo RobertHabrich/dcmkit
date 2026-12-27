@@ -922,12 +922,11 @@ async fn no_instances_is_a_success_without_sub_operations() {
 // Covers: REQ-SVC-0005
 #[tokio::test]
 async fn a_data_set_that_does_not_encode_in_the_other_syntax_fails_without_a_c_store() {
-    // An LO value longer than its 16-bit length in Explicit VR can hold: Implicit VR stores it
-    // with its 32-bit length, Explicit VR cannot, and the value is not relabelled. This changes
-    // when #134 lands, which relabels such a value as UN.
+    // A Private Creator longer than its 16-bit length in Explicit VR can hold: Implicit VR stores
+    // it with its 32-bit length, Explicit VR cannot, and it may not be UN (PS3.5 §6.2.2).
     let mut long = rich_record(1);
     long.insert(DataElement::bytes(
-        tags::STUDY_DESCRIPTION,
+        Tag::new(0x0009, 0x0010),
         Vr::Lo,
         vec![b'A'; 70_000],
     ));
@@ -943,6 +942,40 @@ async fn a_data_set_that_does_not_encode_in_the_other_syntax_fails_without_a_c_s
     assert_eq!(got.received, 0, "no C-STORE");
     let outcomes = outcomes.lock().expect("not poisoned").clone();
     assert_eq!(outcomes, [(None, Some("Convert(Encode)".to_owned()))]);
+    archive.stop().await;
+}
+
+// Covers: REQ-SVC-0005, REQ-PARSE-0010
+#[tokio::test]
+async fn a_value_too_long_for_the_other_syntax_is_sent_as_un() {
+    // An LO value longer than its 16-bit length in Explicit VR can hold (PS3.5 §6.2.2).
+    let mut long = rich_record(1);
+    long.insert(DataElement::bytes(
+        tags::STUDY_DESCRIPTION,
+        Vr::Lo,
+        vec![b'A'; 70_000],
+    ));
+    let instance =
+        Instance::from_dataset(&long, TransferSyntax::ImplicitVrLittleEndian).expect("an instance");
+    let (handler, outcomes) = Watched::new(vec![instance]);
+    let archive = serve_get(Get::new(handler)).await;
+    let keep = Keep::new();
+    let mut association = connect_proposing(archive.address, &[vec![explicit()]]).await;
+    let got = get_on(&mut association, &study_query(), &keep).await;
+    soon(association.release()).await.expect("released");
+    assert_eq!(got.response.status, Status::SUCCESS);
+    assert_eq!(got.response.sub_operations, performed(1, 0, 0));
+    let kept = keep.kept();
+    let [kept] = &kept[..] else {
+        panic!("one instance: {kept:?}")
+    };
+    assert_eq!(kept.transfer_syntax, explicit());
+    let received = decode(&kept.data, TransferSyntax::ExplicitVrLittleEndian);
+    assert_same_values(&received, &long);
+    let element = received.get(tags::STUDY_DESCRIPTION).expect("present");
+    assert_eq!(element.vr, Vr::Un);
+    let outcomes = outcomes.lock().expect("not poisoned").clone();
+    assert_eq!(outcomes, [(Some(explicit()), None)]);
     archive.stop().await;
 }
 

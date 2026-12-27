@@ -179,11 +179,23 @@ With `pass_through`, a conformant file converted from A to B and back to A repro
 if A is Implicit VR Little Endian or neither is (deflated files compared inflated). An explicit-VR
 file taken through Implicit VR and back may lose only the VRs Implicit VR cannot recover: a
 private VR becomes UN, OB Pixel Data OW, SS US. Converting to or from GE's syntax swaps only the
-Pixel Data value, to and from big-endian words. `transcode` refuses
-with a `TranscodeError` what it cannot convert faithfully: an encapsulated source or target
-(converting those means compressing or decompressing Pixel Data), a DICOMDIR to any syntax but
-Explicit VR Little Endian, which is its own (PS3.10 §8.6), a sequence Implicit VR could not carry,
-and values left unread. A DICOMDIR's record offsets are written anew, as `write_file` writes them.
+Pixel Data value, to and from big-endian words.
+
+Explicit VR has a 16-bit length for many VRs, where Implicit VR has 32 bits for all. A value read
+from Implicit VR that is longer than 65534 bytes, such as a long list of US or DS, therefore takes
+VR UN in an explicit target (PS3.5 §6.2.2), or the VR with a 32-bit length the dictionary lists
+beside its own, as LUT Data does OW. The bytes stay the same, and back in Implicit VR the element
+has its own VR again. Each value that takes UN for its length is reported in `Written::warnings` as
+`WriteWarningKind::Relabelled`, with the VR the element had; a private or unknown element, which is
+UN from Implicit VR whatever its length, is not. Only a Private Creator, or an element of group 0002
+kept in the data set, is refused, since neither may be UN. `write_file` writes the VR the data set
+says, and refuses such a value.
+
+`transcode` refuses with a `TranscodeError` what it cannot convert faithfully: an encapsulated
+source or target (converting those means compressing or decompressing Pixel Data), a DICOMDIR to any
+syntax but Explicit VR Little Endian, which is its own (PS3.10 §8.6), a sequence Implicit VR could
+not carry, and values left unread. A DICOMDIR's record offsets are written anew, as `write_file`
+writes them.
 
 ## Editing a file without rewriting it
 

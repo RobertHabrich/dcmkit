@@ -59,9 +59,11 @@ pub enum Conversion {
     /// its SOP Class in the other, its data set encoded anew for it (PS3.5 §7.1, Annex A.1, A.2),
     /// as [`transcode_dataset`] encodes it. The values do not change; the VRs of a data set stored
     /// in Implicit VR Little Endian are those of the dictionary, UN for a private or unknown
-    /// element, and a data-set Group Length is recomputed. Every element is kept, those a stored
-    /// data set shall not hold too ([`WriteOptions::pass_through`]). An instance stored in any
-    /// other transfer syntax is sent as stored, or not at all. The default.
+    /// element, and UN too for a value too long for the 16-bit length its VR has in Explicit VR
+    /// (PS3.5 §6.2.2), which the SCP does not report; and a data-set Group Length is recomputed.
+    /// Every element is kept, those a stored data set shall not hold too
+    /// ([`WriteOptions::pass_through`]). An instance stored in any other transfer syntax is sent as
+    /// stored, or not at all. The default.
     ///
     /// The data set converted is read whole into memory, decoded, and encoded again there: an
     /// instance claims about twice its size while it is converted and sent, on top of what is
