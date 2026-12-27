@@ -503,6 +503,47 @@ fn elements_a_stored_data_set_shall_not_hold_are_dropped_with_a_warning() {
 }
 
 #[test]
+fn a_value_too_long_for_explicit_vr_is_written_as_un_with_a_warning() {
+    // Covers: REQ-TOOL-0003, REQ-PARSE-0010
+    let e = Encoding::Implicit;
+    let value = vec![b'A'; 65_536];
+    let input = scratch("dcmkit-conv-cli-long-in.dcm");
+    let bytes = [
+        e.element(tags::SOP_CLASS_UID, *b"UI", b"1.2.3\0"),
+        e.element(tags::SOP_INSTANCE_UID, *b"UI", b"1.2.3.4\0"),
+        e.tag(tags::PATIENT_NAME),
+        e.u32(65_536).to_vec(),
+        value.clone(),
+    ];
+    std::fs::write(&input, bytes.concat()).expect("writes the fixture");
+    let out = scratch("dcmkit-conv-cli-long-out.dcm");
+    let output = conv(&[
+        "--raw".as_ref(),
+        "--ts".as_ref(),
+        "ExplicitVRLittleEndian".as_ref(),
+        input.as_os_str(),
+        out.as_os_str(),
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        text(&output.stderr),
+        "dcmkit conv: warning: (0010,0010): relabelled: VR PN written as UN, its value being \
+         longer than 65534 bytes (PS3.5 §6.2.2)\n"
+    );
+    let e = Encoding::ExplicitLittle;
+    let expected = [
+        e.element(tags::SOP_CLASS_UID, *b"UI", b"1.2.3\0"),
+        e.element(tags::SOP_INSTANCE_UID, *b"UI", b"1.2.3.4\0"),
+        e.tag(tags::PATIENT_NAME),
+        b"UN\0\0".to_vec(),
+        e.u32(65_536).to_vec(),
+        value,
+    ];
+    let written = std::fs::read(&out).expect("written");
+    assert!(dataset_bytes(&written) == expected.concat());
+}
+
+#[test]
 fn a_failed_conversion_writes_nothing() {
     // Covers: REQ-TOOL-0003
     // Without its SOP Class and Instance UIDs a data set has nothing for the File Meta

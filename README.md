@@ -196,7 +196,9 @@ dcmkit conv --ts DeflatedExplicitVRLittleEndian --deflate-level 9 in.dcm out.dcm
 The values do not change; binary values are swapped for big endian, and Group Lengths are
 recomputed (`dcmkit::parser::transcode`). Elements of the groups 0000, 0002, 0001, 0003, 0005,
 0007 and FFFF found in the data set, at any depth, which a stored data set shall not hold, are left
-out, with a warning for each. Without `--ts` the file keeps its transfer syntax.
+out, with a warning for each. A value from Implicit VR too long for the 16-bit length of its VR in
+Explicit VR is written with VR UN there (PS3.5 §6.2.2), also with a warning. Without `--ts` the file
+keeps its transfer syntax.
 Sequences and items are written with defined lengths unless `--sequence-length undefined` asks for
 delimiters, or `keep` for the form each was read with. `--deflate-level` (0 to 9, 6 by default)
 sets how hard a deflated data set is compressed; any level reads back the same, and it changes
