@@ -46,8 +46,20 @@ Each release names the edition of the DICOM standard its tables are generated fr
   of that frame. A frame is always `frame_len` bytes, little endian, and starts with its first pixel,
   also where frames of 1-bit pixels start within a byte. Where the value is too short, each frame
   that is not completely there is a `NativeFrameError::Truncated` with its number and the others can
-  be read; where it is too long, `surplus_len` says by how much. Encapsulated Pixel Data is not
-  decoded yet (#681).
+  be read; where it is too long, `surplus_len` says by how much (#681).
+- **codecs:** the frames of any image through one reader, native or compressed, in memory or left
+  unread. `ImageFrames::of` and `ImageFrames::open` take the data set, its transfer syntax UID and a
+  `CodecRegistry`; `get` and `load` give a frame as native bytes with the `PixelDescription` that
+  holds for them, and with each `Contradiction` between the codestream and the data set, whose frame
+  is decoded as the codestream says. `DecodeLimits` bounds the size of a decoded frame, 256 MiB by
+  default: one that is larger by the codestream's header and the data set is refused before memory
+  is allocated for it, and one that turns out larger when the codec returns it.
+  `CodecRegistry::encode` makes the fragment of a native frame and tells whether samples were lost,
+  and the compression ratio. An application adds a codec of its own, or replaces one of the library,
+  with the traits `Decoder` and `Encoder`; for it `PixelDescription` has `with_size`, `with_samples`
+  and `with_cell`. The library has one codec so far, `EncapsulatedUncompressed` for Encapsulated
+  Uncompressed Explicit VR Little Endian (1.2.840.10008.1.2.1.98); a frame in another compressed
+  transfer syntax is a `CodecError::NoDecoder` (#684).
 - **deid:** `PixelDataDeclaration::of` tells which images to look at, since the library does not look
   at pixel data: whether a data set holds any, and what it declares of burned-in annotation
   (0028,0301) and of recognizable visual features (0028,0302): `Some(true)` for `YES`,
