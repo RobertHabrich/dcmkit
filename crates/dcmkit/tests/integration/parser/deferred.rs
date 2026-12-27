@@ -508,6 +508,73 @@ fn a_large_encapsulated_file_costs_its_item_headers_only() {
     assert!(counted < offset(bytes.len()) / 2, "{counted}");
 }
 
+/// Records the position of every byte read through it.
+struct Recording {
+    inner: Cursor<Vec<u8>>,
+    positions: Vec<u64>,
+}
+
+impl Read for Recording {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let start = self.inner.position();
+        let read = self.inner.read(buf)?;
+        self.positions.extend(start..start + offset(read));
+        Ok(read)
+    }
+}
+
+impl Seek for Recording {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
+#[test]
+fn one_frame_costs_the_offset_table_and_its_own_fragments() {
+    // Covers: REQ-OBJ-0010, REQ-PARSE-0013
+    // Frames of two, three and one fragments.
+    let fragments: Vec<Vec<u8>> = [100, 60, 80, 2, 40, 90]
+        .into_iter()
+        .zip(1_u8..)
+        .map(|(len, byte)| vec![byte; len])
+        .collect();
+    let table = vec![0, 176, 322];
+    let set = set_of([DataElement::encapsulated_pixel_data(
+        EncapsulatedPixelData::new(table.clone(), fragments.clone()),
+    )]);
+    let bytes = part10(jpeg(), &encoded(&set, jpeg(), SequenceLength::Defined));
+
+    let read = read_file_from(&mut Cursor::new(&bytes), deferring(1024)).expect("reads");
+    let pixels = read.dataset.get(tags::PIXEL_DATA).expect("present");
+    let Value::DeferredEncapsulated(pixels) = &pixels.value else {
+        panic!("{pixels:?}")
+    };
+
+    let mut source = Recording {
+        inner: Cursor::new(bytes),
+        positions: Vec::new(),
+    };
+    let loaded_table = pixels.load_offset_table(&mut source).expect("reads");
+    assert_eq!(loaded_table, table);
+    let frames = pixels.frames(&loaded_table, None).expect("a valid table");
+    assert_eq!(frames.len(), 3);
+    let frame: Vec<Vec<u8>> = frames
+        .get(1)
+        .expect("the second of three")
+        .iter()
+        .map(|fragment| fragment.read_from(&mut source).expect("reads"))
+        .collect();
+    assert_eq!(frame, fragments[2..5]);
+
+    let expected: Vec<u64> = [pixels.offset_table]
+        .iter()
+        .chain(&pixels.fragments[2..5])
+        .flat_map(|range| range.offset..range.offset + u64::from(range.length))
+        .collect();
+    assert_eq!(expected.len(), 12 + 80 + 2 + 40);
+    assert_eq!(source.positions, expected, "read, and nothing else");
+}
+
 #[test]
 fn offsets_beyond_4_gib_work() {
     // Covers: REQ-PARSE-0013

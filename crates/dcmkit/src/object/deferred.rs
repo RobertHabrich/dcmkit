@@ -6,6 +6,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use crate::encoding::ByteOrder;
 
 use crate::object::encapsulated::EncapsulatedPixelData;
+use crate::object::frames::{FrameError, Frames};
 
 /// The most bytes [`ByteRange::read_from`] reserves before the source has delivered any: a length
 /// may be stale or hostile, so memory follows what the source actually holds.
@@ -150,6 +151,71 @@ impl DeferredPixelData {
             .chunks_exact(4)
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect())
+    }
+
+    /// Where the fragments of every frame are, by the rules [`Frames`] states, so that a frame can
+    /// be read without the others. Nothing is read for it.
+    ///
+    /// `offset_table` is what [`load_offset_table`](Self::load_offset_table) returned.
+    /// `number_of_frames` is the value of Number of Frames (0028,0008), which counts only when the
+    /// offset table is empty. `None` means that the data set has none, not that its value cannot
+    /// be read: without a table, all fragments are then one frame. The frames are those that
+    /// [`EncapsulatedPixelData::frames`] finds once everything is loaded.
+    ///
+    /// # Errors
+    /// [`FrameError::BasicOffsetTableLength`] when `offset_table` does not have the length
+    /// recorded in [`offset_table`](Self::offset_table), as when it was not loaded, and the other
+    /// [`FrameError`]s when the frame boundaries cannot be determined.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit::object::{ByteRange, DeferredPixelData};
+    /// use std::io::Cursor;
+    ///
+    /// // A Basic Offset Table of two frames, and three fragments, each after its item's tag and
+    /// // length: the first frame has two of them.
+    /// let mut source = Vec::new();
+    /// for item in [&[0, 0, 0, 0, 20, 0, 0, 0][..], &[1, 2], &[3, 4], &[5, 6]] {
+    ///     source.extend([0xFE, 0xFF, 0x00, 0xE0, item.len() as u8, 0, 0, 0]);
+    ///     source.extend(item);
+    /// }
+    /// let mut source = Cursor::new(source);
+    /// // What a reader records of it:
+    /// let pixels = DeferredPixelData::new(
+    ///     ByteRange { offset: 8, length: 8 },
+    ///     [24, 34, 44].map(|offset| ByteRange { offset, length: 2 }).to_vec(),
+    /// );
+    ///
+    /// let offset_table = pixels.load_offset_table(&mut source)?;
+    /// let frames = pixels.frames(&offset_table, None)?;
+    /// assert_eq!(frames.len(), 2);
+    ///
+    /// let mut frame = Vec::new();
+    /// for fragment in frames.get(0).expect("there are two frames") {
+    ///     frame.extend(fragment.read_from(&mut source)?);
+    /// }
+    /// assert_eq!(frame, [1, 2, 3, 4]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn frames(
+        &self,
+        offset_table: &[u32],
+        number_of_frames: Option<usize>,
+    ) -> Result<Frames<'_, ByteRange>, FrameError> {
+        let recorded = self.offset_table.length;
+        let whole_entries = recorded.is_multiple_of(4);
+        if !whole_entries || u64::try_from(offset_table.len()) != Ok(u64::from(recorded / 4)) {
+            return Err(FrameError::BasicOffsetTableLength {
+                recorded,
+                entries: offset_table.len(),
+            });
+        }
+        Frames::find(
+            &self.fragments,
+            |fragment| u64::from(fragment.length),
+            offset_table,
+            number_of_frames,
+        )
     }
 
     /// Reads the offset table and every fragment from `source`: the value an eager read gives.
