@@ -20,7 +20,7 @@ following three (through MVP) have one epic issue each plus `draft` requirements
 load-bearing behaviors; everything after MVP is narrative only and is decomposed when it comes
 into range.
 
-## Where we are (2026-12-26)
+## Where we are (2026-12-27)
 
 | Milestone | State |
 |---|---|
@@ -29,14 +29,15 @@ into range.
 | 0.3 — Validate and de-identify | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-15, tagged `v0.3.0` |
 | 0.4 — Network foundation | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-17, tagged `v0.4.0` |
 | 0.5 — Storage services (MVP) | published on crates.io 2026-12-25; 0.5.1 of 2026-12-26 is the first release with prebuilt binaries and closes a gap in de-identification; GitHub milestone open for #218 and the epic #49 |
-| 0.6 – 1.0 | not started; 0.6 (#679) and 0.7 (#835) decomposed into issues, 0.8 – 1.0 issues as they came up |
+| 0.6 — Pixel data and codecs | started (#679): the module `codecs` describes pixel data and gives the frames of uncompressed Pixel Data; compressed data is not decoded yet |
+| 0.7 – 1.0 | not started; 0.7 (#835) decomposed into issues, 0.8 – 1.0 issues as they came up |
 
 Tags: `v0.1.0`, `v0.2.0`, `v0.3.0` and `v0.4.0` mark the commits that completed them.
 `dcmkit` and `dcmkit-cli` are on crates.io from 0.5.0 on
 ([process/releasing.md](process/releasing.md)).
 
-Requirements: 87 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented ones),
-and 27 draft (pixel data, codecs, transcoding while sending, `encapsulate` and `render` for 0.6; the
+Requirements: 89 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented ones),
+and 25 draft (pixel data, codecs, transcoding while sending, `encapsulate` and `render` for 0.6; the
 browser tools and `deidentify` for 0.7; TLS and the conformance statement for 1.0). The library reads and writes the
 uncompressed transfer syntaxes, edits values in place, encodes and decodes the DICOM JSON Model,
 reads and writes DICOMDIRs, validates against the IOD tables of PS3.3, and de-identifies by the
