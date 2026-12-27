@@ -275,8 +275,9 @@ taken with `transcode` and `WriteOptions::pass_through()` to each of the other t
 - An explicit-VR file through Implicit VR must keep tags, order and value bytes at every depth, and
   be byte-identical from the second trip on. A VR may change only to what the reader assigns with
   none to go on (`implicit_vr`). Coming out of Implicit VR into an explicit syntax, it may also take
-  one of `transcode`'s two refinements: SS for a dictionary `US or SS` by the nearest enclosing Pixel
-  Representation, and the long-form VR a multi-VR entry lists for a value over 65534 bytes.
+  one of `transcode`'s three refinements: SS for a dictionary `US or SS` by the nearest enclosing
+  Pixel Representation, and, for a value over 65534 bytes, the long-form VR a multi-VR entry lists,
+  or UN where the entry lists none (PS3.5 §6.2.2).
 - A file holding a Directory Record Sequence, or whose File Meta Information names the Media
   Storage Directory Storage SOP Class, must be refused any other syntax: its offsets are byte
   offsets.
