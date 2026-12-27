@@ -13,11 +13,12 @@ use dcmkit::encoding::{
 };
 use dcmkit::object::{
     ByteRange, DataElement, Dataset, DeferredPixelData, DeferredValue, DicomFile,
-    EncapsulatedPixelData, FileMeta, Value,
+    EncapsulatedPixelData, FileMeta, TagPath, Value,
 };
 use dcmkit::parser::{
-    DirectoryOffsetProblem, Implementation, ReadOptions, TranscodeError, WriteError, WriteOptions,
-    read_file, read_file_from, read_file_with, transcode, transcode_dataset, write_file,
+    DirectoryOffsetProblem, IllegalReason, Implementation, ReadOptions, TranscodeError, WriteError,
+    WriteOptions, WriteWarningKind, Written, encode_dataset, read_file, read_file_from,
+    read_file_with, transcode, transcode_dataset, write_file,
 };
 use proptest::prelude::*;
 
@@ -752,33 +753,457 @@ fn a_long_value_takes_the_vr_it_lists_with_a_long_length_form() {
     }
 }
 
+// ---- UN for a long value ----
+
+/// The longest value of a VR with a 16-bit length field (PS3.5 §6.2.2).
+const LONGEST: usize = 65_534;
+
+/// `len` bytes that differ from their neighbors, so that a swap shows; none is a NUL or a space.
+/// Copied by the block rather than computed byte by byte, which takes seconds under Miri.
+fn long_value(len: usize) -> Vec<u8> {
+    let mut value = b"ABCDEFGHIJKLMNOPQRSTUVW".repeat(len.div_ceil(23));
+    value.truncate(len);
+    value
+}
+
+/// The cases of a test of long values: `all`, or `miri`, which has to do under Miri. A value here
+/// takes 64 KiB, since the limit is what is tested, so the number of them is what can shrink.
+fn sized<'c, T>(all: &'c [T], miri: &'c [T]) -> &'c [T] {
+    if cfg!(miri) { miri } else { all }
+}
+
+/// A Relabelled warning as the tests compare it: at `tag` in the items `items`, the VR it had.
+fn relabelled(items: &[(Tag, usize)], tag: Tag, vr: Vr) -> (TagPath, WriteWarningKind) {
+    let path = TagPath::from_element_path(items, tag);
+    (path, WriteWarningKind::Relabelled { vr })
+}
+
+/// The warnings of `written`, as the tests compare them.
+fn noted(written: &Written) -> Vec<(TagPath, WriteWarningKind)> {
+    written
+        .warnings
+        .iter()
+        .map(|warning| (warning.path.clone(), warning.kind))
+        .collect()
+}
+
+/// `set`, read from Implicit VR, converted to `to` by both functions, which have to agree on the
+/// data set and on the warnings.
+fn from_implicit(
+    set: &Dataset<'static>,
+    to: TransferSyntax,
+    options: WriteOptions,
+) -> Result<Written, TranscodeError> {
+    let whole = transcode(&declared(IMPLICIT, set.clone()), to, options);
+    let bare = transcode_dataset(set, IMPLICIT, to, options);
+    match (&whole, &bare) {
+        (Ok(whole), Ok(bare)) => {
+            assert_eq!(whole.bytes[meta_end(&whole.bytes)..], bare.bytes, "{to:?}");
+            assert_eq!(whole.warnings, bare.warnings, "{to:?}");
+        }
+        (whole, bare) => assert_eq!(whole, bare, "{to:?}"),
+    }
+    whole
+}
+
+/// The refusal of a value of `length` bytes and VR `vr`.
+fn too_long(vr: &'static str, length: usize) -> TranscodeError {
+    TranscodeError::Write(WriteError::Encode(EncodeError::ValueTooLong { vr, length }))
+}
+
 #[test]
-fn a_long_value_with_no_long_form_to_take_is_refused() {
+fn a_long_value_with_no_long_form_to_take_is_written_as_un() {
     // Covers: REQ-PARSE-0010
     // US or SS lists no long form; a single short-form VR has nothing else to go to.
-    for (tag, vr) in [
-        (tags::SMALLEST_IMAGE_PIXEL_VALUE, "US"),
-        (tags::PATIENT_NAME, "PN"),
-    ] {
-        let set = instance([bytes(tag, implicit_vr(tag), vec![0x41; 65_536])]);
-        let read = read_file(&file_in(IMPLICIT, &set))
-            .expect("reads")
-            .into_owned();
-        for to in WITH_VRS {
-            assert_eq!(
-                transcode(&read, to, PASS).map(|written| written.bytes),
-                Err(TranscodeError::Write(WriteError::Encode(
-                    EncodeError::ValueTooLong { vr, length: 65_536 }
-                ))),
-                "{tag} to {to:?}"
-            );
+    let elements = [
+        (tags::SMALLEST_IMAGE_PIXEL_VALUE, Vr::Us),
+        (tags::SELECTOR_AT_VALUE, Vr::At),
+        (tags::SELECTOR_FD_VALUE, Vr::Fd),
+        (tags::PATIENT_NAME, Vr::Pn),
+        (tags::SELECTOR_DS_VALUE, Vr::Ds),
+        (PATIENT_GROUP_LENGTH, Vr::Ul),
+    ];
+    for &(tag, vr) in sized(&elements, &elements[..1]) {
+        let fits = instance([bytes(tag, vr, long_value(LONGEST))]);
+        let long = instance([bytes(tag, vr, long_value(LONGEST + 2))]);
+        for &to in sized(&WITH_VRS, &[BIG_ENDIAN]) {
+            // Swapping 32767 words three times takes a minute under Miri; the test of the length
+            // that counts has a value that fits there.
+            if !cfg!(miri) {
+                let written = from_implicit(&fits, to, PASS).expect("converts");
+                assert_eq!(noted(&written), [], "{tag} to {to:?}");
+                let read = read_file(&written.bytes).expect("reads");
+                assert_eq!(read.dataset.get(tag).expect("present").vr, vr);
+            }
+
+            let written = from_implicit(&long, to, PASS).expect("converts");
+            assert_eq!(noted(&written), [relabelled(&[], tag, vr)], "{to:?}");
+            let read = read_file(&written.bytes).expect("reads");
+            let element = read.dataset.get(tag).expect("present");
+            assert_eq!(element.vr, Vr::Un, "{tag} to {to:?}");
+            assert_eq!(element.value_bytes(), Some(&long_value(LONGEST + 2)[..]));
+
+            // On the wire, last in the data set: a 32-bit length, and the value little endian in
+            // any target.
+            let (group, number) = (tag.group, tag.element);
+            let mut wire = Vec::new();
+            if to == BIG_ENDIAN {
+                wire.extend(group.to_be_bytes());
+                wire.extend(number.to_be_bytes());
+                wire.extend([b'U', b'N', 0, 0, 0x00, 0x01, 0x00, 0x00]);
+            } else {
+                wire.extend(group.to_le_bytes());
+                wire.extend(number.to_le_bytes());
+                wire.extend([b'U', b'N', 0, 0, 0x00, 0x00, 0x01, 0x00]);
+            }
+            wire.extend(long_value(LONGEST + 2));
+            let out = encoded(&written.bytes, to);
+            assert!(out.ends_with(&wire), "{tag}, {to:?}");
+
+            // And home again, byte for byte.
+            let file = file_in(IMPLICIT, &long);
+            assert_eq!(trip(&file, IMPLICIT, to), file, "{tag} by {to:?}");
         }
         // Implicit VR has 32 bits of length for it.
-        assert!(
-            transcode(&read, IMPLICIT, PASS)
-                .map(|written| written.bytes)
-                .is_ok()
+        let written = from_implicit(&long, IMPLICIT, PASS).expect("converts");
+        assert_eq!(noted(&written), []);
+    }
+}
+
+#[test]
+fn the_vr_reported_is_the_one_that_would_have_been_written() {
+    // Covers: REQ-PARSE-0010
+    let tag = tags::SMALLEST_IMAGE_PIXEL_VALUE;
+    let long = bytes(tag, Vr::Us, long_value(LONGEST + 2));
+    let sequence = tags::REFERENCED_IMAGE_SEQUENCE;
+    let set = instance([
+        pixel_representation(1),
+        long.clone(),
+        DataElement::sequence(sequence, vec![set_of([long])]),
+    ]);
+    let written = from_implicit(&set, EXPLICIT, PASS).expect("converts");
+    assert_eq!(
+        noted(&written),
+        [
+            relabelled(&[(sequence, 0)], tag, Vr::Ss),
+            relabelled(&[], tag, Vr::Ss)
+        ]
+    );
+    assert_eq!(
+        written.warnings[1].to_string(),
+        "(0028,0106): relabelled: VR SS written as UN, its value being longer than 65534 bytes \
+         (PS3.5 §6.2.2)"
+    );
+}
+
+#[test]
+fn the_length_that_counts_is_the_one_padded_as_its_own_vr() {
+    // Covers: REQ-PARSE-0010
+    let elements = [
+        (tags::PATIENT_NAME, Vr::Pn, b' '),
+        (tags::SOP_INSTANCE_UID, Vr::Ui, 0),
+    ];
+    for &(tag, vr, pad) in sized(&elements, &elements[..1]) {
+        for (len, expected) in [
+            (LONGEST - 1, vr),
+            (LONGEST, vr),
+            (LONGEST + 1, Vr::Un),
+            (LONGEST + 2, Vr::Un),
+        ] {
+            let set = set_of([bytes(tag, vr, long_value(len))]);
+            let straight = transcode_dataset(&set, IMPLICIT, IMPLICIT, PASS).expect("converts");
+            for &to in sized(&WITH_VRS, &[EXPLICIT]) {
+                let written = transcode_dataset(&set, IMPLICIT, to, PASS).expect("converts");
+                let why = format!("{len} bytes of {vr} to {to:?}");
+                // Behind a File Meta Information of its own, whose UIDs are short.
+                let mut file = file_in(to, &instance([]));
+                file.truncate(meta_end(&file));
+                file.extend_from_slice(&written.bytes);
+                let read = read_file(&file).expect("reads");
+                let element = read.dataset.get(tag).expect("present");
+                assert_eq!(element.vr, expected, "{why}");
+                assert_eq!(written.warnings.len(), usize::from(expected == Vr::Un));
+                let mut value = long_value(len);
+                if len % 2 == 1 {
+                    value.push(pad);
+                }
+                assert_eq!(element.value_bytes(), Some(&value[..]), "{why}");
+                let back = transcode_dataset(&read.dataset, to, IMPLICIT, PASS).expect("back");
+                assert_eq!(back.bytes, straight.bytes, "{why}");
+            }
+        }
+    }
+    // No padding byte: not made even as a UN would be.
+    let set = instance([bytes(tags::ROWS, Vr::Us, long_value(LONGEST + 1))]);
+    for &to in sized(&ALL, &[EXPLICIT]) {
+        assert_eq!(
+            from_implicit(&set, to, PASS),
+            Err(TranscodeError::Write(WriteError::Encode(
+                EncodeError::OddLengthValue {
+                    vr: "US",
+                    length: LONGEST + 1
+                }
+            ))),
+            "{to:?}"
         );
+    }
+}
+
+#[test]
+fn the_lengths_around_a_relabelled_element_count_its_long_header() {
+    // Covers: REQ-PARSE-0010
+    let long = LONGEST + 2;
+    let ds = || bytes(tags::SELECTOR_DS_VALUE, Vr::Ds, long_value(long));
+    let group = || {
+        [
+            group_length(SELECTOR_GROUP_LENGTH, 1),
+            ds(),
+            bytes(tags::SELECTOR_US_VALUE, Vr::Us, vec![5, 6]),
+        ]
+    };
+    let (outer, inner) = (
+        tags::REFERENCED_SERIES_SEQUENCE,
+        tags::REFERENCED_IMAGE_SEQUENCE,
+    );
+    let depth_one = set_of(
+        group()
+            .into_iter()
+            .chain([DataElement::sequence(inner, vec![set_of(group())]), rows()]),
+    );
+    let set = instance(
+        group()
+            .into_iter()
+            .chain([DataElement::sequence(outer, vec![set_of([]), depth_one])]),
+    );
+    let explicit = u32::try_from((12 + long) + (8 + 2)).expect("fits");
+    let implicit = u32::try_from((8 + long) + (8 + 2)).expect("fits");
+    let forms = [SequenceLength::Defined, SequenceLength::Undefined];
+    for &form in sized(&forms, &forms[..1]) {
+        let encoding = EncodeOptions::new().with_sequence_length(form);
+        let options = WriteOptions::new().with_encoding(encoding);
+        for &to in sized(&ALL, &[BIG_ENDIAN]) {
+            let written = from_implicit(&set, to, options).expect("converts");
+            // It reads back only if the lengths of the sequences and items hold.
+            let read = read_file(&written.bytes).expect("reads");
+            let one = read.dataset.item(outer, 1).expect("depth one");
+            let two = one.item(inner, 0).expect("depth two");
+            let expected = if to.is_explicit_vr() {
+                explicit
+            } else {
+                implicit
+            };
+            for at in [&read.dataset, one, two] {
+                assert_eq!(declared_group_length(at, SELECTOR_GROUP_LENGTH), expected);
+            }
+            assert_same_but_group_lengths(&set, &read.dataset);
+            let paths = [
+                relabelled(&[(outer, 1), (inner, 0)], tags::SELECTOR_DS_VALUE, Vr::Ds),
+                relabelled(&[(outer, 1)], tags::SELECTOR_DS_VALUE, Vr::Ds),
+                relabelled(&[], tags::SELECTOR_DS_VALUE, Vr::Ds),
+            ];
+            let paths = if to.is_explicit_vr() { &paths[..] } else { &[] };
+            assert_eq!(noted(&written), paths, "{form:?} to {to:?}");
+        }
+    }
+}
+
+/// Asserts that `theirs` and `ours` hold the same tags and values, Group Lengths not compared.
+fn assert_same_but_group_lengths(theirs: &Dataset<'_>, ours: &Dataset<'_>) {
+    assert_eq!(theirs.iter().count(), ours.iter().count());
+    for (a, b) in theirs.iter().zip(ours) {
+        assert_eq!(a.tag, b.tag);
+        match (a.items(), b.items()) {
+            (Some(x), Some(y)) => {
+                assert_eq!(x.len(), y.len(), "{}", a.tag);
+                for (x, y) in x.iter().zip(y) {
+                    assert_same_but_group_lengths(x, y);
+                }
+            }
+            _ if a.tag.is_group_length() => {}
+            _ => assert!(a.value_bytes() == b.value_bytes(), "{}", a.tag),
+        }
+    }
+}
+
+#[test]
+fn a_long_value_in_the_items_of_a_un_stays_as_it_is() {
+    // Covers: REQ-PARSE-0010
+    // They are Implicit VR in any target, with 32 bits of length (PS3.5 §6.2.2), also in a
+    // sequence inside.
+    let long = || bytes(tags::PATIENT_NAME, Vr::Pn, long_value(LONGEST + 2));
+    let item = set_of([long(), nested(long())]);
+    let set = instance([DataElement::new(
+        PRIVATE_SEQUENCE,
+        Vr::Un,
+        Value::Sequence(vec![item]),
+    )]);
+    for &to in sized(&ALL, &[BIG_ENDIAN]) {
+        let written = from_implicit(&set, to, PASS).expect("converts");
+        assert_eq!(noted(&written), [], "{to:?}");
+        let read = read_file(&written.bytes).expect("reads");
+        let item = read.dataset.item(PRIVATE_SEQUENCE, 0).expect("the item");
+        let element = item.get(tags::PATIENT_NAME).expect("present");
+        assert_eq!(element.vr, Vr::Pn, "{to:?}");
+        assert_same_values(&set, &read.dataset);
+    }
+}
+
+#[test]
+fn a_long_value_of_a_long_form_vr_is_not_reported() {
+    // Covers: REQ-PARSE-0010
+    // UN from the read, for a private and an unknown tag, and the long form the dictionary lists.
+    let long = |tag| bytes(tag, implicit_vr(tag), long_value(LONGEST + 2));
+    let set = instance([
+        long(PRIVATE_VALUE),
+        long(Tag::new(0x0008, 0x0002)),
+        long(tags::LUT_DATA),
+        long(tags::PIXEL_DATA),
+    ]);
+    for &to in sized(&ALL, &[EXPLICIT]) {
+        let written = from_implicit(&set, to, PASS).expect("converts");
+        assert_eq!(noted(&written), [], "{to:?}");
+    }
+}
+
+#[test]
+fn a_long_value_that_may_not_be_un_is_refused() {
+    // Covers: REQ-PARSE-0010
+    // PS3.5 §6.2.2: no Private Creator, and nothing of group 0002.
+    let length = LONGEST + 2;
+    let creator = bytes(PRIVATE_CREATOR, Vr::Lo, long_value(length));
+    let meta = bytes(tags::TRANSFER_SYNTAX_UID, Vr::Ui, long_value(length));
+    for &to in sized(&WITH_VRS, &[EXPLICIT]) {
+        for (element, vr) in [(&creator, "LO"), (&meta, "UI")] {
+            for set in [
+                instance([element.clone()]),
+                instance([nested(element.clone())]),
+            ] {
+                assert_eq!(
+                    from_implicit(&set, to, PASS),
+                    Err(too_long(vr, length)),
+                    "{to:?}"
+                );
+            }
+        }
+        // A VR the caller set, where the dictionary lists a long form: not a case of §6.2.2.
+        let set = instance([bytes(tags::LUT_DATA, Vr::Ss, long_value(length))]);
+        assert_eq!(from_implicit(&set, to, PASS), Err(too_long("SS", length)));
+    }
+    // In Implicit VR each has its 32-bit length.
+    let set = instance([creator, meta]);
+    assert!(from_implicit(&set, IMPLICIT, PASS).is_ok());
+}
+
+#[test]
+fn a_long_value_not_from_implicit_vr_is_refused() {
+    // Covers: REQ-PARSE-0010
+    let length = LONGEST + 2;
+    let set = instance([bytes(tags::PATIENT_NAME, Vr::Pn, long_value(length))]);
+    for &from in sized(&WITH_VRS, &[EXPLICIT]) {
+        for &to in sized(&WITH_VRS, &[EXPLICIT]) {
+            assert_eq!(
+                transcode(&declared(from, set.clone()), to, PASS),
+                Err(too_long("PN", length)),
+                "{from:?} to {to:?}"
+            );
+            assert_eq!(
+                transcode_dataset(&set, from, to, PASS),
+                Err(too_long("PN", length)),
+                "{from:?} to {to:?}"
+            );
+        }
+    }
+    // The plain writers write what the data set says, wherever it is from.
+    let refused = EncodeError::ValueTooLong { vr: "PN", length };
+    let file = declared(IMPLICIT, set.clone());
+    for &to in sized(&WITH_VRS, &[EXPLICIT]) {
+        assert_eq!(
+            write_file(&file, to, PASS),
+            Err(WriteError::Encode(refused.clone()))
+        );
+        assert_eq!(
+            encode_dataset(&set, to, EncodeOptions::new(), &mut Vec::new()),
+            Err(refused.clone())
+        );
+    }
+}
+
+#[test]
+fn relabelled_and_illegal_elements_are_reported_in_the_order_of_the_data_set() {
+    // Covers: REQ-PARSE-0010
+    let long = |tag, vr| bytes(tag, vr, long_value(LONGEST + 2));
+    let (odd, odd_sequence) = (Tag::new(0x0003, 0x0010), Tag::new(0x0003, 0x0020));
+    let sequence = tags::REFERENCED_IMAGE_SEQUENCE;
+    let name = tags::PATIENT_NAME;
+    let set = instance([
+        long(tags::AFFECTED_SOP_CLASS_UID, Vr::Ui),
+        bytes(odd, Vr::Lo, *b"ODD "),
+        // An illegal element in an illegal one goes where that goes, and is not reported.
+        DataElement::sequence(
+            odd_sequence,
+            vec![set_of([bytes(odd, Vr::Lo, *b"ODD "), long(name, Vr::Pn)])],
+        ),
+        DataElement::sequence(
+            sequence,
+            vec![set_of([
+                bytes(odd, Vr::Lo, *b"ODD "),
+                long(name, Vr::Pn),
+                long(tags::SELECTOR_DS_VALUE, Vr::Ds),
+            ])],
+        ),
+        long(name, Vr::Pn),
+    ]);
+    let illegal = |items: &[(Tag, usize)], tag, kind: fn(IllegalReason) -> WriteWarningKind| {
+        let reason = IllegalReason::of(tag).expect("illegal");
+        (TagPath::from_element_path(items, tag), kind(reason))
+    };
+    let command = tags::AFFECTED_SOP_CLASS_UID;
+    let item = [(sequence, 0)];
+    for &to in sized(&WITH_VRS, &[EXPLICIT]) {
+        let kept = WriteWarningKind::Kept;
+        assert_eq!(
+            noted(&from_implicit(&set, to, PASS).expect("converts")),
+            [
+                illegal(&[], command, kept),
+                relabelled(&[], command, Vr::Ui),
+                illegal(&[], odd, kept),
+                illegal(&[], odd_sequence, kept),
+                relabelled(&[(odd_sequence, 0)], name, Vr::Pn),
+                illegal(&item, odd, kept),
+                relabelled(&item, name, Vr::Pn),
+                relabelled(&item, tags::SELECTOR_DS_VALUE, Vr::Ds),
+                relabelled(&[], name, Vr::Pn),
+            ],
+            "kept, to {to:?}"
+        );
+        let dropped = WriteWarningKind::Dropped;
+        assert_eq!(
+            noted(&from_implicit(&set, to, WriteOptions::new()).expect("converts")),
+            [
+                illegal(&[], command, dropped),
+                illegal(&[], odd, dropped),
+                illegal(&[], odd_sequence, dropped),
+                illegal(&item, odd, dropped),
+                relabelled(&item, name, Vr::Pn),
+                relabelled(&item, tags::SELECTOR_DS_VALUE, Vr::Ds),
+                relabelled(&[], name, Vr::Pn),
+            ],
+            "dropped, to {to:?}"
+        );
+    }
+}
+
+#[test]
+fn a_long_un_goes_through_implicit_vr_and_back() {
+    // Covers: REQ-PARSE-0010
+    let set = instance([
+        bytes(tags::PATIENT_NAME, Vr::Un, long_value(LONGEST + 2)),
+        bytes(tags::SELECTOR_US_VALUE, Vr::Un, long_value(LONGEST + 2)),
+    ]);
+    for &from in sized(&WITH_VRS, &[BIG_ENDIAN]) {
+        let file = file_in(from, &set);
+        let back = trip(&file, from, IMPLICIT);
+        assert_eq!(encoded(&back, from), encoded(&file, from), "{from:?}");
     }
 }
 
@@ -1867,6 +2292,60 @@ fn a_bare_data_set_is_refused_as_a_file_is() {
     );
     // A bare data set needs no SOP UIDs: it has no File Meta Information to copy them into.
     assert!(transcode_dataset(&set_of([rows()]), EXPLICIT, IMPLICIT, PASS).is_ok());
+}
+
+/// A value around the 65534 bytes a 16-bit length holds, of whole units of its VR, under a real
+/// dictionary tag with that VR alone.
+fn around_the_limit() -> impl Strategy<Value = DataElement<'static>> {
+    let elements = [
+        (tags::PATIENT_NAME, 1),
+        (tags::SELECTOR_DS_VALUE, 1),
+        (tags::SELECTOR_US_VALUE, 2),
+        (tags::SELECTOR_AT_VALUE, 4),
+        (tags::SELECTOR_FD_VALUE, 8),
+        (tags::SELECTOR_OW_VALUE, 2),
+        (tags::SELECTOR_UT_VALUE, 1),
+    ];
+    (prop::sample::select(elements.to_vec()), 0..5_usize).prop_map(|((tag, width), more)| {
+        let units = (LONGEST - 3).div_ceil(width) + more;
+        bytes(tag, implicit_vr(tag), long_value(units * width))
+    })
+}
+
+proptest! {
+    // Each value takes 64 KiB, and has to: the limit is what is tested. Few under Miri, then.
+    #![proptest_config(dcmkit_test_support::proptest_config(64, 1))]
+
+    #[test]
+    fn values_around_the_limit_come_back_from_any_explicit_syntax(
+        // Covers: REQ-PARSE-0010
+        top in proptest::collection::vec(around_the_limit(), 1..3),
+        item in proptest::collection::vec(around_the_limit(), 0..2),
+        form in length_form(),
+    ) {
+        let mut set = instance(top);
+        set.insert(group_length(SELECTOR_GROUP_LENGTH, 0));
+        set.insert(
+            DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![set_of(item)])
+                .with_sequence_length(Some(form)),
+        );
+        let straight = from_implicit(&set, IMPLICIT, PASS).expect("converts").bytes;
+        for &to in sized(&WITH_VRS, &[BIG_ENDIAN]) {
+            let written = from_implicit(&set, to, PASS).expect("converts");
+            prop_assert!(there(&written.bytes, IMPLICIT) == straight, "{:?}", to);
+
+            // One warning for each UN, and only for those: none was one before.
+            let read = read_file(&written.bytes).expect("reads");
+            let item = read.dataset.item(tags::REFERENCED_IMAGE_SEQUENCE, 0).expect("the item");
+            let un = read.dataset.iter().chain(item).filter(|e| e.vr == Vr::Un);
+            let mut long = 0;
+            for element in un {
+                prop_assert!(element.value_bytes().expect("bytes").len() > LONGEST);
+                long += 1;
+            }
+            prop_assert_eq!(written.warnings.len(), long, "{:?}", to);
+        }
+    }
 }
 
 proptest! {

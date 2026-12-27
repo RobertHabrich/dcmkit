@@ -117,9 +117,10 @@ pub enum ConvertError {
     #[error("the data set does not decode in its transfer syntax: {0}")]
     Decode(#[source] ParseError),
 
-    /// It decodes, but cannot be encoded in the other transfer syntax: a value too long for the
-    /// 16-bit length of its VR there, or a sequence Implicit VR cannot carry, for example
-    /// ([`transcode_dataset`](crate::parser::transcode_dataset)).
+    /// It decodes, but cannot be encoded in the other transfer syntax: a sequence Implicit VR
+    /// cannot carry, or a Private Creator too long for its 16-bit length in Explicit VR, for example
+    /// ([`transcode_dataset`](crate::parser::transcode_dataset)). Another value too long for that
+    /// length is no such case: it is sent with VR UN (PS3.5 §6.2.2).
     #[error("the data set cannot be encoded: {0}")]
     Encode(#[source] TranscodeError),
 }

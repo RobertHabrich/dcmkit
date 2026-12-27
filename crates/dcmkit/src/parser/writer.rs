@@ -1,6 +1,7 @@
 //! Encoding an in-memory data set back to a byte stream (PS3.5 §7.1, §7.5, Annex A.4), and a
 //! whole Part-10 file around one (PS3.10 §7.1).
 
+use std::borrow::Cow;
 use std::fmt;
 
 use crate::core::{Tag, Vr};
@@ -303,6 +304,16 @@ pub enum WriteWarningKind {
     /// ([`IllegalElements::Keep`], or a minimal-change edit, which changes nothing it is not
     /// asked to).
     Kept(IllegalReason),
+    /// An element of a data set read from Implicit VR was written with VR UN in an explicit VR
+    /// transfer syntax, since its value is longer than the 65534 bytes the 16-bit length field of
+    /// its VR can hold there, and the dictionary lists no VR for it with a 32-bit one (PS3.5
+    /// §6.2.2). The value is unchanged, and little endian in any transfer syntax. Only
+    /// [`transcode`](crate::parser::transcode) and
+    /// [`transcode_dataset`](crate::parser::transcode_dataset) do this.
+    Relabelled {
+        /// The VR it would have been written with.
+        vr: Vr,
+    },
 }
 
 impl fmt::Display for WriteWarningKind {
@@ -310,6 +321,11 @@ impl fmt::Display for WriteWarningKind {
         match self {
             Self::Dropped(reason) => write!(f, "dropped: {reason}"),
             Self::Kept(reason) => write!(f, "kept: {reason}"),
+            Self::Relabelled { vr } => write!(
+                f,
+                "relabelled: VR {vr} written as UN, its value being longer than \
+                 {MAX_SHORT_FORM_VALUE} bytes (PS3.5 §6.2.2)"
+            ),
         }
     }
 }
@@ -492,7 +508,7 @@ pub(in crate::parser) fn write_file_with(
     } else {
         append_dataset(&file.dataset, transfer_syntax, encoder, links, &mut out)?;
     }
-    let warnings = illegal_warnings(&file.dataset, options.illegal_elements);
+    let warnings = write_warnings(&file.dataset, transfer_syntax, encoder);
     Ok(Written::new(out, warnings))
 }
 
@@ -567,38 +583,77 @@ fn file_meta<'f>(
     Ok(meta)
 }
 
-/// A warning for each element of `dataset`, at any depth, that a stored data set shall not hold,
-/// of the kind `policy` makes it: [`WriteWarningKind::Dropped`] or [`WriteWarningKind::Kept`].
-fn illegal_warnings(dataset: &Dataset<'_>, policy: IllegalElements) -> Vec<WriteWarning> {
-    let kind = match policy {
-        IllegalElements::Drop => WriteWarningKind::Dropped,
-        IllegalElements::Keep => WriteWarningKind::Kept,
-    };
+/// What the caller may want to know of writing `dataset` in `transfer_syntax` with `encoder`, in
+/// the order of the data set, depth first: a [`WriteWarningKind::Dropped`] or
+/// [`WriteWarningKind::Kept`] for each element, at any depth, that a stored data set shall not
+/// hold, and a [`WriteWarningKind::Relabelled`] for each one written as UN for its length.
+fn write_warnings(
+    dataset: &Dataset<'_>,
+    transfer_syntax: TransferSyntax,
+    encoder: Encoder,
+) -> Vec<WriteWarning> {
     let mut warnings = Vec::new();
-    illegal_elements(dataset, &mut Vec::new(), kind, &mut warnings);
+    add_write_warnings(
+        dataset,
+        transfer_syntax,
+        encoder,
+        false,
+        &mut Vec::new(),
+        &mut warnings,
+    );
     warnings
 }
 
-/// Adds to `warnings` one of `kind` for each element of `dataset`, the data set or item at
-/// `path`, that a stored data set shall not hold ([`IllegalReason`]), and for each such element in
-/// its items at any depth, depth first; not for those inside one, which go where it goes.
-fn illegal_elements(
+/// Adds to `warnings` those of [`write_warnings`] for `dataset`, the data set or item at `path`,
+/// written in `transfer_syntax`. `within_illegal` says that it is inside an element that a stored
+/// data set shall not hold and that is kept: those inside one go where it goes, and are not
+/// reported again as such.
+fn add_write_warnings(
     dataset: &Dataset<'_>,
+    transfer_syntax: TransferSyntax,
+    encoder: Encoder,
+    within_illegal: bool,
     path: &mut Vec<PathStep>,
-    kind: fn(IllegalReason) -> WriteWarningKind,
     warnings: &mut Vec<WriteWarning>,
 ) {
+    let encoder = encoder.entering(dataset);
     for element in dataset {
-        if let Some(reason) = IllegalReason::of(element.tag) {
-            path.push(PathStep::element(element.tag));
-            warnings.push(WriteWarning::new(TagPath::new(path.clone()), kind(reason)));
-            path.pop();
-        } else if let Some(items) = element.items() {
-            for (index, item) in items.iter().enumerate() {
-                path.push(PathStep::item(element.tag, index));
-                illegal_elements(item, path, kind, warnings);
-                path.pop();
+        let warning = |path: &[PathStep], kind| {
+            let path = [path, &[PathStep::element(element.tag)]].concat();
+            WriteWarning::new(TagPath::new(path), kind)
+        };
+        let illegal = IllegalReason::of(element.tag);
+        if let Some(reason) = illegal {
+            if encoder.drop_illegal {
+                warnings.push(warning(path, WriteWarningKind::Dropped(reason)));
+                continue;
             }
+            if !within_illegal {
+                warnings.push(warning(path, WriteWarningKind::Kept(reason)));
+            }
+        }
+        match &element.value {
+            Value::Bytes(bytes) => {
+                let vr = encoder.vr_to_write(element.tag, element.vr, bytes.len());
+                if encoder.relabels(element.tag, vr, bytes.len(), transfer_syntax) {
+                    warnings.push(warning(path, WriteWarningKind::Relabelled { vr }));
+                }
+            }
+            Value::Sequence(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    path.push(PathStep::item(element.tag, index));
+                    add_write_warnings(
+                        item,
+                        item_syntax(element.vr, transfer_syntax),
+                        encoder,
+                        within_illegal || illegal.is_some(),
+                        path,
+                        warnings,
+                    );
+                    path.pop();
+                }
+            }
+            Value::Encapsulated(_) | Value::Deferred(_) | Value::DeferredEncapsulated(_) => {}
         }
     }
 }
@@ -740,7 +795,7 @@ pub(in crate::parser) fn write_dataset_with(
     } else {
         encode_elements(dataset, transfer_syntax, encoder, &mut out, None)?;
     }
-    let warnings = illegal_warnings(dataset, options.illegal_elements);
+    let warnings = write_warnings(dataset, transfer_syntax, encoder);
     Ok(Written::new(out, warnings))
 }
 
@@ -951,6 +1006,8 @@ fn check_value_under_sequence_tag(
 /// - The VRs a read of an Implicit VR data set could not know are refined from what else it holds,
 ///   when `implicit_source` says that is where the data set came from: see
 ///   [`Encoder::vr_to_write`].
+/// - From the same source, a value too long for the 16-bit length its VR has in an Explicit VR
+///   frame is written there as UN (PS3.5 §6.2.2): see [`Encoder::relabels`].
 #[derive(Debug, Clone, Copy)]
 pub(in crate::parser) struct Transcoding {
     /// Whether the data set was read from Implicit VR Little Endian.
@@ -1026,6 +1083,27 @@ impl Encoder {
         }
     }
 
+    /// Whether a value of `length` bytes, to be written as `vr` ([`Self::vr_to_write`]) in a frame
+    /// of `transfer_syntax`, is written as UN instead: in a transcode of an Implicit VR data set,
+    /// where the frame is Explicit VR, `vr` has a 16-bit length there that cannot hold the value,
+    /// and the dictionary lists no VR with a 32-bit one (PS3.5 §6.2.2).
+    ///
+    /// UN shall not be used for a Private Creator Data Element, nor for one of group 0002 (PS3.5
+    /// §6.2.2): those are left to be refused as too long.
+    fn relabels(self, tag: Tag, vr: Vr, length: usize, transfer_syntax: TransferSyntax) -> bool {
+        // The limit is even, so an odd length exceeds it if and only if the padded one does.
+        length > MAX_SHORT_FORM_VALUE
+            && self
+                .transcoding
+                .is_some_and(|transcoding| transcoding.implicit_source)
+            && transfer_syntax.is_explicit_vr()
+            && !uses_long_length_form(vr)
+            && !tag.is_private_creator()
+            && tag.group != META_GROUP
+            && !crate::dictionary::get(tag)
+                .is_some_and(|entry| entry.vrs.iter().any(|&vr| uses_long_length_form(vr)))
+    }
+
     /// Whether a sequence element `tag` written in `transfer_syntax` has to take an undefined
     /// length to read back as items: see [`Transcoding`].
     fn closes_by_delimiter(self, tag: Tag, transfer_syntax: TransferSyntax) -> bool {
@@ -1099,11 +1177,15 @@ fn encode_elements(
         match &element.value {
             Value::Bytes(bytes) => {
                 let vr = encoder.vr_to_write(element.tag, element.vr, bytes.len());
-                encode_element(
-                    &RawElement::new(element.tag, vr, &bytes[..]),
-                    transfer_syntax,
-                    out,
-                )?;
+                if encoder.relabels(element.tag, vr, bytes.len(), transfer_syntax) {
+                    encode_as_un(element.tag, vr, bytes, transfer_syntax, out)?;
+                } else {
+                    encode_element(
+                        &RawElement::new(element.tag, vr, &bytes[..]),
+                        transfer_syntax,
+                        out,
+                    )?;
+                }
                 // A 4-byte value ends the element, in any transfer syntax.
                 if let Some(marks) = &mut marks
                     && marks.holder.has_offset(element.tag)
@@ -1166,6 +1248,36 @@ fn encode_elements(
     }
 }
 
+/// Encodes `value`, of VR `vr`, as an element `tag` of VR UN, its bytes as they are, little endian
+/// in any transfer syntax (PS3.5 §6.2.2). An odd-length value is padded as `vr` pads it, not with
+/// UN's NUL, so that it is what an Implicit VR data set would hold.
+///
+/// # Errors
+/// [`EncodeError::OddLengthValue`] if `value` is of odd length and `vr` has no padding byte.
+fn encode_as_un(
+    tag: Tag,
+    vr: Vr,
+    value: &[u8],
+    transfer_syntax: TransferSyntax,
+    out: &mut Vec<u8>,
+) -> Result<(), EncodeError> {
+    let value = match padding_for(vr, value.len())? {
+        // Odd lengths are rare enough, and invalid besides (PS3.5 §7.1.1), to copy for.
+        Some(pad) => Cow::Owned([value, &[pad]].concat()),
+        None => Cow::Borrowed(value),
+    };
+    encode_element(&RawElement::new(tag, Vr::Un, value), transfer_syntax, out)
+}
+
+/// The transfer syntax the items of a sequence of VR `vr`, in a frame of `transfer_syntax`, are
+/// written in: Implicit VR Little Endian for a UN (PS3.5 §6.2.2), else that of the frame.
+fn item_syntax(vr: Vr, transfer_syntax: TransferSyntax) -> TransferSyntax {
+    match vr {
+        Vr::Un => TransferSyntax::ImplicitVrLittleEndian,
+        _ => transfer_syntax,
+    }
+}
+
 /// The form to write a sequence or item in: the one it was read with, if `options` keep read
 /// lengths and it records one, else `options.sequence_length`.
 fn form(read: Option<SequenceLength>, options: EncodeOptions) -> SequenceLength {
@@ -1203,15 +1315,11 @@ fn encode_sequence(
     mut records: Option<&mut Placement>,
 ) -> Result<(), EncodeError> {
     let options = encoder.options;
-    let (item_syntax, length_form) = match vr {
-        Vr::Sq if encoder.closes_by_delimiter(tag, transfer_syntax) => {
-            (transfer_syntax, SequenceLength::Undefined)
-        }
-        Vr::Sq => (transfer_syntax, length_form),
-        Vr::Un => (
-            TransferSyntax::ImplicitVrLittleEndian,
-            SequenceLength::Undefined,
-        ),
+    let item_syntax = item_syntax(vr, transfer_syntax);
+    let length_form = match vr {
+        Vr::Sq if encoder.closes_by_delimiter(tag, transfer_syntax) => SequenceLength::Undefined,
+        Vr::Sq => length_form,
+        Vr::Un => SequenceLength::Undefined,
         other => return Err(EncodeError::NotASequenceVr { vr: other.code() }),
     };
     // An item of a UN sequence has no form but the one it was read with, or undefined: the
