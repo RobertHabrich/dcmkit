@@ -4,7 +4,7 @@
 # SHA-256; nothing here is vendored. `cargo xtask corpus test [--parity]` checks each file
 # against `expect`. Edit by hand; keep entries grouped by source and sorted by path.
 
-schema = 8
+schema = 9
 
 [sources.pydicom]
 repo = "https://github.com/pydicom/pydicom"
@@ -492,7 +492,7 @@ sha256 = "d12583df0cf66146256238b4cada266956a317c0546c7516cb36f56982ce85b2"
 class = "bad"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "An element with an invalid VR (pydicom README)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0103", "V0302", "V0303"], fileset = { refused = "MissingKey", why = "Instance Number (0020,0013) absent or empty: a Type 1 key of the RT DOSE record (PS3.3 §F.5.19)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0103", "V0302", "V0303"], fileset = { refused = "MissingKey", why = "Instance Number (0020,0013) absent or empty: a Type 1 key of the RT DOSE record (PS3.3 §F.5.19)" }, pixels = { error = "Value", why = "Number of Frames (0028,0008) holds a letter, which is no IS (PS3.5 Table 6.2-1)" } }
 
 [[file]]
 id = "pydicom/empty_charset_LEI.dcm"
@@ -594,7 +594,7 @@ sha256 = "5cc694964c10cb02b501f02585909a7f4ef4656c07a89e603d1833629919c5c6"
 class = "bad"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "Elements in group 0001, which is reserved (PS3.5 §7.1), one of them odd-length (PS3.5 §7.1.1)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0001", "V0102", "V0111"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Class UID (0002,0002), by which a directory record references the file (PS3.3 Table F.3-3)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0001", "V0102", "V0111"], fileset = { refused = "NoFileMeta", why = "the File Meta Information has no Media Storage SOP Class UID (0002,0002), by which a directory record references the file (PS3.3 Table F.3-3)" }, pixels = { error = "Missing", why = "Pixel Data (7FE0,0010) without any attribute that describes it" } }
 
 [[file]]
 id = "pydicom/no_meta.dcm"
@@ -2676,7 +2676,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301", "V0302", "V0304"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301", "V0302", "V0304"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) and Photometric Interpretation (0028,0004) absent, both of Type 1 (PS3.3 §C.7.6.3): an ACR-NEMA data set, by its Recognition Code (0008,0010)" } }
 
 [[file]]
 id = "gdcm/CT-MONO2-16-ankle.dcm"
@@ -2761,7 +2761,7 @@ path = "DCMTK_JPEGExt_12Bits.dcm"
 sha256 = "733b4901d663ae4c36a3f9a0f7cf2934912a350d7a0bb384e198360436bee9e1"
 class = "good"
 transfer_syntax = "JPEGExtended12Bit"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" }, pixels = { error = "BitsAllocated", why = "Bits Allocated (0028,0100) is 12, neither 1 nor a multiple of 8 (PS3.5 §8.1.1)" } }
 
 [[file]]
 id = "gdcm/DICOMDIR"
@@ -2919,7 +2919,7 @@ path = "FUJI-ffff-MONO1-J2K.dcm"
 sha256 = "5b8c2675765c368c86b13488d2c9e61d7e7a277a80c5be73898fe33d2a959f1b"
 class = "good"
 transfer_syntax = "JPEG2000Lossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0108"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" }, pixels = { error = "BitsAllocated", why = "Bits Allocated (0028,0100) is 65535, neither 1 nor a multiple of 8 (PS3.5 §8.1.1)" } }
 
 [[file]]
 id = "gdcm/GE_CT_With_Private_compressed-icon.dcm"
@@ -3116,7 +3116,7 @@ sha256 = "ebc4c79229f80a282e181cd05eda436287c89cdec9e66a765e06b278164aa6b7"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "JPEG lossless stream with a non-zero Se (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" }, pixels = { error = "BitsAllocated", why = "Bits Allocated (0028,0100) is 12, neither 1 nor a multiple of 8 (PS3.5 §8.1.1)" } }
 
 [[file]]
 id = "gdcm/JPEGLosslessYBR_FULL_422.dcm"
@@ -3145,7 +3145,7 @@ sha256 = "bc0c378192396b4732ca38a2517ca2f94d8018c8e2f3cabc53b15427b75efcc4"
 class = "bad"
 transfer_syntax = "JPEGBaseline8Bit"
 note = "Empty JPEG stream note (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0102", "V0103", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0102", "V0103", "V0402"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002), Photometric Interpretation (0028,0004), Rows (0028,0010) and Columns (0028,0011) empty, all of Type 1 (PS3.3 §C.7.6.3)" } }
 
 [[file]]
 id = "gdcm/JPEGNote_missing.dcm"
@@ -3155,7 +3155,7 @@ sha256 = "a5a2c2ec542827d71b7cb9bd6cfe24b86af6d9f5bbea59fd571ce21bb7c26c67"
 class = "bad"
 transfer_syntax = "JPEGBaseline8Bit"
 note = "Missing JPEG stream note (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0001", "V0102"] }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0001", "V0102"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002), Photometric Interpretation (0028,0004), Rows (0028,0010) and Columns (0028,0011) absent, all of Type 1 (PS3.3 §C.7.6.3)" } }
 
 [[file]]
 id = "gdcm/JPEG_LS_InvalidEscapeSequence_COM_padding.dcm"
@@ -3325,7 +3325,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) and Photometric Interpretation (0028,0004) absent, both of Type 1 (PS3.3 §C.7.6.3): an ACR-NEMA data set, by its Recognition Code (0008,0010)" } }
 
 [[file]]
 id = "gdcm/LIBIDO-8-ACR_NEMA-Lena_128_128.acr"
@@ -3336,7 +3336,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) and Photometric Interpretation (0028,0004) absent, both of Type 1 (PS3.3 §C.7.6.3): an ACR-NEMA data set, by its Recognition Code (0008,0010)" } }
 
 [[file]]
 id = "gdcm/LJPEG_BuginGDCM12.dcm"
@@ -3433,7 +3433,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301", "V0302", "V0304"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301", "V0302", "V0304"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) and Photometric Interpretation (0028,0004) absent, both of Type 1 (PS3.3 §C.7.6.3): an ACR-NEMA data set, by its Recognition Code (0008,0010)" } }
 
 [[file]]
 id = "gdcm/MR-MONO2-12-shoulder.dcm"
@@ -3843,7 +3843,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ExplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", dcm2json = { skip = "dcm2json fails ('Illegal parameter') on the UL value of 2 bytes." }, validate = ["V0001", "V0006", "V0203", "V0205", "V0302", "V0304"] }
+expect = { parse = "ok", dump = "parity", dcm2json = { skip = "dcm2json fails ('Illegal parameter') on the UL value of 2 bytes." }, validate = ["V0001", "V0006", "V0203", "V0205", "V0302", "V0304"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) and Photometric Interpretation (0028,0004) absent, both of Type 1 (PS3.3 §C.7.6.3): an ACR-NEMA data set, by its Recognition Code (0008,0010)" } }
 
 [[file]]
 id = "gdcm/SIEMENS_GBS_III-16-ACR_NEMA_1.acr"
@@ -3854,7 +3854,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0304"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0304"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) and Photometric Interpretation (0028,0004) absent, both of Type 1 (PS3.3 §C.7.6.3): an ACR-NEMA data set, by its Recognition Code (0008,0010)" } }
 
 [[file]]
 id = "gdcm/SIEMENS_ImageLocationUN.dcm"
@@ -3874,7 +3874,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301", "V0302", "V0304"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301", "V0302", "V0304"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) and Photometric Interpretation (0028,0004) absent, both of Type 1 (PS3.3 §C.7.6.3): an ACR-NEMA data set, by its Recognition Code (0008,0010)" } }
 
 [[file]]
 id = "gdcm/SIEMENS_MAGNETOM-12-MONO2-FileSeq0.dcm"
@@ -4218,7 +4218,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) and Photometric Interpretation (0028,0004) absent, both of Type 1 (PS3.3 §C.7.6.3): an ACR-NEMA data set, by its Recognition Code (0008,0010)" } }
 
 [[file]]
 id = "gdcm/gdcm-CR-DCMTK-16-NonSamplePerPix.dcm"
@@ -4227,7 +4227,7 @@ path = "gdcm-CR-DCMTK-16-NonSamplePerPix.dcm"
 sha256 = "cbc2da70fd364c77d891c5c0fd36b1710cee21883129af1a55318da81debf6a1"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002"], fileset = { refused = "NoRecordType", why = "a private SOP Class: no Directory Record Type references it" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0002"], fileset = { refused = "NoRecordType", why = "a private SOP Class: no Directory Record Type references it" }, pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) absent, of Type 1 (PS3.3 §C.7.6.3)" } }
 
 [[file]]
 id = "gdcm/gdcm-JPEG-Extended.dcm"
@@ -4294,7 +4294,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) and Photometric Interpretation (0028,0004) absent, both of Type 1 (PS3.3 §C.7.6.3): an ACR-NEMA data set, by its Recognition Code (0008,0010)" } }
 
 [[file]]
 id = "gdcm/rle16loo.dcm"
@@ -4321,7 +4321,7 @@ path = "simpleImageWithIcon.dcm"
 sha256 = "2ab94f7af003ddef5416a8f0af606912757e85231b5daa38270c09516e3e122b"
 class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Study ID (0020,0010) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" }, pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) absent, of Type 1 (PS3.3 §C.7.6.3), in the item of the Icon Image Sequence (0088,0200); the image itself has a description" } }
 
 [[file]]
 id = "gdcm/test.acr"
@@ -4332,7 +4332,7 @@ class = "bad"
 read = "raw"
 transfer_syntax = "ImplicitVRLittleEndian"
 note = "No Part-10 header (no 128-byte preamble and DICM magic): an ACR-NEMA file or a bare data set, read raw with its encoding inferred (REQ-PARSE-0007)."
-expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301"] }
+expect = { parse = "ok", dump = "parity", validate = ["V0001", "V0006", "V0301"], pixels = { error = "Missing", why = "Samples per Pixel (0028,0002) and Photometric Interpretation (0028,0004) absent, both of Type 1 (PS3.3 §C.7.6.3): an ACR-NEMA data set, by its Recognition Code (0008,0010)" } }
 
 [[file]]
 id = "gdcm/undefined_length_un_vr.dcm"

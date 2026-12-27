@@ -34,8 +34,8 @@ use crate::check::{self, Outcome};
 use crate::interop::Sink;
 use crate::manifest::{Class, Entry, Expect, Manifest, ParseExpect, ReadMode, SCHEMA};
 use crate::{
-    Checks, Cli, State, Step, Tally, TestOptions, check_entry, deid, fetch, json_trip, roundtrip,
-    validate,
+    Checks, Cli, State, Step, Tally, TestOptions, check_entry, deid, fetch, json_trip, pixels,
+    roundtrip, validate,
 };
 
 mod groups;
@@ -859,6 +859,15 @@ fn draft(dir: &Path, file: &str, sha256: &str, checks: &Checks) -> Result<String
                     )),
                 }
             }
+            if checks.has("pixels")
+                && let Some((failure, why)) = pixels::run(&parsed.dataset).draft()
+            {
+                expect.push(format!(
+                    "pixels = {{ error = {}, why = {} }}",
+                    quoted(failure.name()),
+                    quoted(&format!("draft: {why}"))
+                ));
+            }
         }
     }
     if checks.has("validate")
@@ -907,6 +916,7 @@ fn scratch_entry(id: &str, sha256: &str) -> Entry {
             validate_false: None,
             deid: None,
             fileset: None,
+            pixels: None,
         },
         reviewed: false,
     }
@@ -1012,7 +1022,7 @@ mod tests {
     /// Every check that needs no other program.
     fn checks() -> Checks {
         Checks::parse(Some(
-            "parse,recover,edit,deid,json,roundtrip,transcode,validate",
+            "parse,recover,edit,deid,pixels,json,roundtrip,transcode,validate",
         ))
         .expect("checks")
     }
@@ -1384,6 +1394,37 @@ mod tests {
         assert!(state.trace.is_empty());
     }
 
+    /// `scan` drafts the error of a file whose image has no description, which then passes as
+    /// listed; unlisted it fails.
+    #[test]
+    fn an_image_without_a_description_is_drafted_and_checked() {
+        let folder = Folder::new("pixels");
+        folder.write("described.dcm", &part10("Doe^A"));
+        let mut set = instance("Doe^B");
+        set.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![0; 4]));
+        let file = DicomFile::new(FileMeta::default(), set);
+        let syntax = TransferSyntax::ExplicitVrLittleEndian;
+        let bytes = write_file(&file, syntax, WriteOptions::new()).expect("a file");
+        folder.write("image.dcm", &bytes.bytes);
+        scan_dir(&folder.0, 2, &Checks::parse(None).expect("all")).expect("scans");
+
+        let text = folder.manifest();
+        let draft = "pixels = { error = \"Missing\", why = \"draft: data set: Missing: ";
+        assert_eq!(text.matches("pixels = {").count(), 1, "{text}");
+        assert!(text.contains(draft), "{text}");
+        let mut manifest = Manifest::parse(&text, true).expect("valid");
+        let (run, _) = run_again(&folder.0, &manifest);
+        assert_eq!(run.failures, Vec::<(String, Vec<String>)>::new());
+
+        for entry in &mut manifest.files {
+            entry.expect.pixels = None;
+        }
+        let (run, _) = run_again(&folder.0, &manifest);
+        assert_eq!(run.failures.len(), 1, "{:?}", run.failures);
+        assert_eq!(run.failures[0].0, "image.dcm");
+        assert!(run.failures[0].1[0].starts_with("pixels: no description"));
+    }
+
     #[test]
     fn a_file_that_could_not_be_checked_is_shown_with_its_reason() {
         let folder = collection("readable-changed");
@@ -1443,7 +1484,7 @@ mod tests {
     fn a_local_manifest_has_no_sources_and_stays_in_its_folder() {
         let entry = |path: &str| {
             format!(
-                "schema = 8\n[[file]]\nid = \"x\"\npath = {path}\nsha256 = \"{}\"\nclass = \"bad\"\n\
+                "schema = 9\n[[file]]\nid = \"x\"\npath = {path}\nsha256 = \"{}\"\nclass = \"bad\"\n\
                  expect = {{ parse = {{ error = \"MissingMagic\" }} }}\n",
                 "a".repeat(64)
             )
@@ -1455,7 +1496,7 @@ mod tests {
         }
         let with_source = format!(
             "{}[sources.s]\nurl = \"u\"\nterms = \"t\"\n",
-            "schema = 8\n"
+            "schema = 9\n"
         );
         assert!(Manifest::parse(&with_source, true).is_err());
         // The public manifest takes no draft.
@@ -1479,13 +1520,13 @@ mod tests {
         let scanned = super::scan_dir_with(&folder.0, 2, &all, || {
             // A review of the manifest, begun after the scan read it.
             let path = folder.0.join(MANIFEST);
-            std::fs::write(&path, "schema = 8\n# edited meanwhile\n").expect("written");
+            std::fs::write(&path, "schema = 9\n# edited meanwhile\n").expect("written");
         })
         .expect("scans");
         assert_eq!(scanned.added.len(), 4);
         let text = folder.manifest();
         assert!(
-            text.starts_with("schema = 8\n# edited meanwhile\n"),
+            text.starts_with("schema = 9\n# edited meanwhile\n"),
             "{text}"
         );
         assert!(!folder.0.join("manifest.toml.tmp").exists());
@@ -1743,7 +1784,7 @@ mod tests {
             )
         };
         let text = format!(
-            "schema = 8\n{}{}{}",
+            "schema = 9\n{}{}{}",
             entry("a", "{ parse = { error = \"MissingMagic\" } }"),
             entry("b", "{parse={error=\"MissingMagic\"}}"),
             entry("c", "{ parse = { error = \"Other\" } }"),
@@ -1916,7 +1957,7 @@ mod tests {
         let folder = Folder::new("review-inline");
         let hash = "a".repeat(64);
         let text = format!(
-            "schema = 8\nfile = [\n  {{ id = \"x\", path = \"x\", sha256 = \"{hash}\", class = \"bad\", \
+            "schema = 9\nfile = [\n  {{ id = \"x\", path = \"x\", sha256 = \"{hash}\", class = \"bad\", \
              reviewed = false, expect = {{ parse = {{ error = \"MissingMagic\" }} }} }},\n]\n"
         );
         Manifest::parse(&text, true).expect("valid");
