@@ -9,7 +9,7 @@ the harness; the files themselves are never committed.
 
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
-cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, de-identification, validation categories, `dcmkit dump --raw`
+cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, de-identification, validation categories, pixel descriptions, `dcmkit dump --raw`
 cargo xtask corpus test --parity      # plus parity with DCMTK: `dcmkit dump`, text as stored and decoded, and the DICOM JSON Model
 cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
 cargo xtask corpus test --dciodvfy    # plus the validator's value-format and enumerated-value findings against dciodvfy
@@ -73,18 +73,23 @@ an immutable revision and records the publisher's terms. Each file has:
 | `expect.validate_false` | absent — no false finding; `{ rules = ["V0001"], issue = N, why = "…" }` — rules whose findings of those severities on the file are false, a fault of the validator the issue tracks; expected beside `expect.validate`'s |
 | `expect.deid` | absent — the de-identification takes the file, except that a local file known not to read is then not de-identified at all (see [A local collection](#a-local-collection)); `{ refused = "Directory", why = "…", issue = N }` — both runs refuse it with this `DeidError` variant (`Directory`, `Unreadable`, `Unrepresented`, `Edit(Read)`, `Edit`, `Mapping`, `Deferred`, `NotASequence`, `Set`), for the reason given; `issue` where the refusal is a fault of the library being tracked (see [De-identification](#de-identification)) |
 | `expect.fileset` | public corpus only: absent — the file is filed in its source's File-set, or taken out as the same instance as a file before it; `{ refused = "MissingKey", why = "…" }` — the File-set builder refuses it with this `InstanceError` variant (`NoFileMeta`, `NoRecordType`, `MissingKey`, `Unread`, `Conflict`, `Directory`, `Read`), for the reason given, which describes the file's structure, never its values; only on a file that parses as a Part-10 file (see [File-sets](#file-sets)) |
+| `expect.pixels` | absent — every data set of the file that holds pixel data, at any depth, has a pixel description; `{ error = "Missing", why = "…" }` — one or more have none, each for this `PixelDescriptionError` variant (`Missing`, `Unread`, `Value`, `SeveralPixelData`, `BitsAllocated`, `BitsStored`, `HighBit`, `SamplesPerPixel`, `TooLarge`), for the reason given, which names the attributes at fault; only on a file that parses (see [Pixel descriptions](#pixel-descriptions)) |
 
-Rules the harness enforces on the manifest itself: unknown keys are errors; a `good` file that
-fails to parse must reference the issue tracking it; every skip says why; a `read = "raw"` file
-has no `roundtrip` expectation, since there is no Part-10 header to reproduce; an
-`expect.validate` list, and an `expect.validate_false.rules` one, is not empty, is sorted, names
-each rule once, and names rules of `dcmkit::validate::Rule` only; the two share no rule; and
-`expect.validate_false` references its issue and says why; an `expect.deid` names a refusal
-of that list and says why, and so does an `expect.fileset`, on a file that parses as a Part-10
-file. A raw file must
-also be rejected by strict `read_file`, and, when it parses, read as a bare data set. A skip is checked
-anyway: when parity or the round trip starts to hold, the run fails until the skip is replaced
-with `"parity"` or `"exact"`, or, for `dcm2json`, removed.
+`schema` at the top of the manifest is the version of these keys, 9 since `expect.pixels`; the
+harness reads that one only. A local collection's manifest written before needs the number changed,
+and the key on the files the check then names.
+
+Rules the harness enforces on the manifest itself: unknown keys are errors; a `good` file that fails
+to parse must reference the issue tracking it; every skip says why; a `read = "raw"` file has no
+`roundtrip` expectation, since there is no Part-10 header to reproduce; an `expect.validate` list,
+and an `expect.validate_false.rules` one, is not empty, is sorted, names each rule once, and names
+rules of `dcmkit::validate::Rule` only; the two share no rule; and `expect.validate_false`
+references its issue and says why; an `expect.deid` names a refusal of that list and says why, and
+so does an `expect.fileset`, on a file that parses as a Part-10 file, and an `expect.pixels`, which
+names an error of its list, on a file that parses. A raw file must also be rejected by strict
+`read_file`, and, when it parses, read as a bare data set. A skip is checked anyway: when parity or
+the round trip starts to hold, the run fails until the skip is replaced with `"parity"` or
+`"exact"`, or, for `dcm2json`, removed.
 
 Error names are the variant path of `dcmkit::parser::ParseError`, down through any error it wraps:
 `MissingMagic`, `UnrecognizedEncoding`, `Token.UnexpectedItem`, `Token.Decode.UnexpectedEof`.
@@ -104,16 +109,16 @@ good file's Pixel Data must read as fragments.
 
 ## Choosing checks
 
-`--only parse,json` runs only the named checks, in both modes, for example to repeat the one a
-fault was found by. The checks are `parse` (the parse expectation, the transfer syntax, the
-fragments), `recover` (recovering reads of damaged copies), `edit`, `deid`, `fileset`, `json` (the DICOM
-JSON Model trip and its `expect.json`), `roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump
---raw`, and with `--parity` the listing against `dcmdump`), `dcm2json` (with `--parity`) and
-`dciodvfy` (with `--dciodvfy`). A run
-of fewer than all of them reports only those, and does not make the findings about the corpus as a
-whole (a check that checked nothing, an exemption that excused no file), which only a run of every
-check on every file can; so `--only` never makes the run pass or fail on those. Unknown names are
-an error. In a scan it limits which expectations the drafts record (`parse` is always recorded).
+`--only parse,json` runs only the named checks, in both modes, for example to repeat the one a fault
+was found by. The checks are `parse` (the parse expectation, the transfer syntax, the fragments),
+`recover` (recovering reads of damaged copies), `edit`, `deid`, `fileset`, `pixels` (the pixel
+descriptions), `json` (the DICOM JSON Model trip and its `expect.json`), `roundtrip`, `transcode`,
+`validate`, `dump` (`dcmkit dump --raw`, and with `--parity` the listing against `dcmdump`),
+`dcm2json` (with `--parity`) and `dciodvfy` (with `--dciodvfy`). A run of fewer than all of them
+reports only those, and does not make the findings about the corpus as a whole (a check that checked
+nothing, an exemption that excused no file), which only a run of every check on every file can; so
+`--only` never makes the run pass or fail on those. Unknown names are an error. In a scan it limits
+which expectations the drafts record (`parse` is always recorded).
 
 ## A local collection
 
@@ -164,12 +169,12 @@ file whose path the manifest does not list is hashed; a content that is listed a
 earlier file of the scan has, is reported as a duplicate and added once. For each new content it
 reads the file as `read_file`, else as a bare data set, runs the checks in report mode and
 **appends** a draft entry: `class` (`good` only for a Part-10 file read without a conformance
-warning), the transfer syntax, `parse`, `roundtrip`, `json`, `validate` and, for a file the
-de-identification by the Basic Profile refuses, `deid` as the library behaves, and
-`reviewed = false`. Nothing the manifest holds is rewritten, a reviewed entry included, so
-running it again finds nothing to add. Expectations that need DCMTK (`dump`, `dcm2json`) are left
-out; set them from a `--parity --report` run if wanted. A file whose transfer syntax the harness
-cannot name is listed as not drafted, to be written by hand.
+warning), the transfer syntax, `parse`, `roundtrip`, `json`, `validate`, for a file the
+de-identification by the Basic Profile refuses, `deid`, and for one with an image that has no
+description, `pixels`, as the library behaves, and `reviewed = false`. Nothing the manifest holds is
+rewritten, a reviewed entry included, so running it again finds nothing to add. Expectations that
+need DCMTK (`dump`, `dcm2json`) are left out; set them from a `--parity --report` run if wanted. A
+file whose transfer syntax the harness cannot name is listed as not drafted, to be written by hand.
 
 **Review, not snapshot.** A draft records what the library does today, which may be a bug.
 Review each against PS3.x: set `class`, write a `note`, file a genuine fault as an issue
@@ -218,9 +223,9 @@ per-check summaries and the checks of the corpus as a whole are the public run's
 summary, the entries not yet reviewed and the failures, so that what needs attention is what is
 left on the screen. Per file it gives the id, class and transfer syntax, the manifest's `note`
 (for a file that needs attention), and one labeled line for each check that ran (parse,
-recovering read, edit, de-identification, validate, DICOM JSON, round trip, transcode, and with
-`--parity` the DCMTK comparisons): `ok`, with what the check saw, or `FAILED:` and what differs
-from the manifest's expectation. Long details are put on one line and cut. Files that fail come
+recovering read, edit, de-identification, validate, pixel data, DICOM JSON, round trip,
+transcode, and with `--parity` the DCMTK comparisons): `ok`, with what the check saw, or
+`FAILED:` and what differs from the manifest's expectation. Long details are put on one line and cut. Files that fail come
 first, then those not yet reviewed, then the files that passed as counts by transfer syntax.
 A check that passes because the manifest records what it saw (a round-trip `skip`) reads
 `ok (as recorded)`. `--report` is unchanged, line for line, and its lines stay for scripts; but it
@@ -419,6 +424,34 @@ The lists of `dcmkit::validate`'s corpus test (`corpus-vr-vm.tsv`, `corpus-value
 `corpus-enums.tsv`) stay: they vouch for each VR, VM, value-format and enumerated-value finding,
 element by element, each with the reason it is right. This gate is file by file, over every rule,
 the presence rules (V01xx) and the IOD lookup (V00xx) included, which no list vouches for.
+
+## Pixel descriptions
+
+Every data set of a file that parses, the items of its sequences at any depth included, that holds
+Pixel Data, Float Pixel Data or Double Float Pixel Data is given to
+`dcmkit::codecs::PixelDescription::of` (REQ-CODEC-0001), which describes it from its own
+attributes: an icon apart from the image it is of.
+
+- Each must have a description, unless the file's entry states the error, `expect.pixels = { error
+  = "<PixelDescriptionError variant>", why = "…" }`. A failure that is not stated fails the run, and
+  so does an entry whose file has no such failure any more, or no pixel data.
+- The key names one variant. Where several images of a file have no description, each must fail
+  with that one; one that fails otherwise fails the run, so that it is not hidden behind the
+  other. A file whose images fail in different ways therefore cannot be stated, and `scan` drafts
+  the first. No file of the public corpus is one.
+- The key does not say which images, or how many. The limit of that: an image that starts or stops
+  failing with the stated variant, beside another that fails with it, is not noticed.
+- The output names each image that has no description, `data set` or `item
+  (0088,0200)[0]`, with the variant and the error's text; `--report` prints a line per file,
+  `PIXELS <id>`, with how many images are described.
+- In the public corpus the files stated are ACR-NEMA data sets and damaged files without Samples per
+  Pixel and Photometric Interpretation; one file without Samples per Pixel alone, and one whose
+  icon lacks it, the image itself being described; compressed images whose Bits Allocated is not a
+  multiple of 8; and one whose Number of Frames is no number. Some have the class `good`, which is
+  about reading.
+- The size of a frame (`frame_len`) and the length of the Pixel Data are not compared here.
+- A run over the whole corpus that describes no image, or has no failure, fails, so that neither is
+  checked by nothing.
 
 ## DICOM JSON Model
 

@@ -352,6 +352,7 @@ mod tests {
                 validate_false: None,
                 deid: None,
                 fileset: None,
+                pixels: None,
             },
             reviewed: true,
         }

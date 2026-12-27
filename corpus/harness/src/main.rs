@@ -34,6 +34,8 @@
 //!   The files of each source that parse are also gathered into a File-set, each refused one as
 //!   its `expect.fileset` lists, and its DICOMDIR written and read back without a diagnostic
 //!   (REQ-PARSE-0015; see `fileset`).
+//!   Every data set of a file that parses, items included, that holds pixel data is described by its
+//!   attributes, or fails as its `expect.pixels` lists (REQ-CODEC-0001; see `pixels`).
 //!   `--interop` keeps every file the round trip and the transcoding trips write, and a sample
 //!   written as `dcmkit conv` writes, and the DICOMDIRs of the File-sets, in `$INTEROP_DIR` (else
 //!   `target/interop`), and has DCMTK
@@ -84,6 +86,7 @@ mod local;
 mod manifest;
 mod net;
 mod parity;
+mod pixels;
 mod raw_dump;
 mod recover;
 mod roundtrip;
@@ -213,12 +216,13 @@ impl Cli {
 }
 
 /// The checks `--only` selects among.
-pub const CHECKS: [&str; 12] = [
+pub const CHECKS: [&str; 13] = [
     "parse",
     "recover",
     "edit",
     "deid",
     "fileset",
+    "pixels",
     "json",
     "roundtrip",
     "transcode",
@@ -520,6 +524,7 @@ pub struct State {
     deidentified: deid::Run,
     structured: deid::Run,
     validated: validate::Run,
+    pixels: pixels::Tally,
     decoded: DecodedTally,
     dcm2json: Dcm2jsonTally,
     dciodvfy: dciodvfy::Tally,
@@ -559,6 +564,7 @@ impl Default for State {
             deidentified: deid::Run::default(),
             structured: deid::Run::clean_structured_content(),
             validated: validate::Run::default(),
+            pixels: pixels::Tally::default(),
             decoded: DecodedTally::default(),
             dcm2json: Dcm2jsonTally::default(),
             dciodvfy: dciodvfy::Tally::default(),
@@ -686,6 +692,20 @@ pub fn check_entry(
             problems.extend(state.validated.check(entry, &validation));
         }
         state.step("validate", &problems, &mut mark, || None);
+    }
+    if let Outcome::Parsed(file) = &outcome
+        && checks.has("pixels")
+    {
+        let findings = pixels::run(&file.dataset);
+        let problem = state.pixels.check(entry, &findings);
+        if options.report {
+            lines.push(format!("PIXELS\t{}\t{}", entry.id, findings.describe()));
+        } else {
+            problems.extend(problem);
+        }
+        state.step("pixel data", &problems, &mut mark, || {
+            Some(findings.describe())
+        });
     }
     let json_findings = match &outcome {
         Outcome::Parsed(file) if checks.has("json") => Some(json_trip::run(&file.dataset)),
@@ -878,6 +898,9 @@ fn test(
         if checks.has("validate") {
             state.validated.print();
         }
+        if checks.has("pixels") {
+            state.pixels.print();
+        }
         if checks.has("dump") {
             state.raw.print();
         }
@@ -907,6 +930,10 @@ fn test(
         let vacuous = state.validated.vacuous();
         if !vacuous.is_empty() {
             failures.push(("validation".into(), vacuous));
+        }
+        let vacuous = state.pixels.vacuous();
+        if !vacuous.is_empty() {
+            failures.push(("pixel descriptions".into(), vacuous));
         }
         let vacuous = state.raw.vacuous();
         if !vacuous.is_empty() {
@@ -1513,6 +1540,7 @@ mod tests {
                 validate_false: None,
                 deid: None,
                 fileset: None,
+                pixels: None,
             },
             reviewed: true,
         }

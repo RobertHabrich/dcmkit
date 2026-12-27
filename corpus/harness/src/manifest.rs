@@ -7,9 +7,10 @@ use serde::Deserialize;
 
 use crate::deid::Refused;
 use crate::fileset;
+use crate::pixels;
 
 /// The manifest schema this harness reads. Bumped when a harness adds an `expect` key.
-pub const SCHEMA: u32 = 8;
+pub const SCHEMA: u32 = 9;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -136,6 +137,20 @@ pub struct Expect {
     /// File-set (`fileset`). Absent: it files it, or takes it out as the same instance as a file
     /// before it. Public corpus only.
     pub fileset: Option<FilesetExpect>,
+    /// `pixels = { error = "Missing", why = "…" }`: an image of the file, a data set at any depth
+    /// that holds pixel data, has no pixel description, and each that has none fails with this
+    /// variant of `PixelDescriptionError` (`pixels`). Absent: every image has one.
+    pub pixels: Option<PixelsExpect>,
+}
+
+/// `expect.pixels`: the attributes of an image of the file describe no pixel data.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PixelsExpect {
+    /// The error, as [`pixels::Failure::name`] spells it: `"Missing"`, `"BitsAllocated"`.
+    pub error: pixels::Failure,
+    /// Why there is no description: the attributes at fault, never identifying values.
+    pub why: String,
 }
 
 /// `expect.fileset`: the File-set builder refuses the file.
@@ -451,6 +466,9 @@ impl Manifest {
                     ));
                 }
             }
+            if let Some(problem) = pixels::expectation_problem(entry) {
+                problems.push(format!("{id}: {problem}"));
+            }
             let dcm2json_skip = entry.expect.dcm2json.as_ref().map(|e| &e.skip);
             if dump_skip
                 .into_iter()
@@ -509,10 +527,11 @@ pub fn is_sha256(text: &str) -> bool {
 mod tests {
     use super::{
         Dcm2jsonExpect, DeidExpect, DumpExpect, FilesetExpect, JsonExpect, Manifest, ParseExpect,
-        ReadMode, RoundTripExpect, ValidateFalse,
+        PixelsExpect, ReadMode, RoundTripExpect, ValidateFalse,
     };
     use crate::deid::Refused;
     use crate::fileset;
+    use crate::pixels;
 
     const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -529,7 +548,7 @@ mod tests {
 
     fn with_files(files: &str) -> String {
         format!(
-            r#"schema = 8
+            r#"schema = 9
 [sources.s]
 url = "https://example.org/{{commit}}/{{path}}"
 commit = "0123"
@@ -913,6 +932,64 @@ expect = {{ parse = {parse_as}, {expect} }}
             r#"fileset = { refused = "Read" }"#,
             r#"fileset = { refused = "Read", why = "x", issue = 1 }"#,
             r#"fileset = "Read""#,
+        ] {
+            assert!(parse(&file("", r#""ok""#, expect)).is_err(), "{expect}");
+        }
+    }
+
+    #[test]
+    fn pixels_names_the_error_and_says_why() {
+        let file = |read: &str, parse_as: &str, expect: &str| {
+            with_files(&format!(
+                r#"
+[[file]]
+id = "s/a.dcm"
+source = "s"
+path = "a.dcm"
+sha256 = "{HASH_A}"
+class = "good"
+transfer_syntax = "ImplicitVRLittleEndian"
+{read}
+expect = {{ parse = {parse_as}, {expect} }}
+"#
+            ))
+        };
+        let missing = r#"pixels = { error = "Missing", why = "no Samples per Pixel" }"#;
+        // A bare data set too.
+        for read in ["", r#"read = "raw""#] {
+            let manifest = parse(&file(read, r#""ok""#, missing)).expect("valid");
+            assert_eq!(
+                manifest.files[0].expect.pixels,
+                Some(PixelsExpect {
+                    error: pixels::Failure::Missing,
+                    why: "no Samples per Pixel".into(),
+                })
+            );
+        }
+        for (parse_as, expect, problem) in [
+            (
+                r#""ok""#,
+                r#"pixels = { error = "Missing", why = " " }"#,
+                "expect.pixels must say why",
+            ),
+            (
+                r#""ok""#,
+                r#"pixels = { error = "NoRows", why = "x" }"#,
+                "is no error of a pixel description",
+            ),
+            (
+                r#"{ error = "Token.Decode.UnexpectedEof", issue = 1 }"#,
+                missing,
+                "expect.pixels is for a file that parses",
+            ),
+        ] {
+            let err = parse(&file("", parse_as, expect)).unwrap_err();
+            assert!(err.contains(problem), "{err}");
+        }
+        for expect in [
+            r#"pixels = { error = "Missing" }"#,
+            r#"pixels = { error = "Missing", why = "x", issue = 1 }"#,
+            r#"pixels = "Missing""#,
         ] {
             assert!(parse(&file("", r#""ok""#, expect)).is_err(), "{expect}");
         }
