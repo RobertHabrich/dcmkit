@@ -11,8 +11,9 @@
 //! `dcmkit::parser::transcode`: values do not change, and the writer stamps this library's
 //! implementation identity and a zero File Preamble on the new encoding. Elements of the groups
 //! 0000, 0002, 0001, 0003, 0005, 0007 and FFFF found in the data set, at any depth, which a stored
-//! data set shall not hold (PS3.10 §7.1; PS3.5 §7.1, §7.5.1), are left out, with a warning for
-//! each on stderr.
+//! data set shall not hold (PS3.10 §7.1; PS3.5 §7.1, §7.5.1), are left out, and a value from
+//! Implicit VR too long for the 16-bit length of its VR in Explicit VR is written with VR UN there
+//! (PS3.5 §6.2.2), with a warning for each on stderr.
 //!
 //! `--sequence-length` chooses the length form of sequences and items (PS3.5 §7.5): `defined`,
 //! the default, or `undefined` for all of them, or `keep` for the form each was read with.
@@ -379,7 +380,7 @@ fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// The bytes `written`, its warnings printed to stderr as those of the read are: what the writer
-/// left out of the data set, such as group 0002 elements in it.
+/// left out of the data set, such as group 0002 elements in it, or wrote with VR UN.
 fn warned(written: Written) -> Vec<u8> {
     for warning in &written.warnings {
         eprintln!("dcmkit conv: warning: {warning}");
