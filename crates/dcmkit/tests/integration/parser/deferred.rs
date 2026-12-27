@@ -13,8 +13,8 @@ use dcmkit::encoding::{
     WarningKind, swap_value_bytes, uses_long_length_form,
 };
 use dcmkit::object::{
-    DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Origin, SpecificCharacterSet,
-    Value,
+    DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, FrameError, FrameLayout,
+    Origin, SpecificCharacterSet, Value,
 };
 use dcmkit::parser::{
     EncodingPart, ErrorCode, Limits, ParseError, ReadOptions, RecoveredFile, TokenError,
@@ -556,7 +556,10 @@ fn one_frame_costs_the_offset_table_and_its_own_fragments() {
     };
     let loaded_table = pixels.load_offset_table(&mut source).expect("reads");
     assert_eq!(loaded_table, table);
-    let frames = pixels.frames(&loaded_table, None).expect("a valid table");
+    let layout = FrameLayout::of(&read.dataset).expect("it says nothing");
+    let frames = pixels
+        .frames(&loaded_table, &layout)
+        .expect("a valid table");
     assert_eq!(frames.len(), 3);
     let frame: Vec<Vec<u8>> = frames
         .get(1)
@@ -573,6 +576,87 @@ fn one_frame_costs_the_offset_table_and_its_own_fragments() {
         .collect();
     assert_eq!(expected.len(), 12 + 80 + 2 + 40);
     assert_eq!(source.positions, expected, "read, and nothing else");
+}
+
+#[test]
+fn an_extended_offset_table_left_unread_is_loaded_before_a_frame_is_found() {
+    // Covers: REQ-OBJ-0010, REQ-PARSE-0013
+    // 600 entries are above the threshold.
+    let (count, threshold) = if cfg!(miri) { (20, 128) } else { (600, 4096) };
+    // Bitstreams of odd and even lengths, each padded to an even one.
+    let lengths: Vec<usize> = (0..count).map(|frame| 1 + frame % 7).collect();
+    let fragments: Vec<Vec<u8>> = lengths
+        .iter()
+        .zip((1..=u8::MAX).cycle())
+        .map(|(&length, byte)| {
+            let mut fragment = vec![byte; length];
+            fragment.resize(length.next_multiple_of(2), 0);
+            fragment
+        })
+        .collect();
+    let offsets: Vec<u64> = fragments
+        .iter()
+        .scan(0, |next, fragment| {
+            let offset = *next;
+            *next += 8 + u64::from(length(fragment));
+            Some(offset)
+        })
+        .collect();
+    let mut set = set_of([DataElement::encapsulated_pixel_data(
+        EncapsulatedPixelData::new(vec![], fragments.clone()),
+    )]);
+    let lengths: Vec<u64> = lengths.into_iter().map(offset).collect();
+    set.set_str(tags::NUMBER_OF_FRAMES, &count.to_string())
+        .expect("an IS");
+    set.set_u64s(tags::EXTENDED_OFFSET_TABLE, &offsets)
+        .expect("an OV");
+    set.set_u64s(tags::EXTENDED_OFFSET_TABLE_LENGTHS, &lengths)
+        .expect("an OV");
+    let bytes = part10(jpeg(), &encoded(&set, jpeg(), SequenceLength::Defined));
+
+    let expected = FrameLayout::new()
+        .with_number_of_frames(count)
+        .with_extended_offset_table(offsets, lengths);
+    let eager = read_file(&bytes).expect("reads").dataset;
+    assert_eq!(FrameLayout::of(&eager), Ok(expected.clone()));
+    let pixels = eager
+        .get(tags::PIXEL_DATA)
+        .and_then(DataElement::encapsulated)
+        .expect("encapsulated");
+    let frames = pixels.frames(&expected).expect("a valid table");
+    assert!(frames.iter().eq(fragments.chunks(1)));
+
+    let mut source = Cursor::new(&bytes);
+    let mut read = read_file_from(&mut source, deferring(threshold))
+        .expect("reads")
+        .dataset;
+    for tag in [
+        tags::EXTENDED_OFFSET_TABLE,
+        tags::EXTENDED_OFFSET_TABLE_LENGTHS,
+    ] {
+        assert_eq!(FrameLayout::of(&read), Err(FrameError::Deferred { tag }));
+        let element = read.get(tag).expect("present");
+        let loaded = element.load(&mut source).expect("reads");
+        read.insert(loaded);
+    }
+    let layout = FrameLayout::of(&read).expect("all loaded");
+    assert_eq!(layout, expected);
+
+    let pixels = read.get(tags::PIXEL_DATA).expect("present");
+    let Value::DeferredEncapsulated(pixels) = &pixels.value else {
+        panic!("{pixels:?}")
+    };
+    let table = pixels.load_offset_table(&mut source).expect("reads");
+    assert!(table.is_empty());
+    let frames = pixels.frames(&table, &layout).expect("a valid table");
+    assert_eq!(frames.len(), count);
+    for index in [0, 1, count - 1] {
+        let [fragment] = frames.get(index).expect("a frame") else {
+            panic!("one fragment each")
+        };
+        let frame = fragment.read_from(&mut source).expect("reads");
+        assert_eq!(frame, fragments[index]);
+    }
 }
 
 #[test]
