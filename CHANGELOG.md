@@ -39,7 +39,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
   frame. Where a needed attribute is missing or not valid, or attributes contradict each other on
   how the samples are stored, the result is a typed `PixelDescriptionError` that names them; some
   departures from the standard that leave this clear, such as text padded with NUL, are accepted, as
-  listed on `PixelDescription::of`. Frames are not read or decoded yet (#680).
+  listed on `PixelDescription::of` (#680).
+- **codecs:** the frames of native (uncompressed) Pixel Data, Float Pixel Data and Double Float
+  Pixel Data. `NativeFrames::of` takes the data set, or an item such as an icon; `get` gives frame
+  `n` of a value in memory, and `load` that of a value left unread as well, reading only the bytes
+  of that frame. A frame is always `frame_len` bytes, little endian, and starts with its first pixel,
+  also where frames of 1-bit pixels start within a byte. Where the value is too short, each frame
+  that is not completely there is a `NativeFrameError::Truncated` with its number and the others can
+  be read; where it is too long, `surplus_len` says by how much. Encapsulated Pixel Data is not
+  decoded yet (#681).
 - **deid:** `PixelDataDeclaration::of` tells which images to look at, since the library does not look
   at pixel data: whether a data set holds any, and what it declares of burned-in annotation
   (0028,0301) and of recognizable visual features (0028,0302): `Some(true)` for `YES`,

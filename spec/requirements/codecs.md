@@ -7,7 +7,7 @@
 - statement: The library shall derive from a data set the description of its Pixel Data that the Image Pixel Module gives — Rows, Columns, Samples per Pixel, Photometric Interpretation (an unrecognized value kept as read), Planar Configuration, Bits Allocated, Bits Stored, High Bit, Pixel Representation, and Number of Frames (one when absent) — and from it the size of one frame in bytes, 1-bit pixels packed as PS3.5 §8.1.1 says. Values that contradict each other or PS3.5 §8.1.1 (Bits Stored above Bits Allocated, a Samples per Pixel its Photometric Interpretation does not allow, a frame size that overflows) shall be reported with a typed error naming the attributes, never a panic.
 
 ## REQ-CODEC-0002 — Native frame access
-- status: draft
+- status: implemented
 - milestone: 0.6
 - reference: PS3.5 §8.1.1, §8.2; PS3.3 §C.7.6.3.1.4
 - statement: The library shall give access to each frame of native (uncompressed) Pixel Data, Float Pixel Data, and Double Float Pixel Data, from a loaded data set and, reading only that frame's bytes, from a deferred one (REQ-PARSE-0013), including frames of 1-bit pixels that do not begin on a byte boundary, in the byte order of the transfer syntax. Pixel Data shorter than the frames its description declares shall be reported with a typed error naming the frame; a trailing padding byte shall be ignored.

@@ -1,12 +1,16 @@
 //! Pixel data: what the pixels of an image are, by the attributes that describe them (PS3.3
-//! §C.7.6.3).
+//! §C.7.6.3), and the frames of native pixel data (PS3.5 §8.1.1, §8.2).
 //!
 //! [`PixelDescription::of`] takes the data set that holds the pixel data, or a sequence item that
 //! does, and gives the size of the image, how its samples are stored and what they mean, checked:
 //! where an attribute that is needed is missing or not valid, or attributes contradict each other
 //! on how the samples are stored, there is a [`PixelDescriptionError`] that names them and no
 //! description. Some departures from the standard that leave this clear are accepted;
-//! [`PixelDescription::of`] lists them. Reading and decoding the frames themselves is not here yet.
+//! [`PixelDescription::of`] lists them.
+//!
+//! [`NativeFrames::of`] gives the frames of native (uncompressed) pixel data, one at a time: of a
+//! value in memory, and of one left unread, where only the bytes of that frame are read. Decoding
+//! encapsulated pixel data is not here yet.
 //!
 //! # Examples
 //! ```
@@ -39,11 +43,31 @@
 //! );
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! The second frame of a file, without reading the rest of its pixel data:
+//! ```no_run
+//! use dcmkit::codecs::NativeFrames;
+//! use dcmkit::parser::{ReadOptions, read_file_from};
+//! use std::fs::File;
+//! use std::io::BufReader;
+//!
+//! let mut source = BufReader::new(File::open("image.dcm")?);
+//! let options = ReadOptions::new().with_defer_values_above(1024);
+//! let file = read_file_from(&mut source, options)?;
+//!
+//! let frames = NativeFrames::of(&file.dataset)?;
+//! println!("{} frames of {} bytes", frames.len(), frames.description().frame_len()?);
+//! let second = frames.load(1, &mut source)?;
+//! println!("the first byte of the second: {}", second[0]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 mod description;
 mod error;
+mod native;
 mod photometric;
 
 pub use description::{PixelDescription, PlanarConfiguration, SampleType};
-pub use error::{AttributeError, PixelDescriptionError};
+pub use error::{AttributeError, NativeFrameError, PixelDescriptionError};
+pub use native::NativeFrames;
 pub use photometric::PhotometricInterpretation;

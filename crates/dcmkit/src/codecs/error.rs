@@ -1,6 +1,6 @@
-//! Why the attributes of a data set describe no pixel data.
+//! Why the attributes of a data set describe no pixel data, and why a frame of it cannot be had.
 
-use std::fmt;
+use std::{fmt, io};
 
 use crate::codecs::PhotometricInterpretation;
 use crate::core::Tag;
@@ -187,6 +187,77 @@ pub enum AttributeError {
         /// The number.
         value: i32,
     },
+}
+
+/// Why a data set has no [`NativeFrames`](crate::codecs::NativeFrames), or a frame of them cannot
+/// be had.
+///
+/// It holds the error of a source that failed, so it cannot be cloned or compared.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum NativeFrameError {
+    /// The attributes do not say what the pixel data is, the data set holds more than one element
+    /// of it, or a frame has no size in native form
+    /// ([`PixelDescriptionError::NoNativeSize`]).
+    #[error(transparent)]
+    Description(#[from] PixelDescriptionError),
+
+    /// The data set holds no pixel data. An item may: this is about the data set itself.
+    #[error("the data set holds no pixel data")]
+    NoPixelData,
+
+    /// The data set was read in part, up to before where its pixel data would be
+    /// ([`Dataset::unread_from`](crate::object::Dataset::unread_from)), so whether it has any is
+    /// not known.
+    #[error("the data set was not read up to its pixel data")]
+    Unread,
+
+    /// The pixel data is encapsulated (PS3.5 Annex A.4), in memory or left unread: its frames are
+    /// compressed, in fragments, which
+    /// [`EncapsulatedPixelData::frames`](crate::object::EncapsulatedPixelData::frames) and
+    /// [`DeferredPixelData::frames`](crate::object::DeferredPixelData::frames) give.
+    #[error("the pixel data is encapsulated, not native")]
+    Encapsulated,
+
+    /// The element of pixel data holds the items of a sequence, which it never should.
+    #[error("the element of pixel data holds a sequence of items")]
+    Sequence,
+
+    /// The value was left unread
+    /// ([`ReadOptions::defer_values_above`](crate::parser::ReadOptions::defer_values_above)), and
+    /// [`NativeFrames::get`](crate::codecs::NativeFrames::get) does not read it:
+    /// [`NativeFrames::load`](crate::codecs::NativeFrames::load) does.
+    #[error("the pixel data was left unread; use `load`")]
+    Deferred,
+
+    /// There is no frame of this index.
+    #[error("there is no frame {index}, counted from 0, among {number_of_frames}")]
+    NoSuchFrame {
+        /// The index asked for, counted from 0.
+        index: usize,
+        /// Number of Frames (0028,0008), 1 where the attribute is absent.
+        number_of_frames: usize,
+    },
+
+    /// The value is too short: it ends before this frame does. Frames before it can be complete.
+    #[error(
+        "frame {index}, counted from 0, ends {needed} bytes into the pixel data, which has only \
+         {value_len}"
+    )]
+    Truncated {
+        /// The index of the frame, counted from 0.
+        index: usize,
+        /// How many bytes, from the start of the value, it takes to hold the frame and those
+        /// before it.
+        needed: u64,
+        /// The length of the value in bytes.
+        value_len: u64,
+    },
+
+    /// The source of a value left unread failed, or ended before the frame did, as a file that
+    /// changed since it was read may.
+    #[error("the frame cannot be read from its source: {0}")]
+    Read(#[source] io::Error),
 }
 
 /// The values of Bits Allocated the samples of the element `pixel_data` can have.
