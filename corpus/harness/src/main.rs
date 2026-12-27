@@ -35,7 +35,8 @@
 //!   its `expect.fileset` lists, and its DICOMDIR written and read back without a diagnostic
 //!   (REQ-PARSE-0015; see `fileset`).
 //!   Every data set of a file that parses, items included, that holds pixel data is described by its
-//!   attributes, or fails as its `expect.pixels` lists (REQ-CODEC-0001; see `pixels`).
+//!   attributes, and gives every frame of it, if it is native, the same from memory and from the
+//!   file, or fails as its `expect.pixels` lists (REQ-CODEC-0001, REQ-CODEC-0002; see `pixels`).
 //!   `--interop` keeps every file the round trip and the transcoding trips write, and a sample
 //!   written as `dcmkit conv` writes, and the DICOMDIRs of the File-sets, in `$INTEROP_DIR` (else
 //!   `target/interop`), and has DCMTK
@@ -696,12 +697,12 @@ pub fn check_entry(
     if let Outcome::Parsed(file) = &outcome
         && checks.has("pixels")
     {
-        let findings = pixels::run(&file.dataset);
-        let problem = state.pixels.check(entry, &findings);
+        let findings = pixels::run(file, bytes, entry.read);
+        let found = state.pixels.check(entry, &findings);
         if options.report {
             lines.push(format!("PIXELS\t{}\t{}", entry.id, findings.describe()));
         } else {
-            problems.extend(problem);
+            problems.extend(found);
         }
         state.step("pixel data", &problems, &mut mark, || {
             Some(findings.describe())
@@ -933,7 +934,7 @@ fn test(
         }
         let vacuous = state.pixels.vacuous();
         if !vacuous.is_empty() {
-            failures.push(("pixel descriptions".into(), vacuous));
+            failures.push(("pixel data".into(), vacuous));
         }
         let vacuous = state.raw.vacuous();
         if !vacuous.is_empty() {

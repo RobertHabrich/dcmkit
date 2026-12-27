@@ -9,7 +9,7 @@ the harness; the files themselves are never committed.
 
 ```sh
 cargo xtask corpus fetch              # download what is missing (~510 MB the first time)
-cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, de-identification, validation categories, pixel descriptions, `dcmkit dump --raw`
+cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, de-identification, validation categories, pixel data, `dcmkit dump --raw`
 cargo xtask corpus test --parity      # plus parity with DCMTK: `dcmkit dump`, text as stored and decoded, and the DICOM JSON Model
 cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
 cargo xtask corpus test --dciodvfy    # plus the validator's value-format and enumerated-value findings against dciodvfy
@@ -73,7 +73,7 @@ an immutable revision and records the publisher's terms. Each file has:
 | `expect.validate_false` | absent — no false finding; `{ rules = ["V0001"], issue = N, why = "…" }` — rules whose findings of those severities on the file are false, a fault of the validator the issue tracks; expected beside `expect.validate`'s |
 | `expect.deid` | absent — the de-identification takes the file, except that a local file known not to read is then not de-identified at all (see [A local collection](#a-local-collection)); `{ refused = "Directory", why = "…", issue = N }` — both runs refuse it with this `DeidError` variant (`Directory`, `Unreadable`, `Unrepresented`, `Edit(Read)`, `Edit`, `Mapping`, `Deferred`, `NotASequence`, `Set`), for the reason given; `issue` where the refusal is a fault of the library being tracked (see [De-identification](#de-identification)) |
 | `expect.fileset` | public corpus only: absent — the file is filed in its source's File-set, or taken out as the same instance as a file before it; `{ refused = "MissingKey", why = "…" }` — the File-set builder refuses it with this `InstanceError` variant (`NoFileMeta`, `NoRecordType`, `MissingKey`, `Unread`, `Conflict`, `Directory`, `Read`), for the reason given, which describes the file's structure, never its values; only on a file that parses as a Part-10 file (see [File-sets](#file-sets)) |
-| `expect.pixels` | absent — every data set of the file that holds pixel data, at any depth, has a pixel description; `{ error = "Missing", why = "…" }` — one or more have none, each for this `PixelDescriptionError` variant (`Missing`, `Unread`, `Value`, `SeveralPixelData`, `BitsAllocated`, `BitsStored`, `HighBit`, `SamplesPerPixel`, `TooLarge`), for the reason given, which names the attributes at fault; only on a file that parses (see [Pixel descriptions](#pixel-descriptions)) |
+| `expect.pixels` | absent — every data set of the file that holds pixel data, at any depth, has a pixel description and, if native, all its frames; `{ error = "Missing", why = "…" }` — one or more do not, each for this variant of `PixelDescriptionError` (`Missing`, `Unread`, `Value`, `SeveralPixelData`, `BitsAllocated`, `BitsStored`, `HighBit`, `SamplesPerPixel`, `TooLarge`, `NoNativeSize`) or `NativeFrameError` (`Sequence`, `Truncated`), for the reason given, which names the attributes at fault or the lengths; only on a file that parses (see [Pixel data](#pixel-data)) |
 
 `schema` at the top of the manifest is the version of these keys, 9 since `expect.pixels`; the
 harness reads that one only. A local collection's manifest written before needs the number changed,
@@ -112,13 +112,13 @@ good file's Pixel Data must read as fragments.
 `--only parse,json` runs only the named checks, in both modes, for example to repeat the one a fault
 was found by. The checks are `parse` (the parse expectation, the transfer syntax, the fragments),
 `recover` (recovering reads of damaged copies), `edit`, `deid`, `fileset`, `pixels` (the pixel
-descriptions), `json` (the DICOM JSON Model trip and its `expect.json`), `roundtrip`, `transcode`,
-`validate`, `dump` (`dcmkit dump --raw`, and with `--parity` the listing against `dcmdump`),
-`dcm2json` (with `--parity`) and `dciodvfy` (with `--dciodvfy`). A run of fewer than all of them
-reports only those, and does not make the findings about the corpus as a whole (a check that checked
-nothing, an exemption that excused no file), which only a run of every check on every file can; so
-`--only` never makes the run pass or fail on those. Unknown names are an error. In a scan it limits
-which expectations the drafts record (`parse` is always recorded).
+descriptions and the native frames), `json` (the DICOM JSON Model trip and its `expect.json`),
+`roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump --raw`, and with `--parity` the listing
+against `dcmdump`), `dcm2json` (with `--parity`) and `dciodvfy` (with `--dciodvfy`). A run of fewer
+than all of them reports only those, and does not make the findings about the corpus as a whole (a
+check that checked nothing, an exemption that excused no file), which only a run of every check on
+every file can; so `--only` never makes the run pass or fail on those. Unknown names are an error.
+In a scan it limits which expectations the drafts record (`parse` is always recorded).
 
 ## A local collection
 
@@ -171,10 +171,11 @@ reads the file as `read_file`, else as a bare data set, runs the checks in repor
 **appends** a draft entry: `class` (`good` only for a Part-10 file read without a conformance
 warning), the transfer syntax, `parse`, `roundtrip`, `json`, `validate`, for a file the
 de-identification by the Basic Profile refuses, `deid`, and for one with an image that has no
-description, `pixels`, as the library behaves, and `reviewed = false`. Nothing the manifest holds is
-rewritten, a reviewed entry included, so running it again finds nothing to add. Expectations that
-need DCMTK (`dump`, `dcm2json`) are left out; set them from a `--parity --report` run if wanted. A
-file whose transfer syntax the harness cannot name is listed as not drafted, to be written by hand.
+description or not all its frames, `pixels`, as the library behaves, and `reviewed = false`. Nothing
+the manifest holds is rewritten, a reviewed entry included, so running it again finds nothing to
+add. Expectations that need DCMTK (`dump`, `dcm2json`) are left out; set them from a `--parity
+--report` run if wanted. A file whose transfer syntax the harness cannot name is listed as not
+drafted, to be written by hand.
 
 **Review, not snapshot.** A draft records what the library does today, which may be a bug.
 Review each against PS3.x: set `class`, write a `note`, file a genuine fault as an issue
@@ -425,33 +426,48 @@ The lists of `dcmkit::validate`'s corpus test (`corpus-vr-vm.tsv`, `corpus-value
 element by element, each with the reason it is right. This gate is file by file, over every rule,
 the presence rules (V01xx) and the IOD lookup (V00xx) included, which no list vouches for.
 
-## Pixel descriptions
+## Pixel data
 
 Every data set of a file that parses, the items of its sequences at any depth included, that holds
 Pixel Data, Float Pixel Data or Double Float Pixel Data is given to
 `dcmkit::codecs::PixelDescription::of` (REQ-CODEC-0001), which describes it from its own
-attributes: an icon apart from the image it is of.
+attributes: an icon apart from the image it is of. If it was not read as fragments, its frames are
+read as well, with `dcmkit::codecs::NativeFrames` (REQ-CODEC-0002).
 
-- Each must have a description, unless the file's entry states the error, `expect.pixels = { error
-  = "<PixelDescriptionError variant>", why = "…" }`. A failure that is not stated fails the run, and
-  so does an entry whose file has no such failure any more, or no pixel data.
-- The key names one variant. Where several images of a file have no description, each must fail
-  with that one; one that fails otherwise fails the run, so that it is not hidden behind the
-  other. A file whose images fail in different ways therefore cannot be stated, and `scan` drafts
-  the first. No file of the public corpus is one.
+- Each must have a description, and each native one all its frames, unless the file's entry states
+  the error, `expect.pixels = { error = "<variant>", why = "…" }`, a variant of
+  `PixelDescriptionError` or `NativeFrameError`. A failure that is not stated fails the run, and so
+  does an entry whose file has no such failure any more, or no pixel data.
+- The key names one variant. Where several images of a file fail, each must fail with that one; one
+  that fails otherwise fails the run, so that it is not hidden behind the other. A file whose images
+  fail in different ways therefore cannot be stated, and `scan` drafts the first. No file of the
+  public corpus is one.
 - The key does not say which images, or how many. The limit of that: an image that starts or stops
   failing with the stated variant, beside another that fails with it, is not noticed.
-- The output names each image that has no description, `data set` or `item
-  (0088,0200)[0]`, with the variant and the error's text; `--report` prints a line per file,
-  `PIXELS <id>`, with how many images are described.
+- The output names each image that fails, `data set` or `item (0088,0200)[0]`, with the variant and
+  the error's text; `--report` prints a line per file, `PIXELS <id>`, with how many images are
+  described, how many are native, their frames, and the bytes after the last frame.
 - In the public corpus the files stated are ACR-NEMA data sets and damaged files without Samples per
   Pixel and Photometric Interpretation; one file without Samples per Pixel alone, and one whose
   icon lacks it, the image itself being described; compressed images whose Bits Allocated is not a
   multiple of 8; and one whose Number of Frames is no number. Some have the class `good`, which is
   about reading.
-- The size of a frame (`frame_len`) and the length of the Pixel Data are not compared here.
-- A run over the whole corpus that describes no image, or has no failure, fails, so that neither is
-  checked by nothing.
+- Every frame of a native image is taken from the file read into memory, and from the file read a
+  second time with every value above 64 bytes left unread. The two must be equal, and be the bits of
+  the whole value at the place the attributes give, which the check works out and compares by
+  itself. Pixel data above 64 bytes that the second read did not leave unread fails the run, but
+  for a deflated data set, no value of which can be.
+- A frame must be `Truncated` exactly where the value is too short for it, and so must the last one
+  be then; those between are not asked for. Bytes after the last frame are accepted and listed in
+  the output, without the one that pads an odd length.
+- In the public corpus three files are stated `Truncated`. Two have an icon in a private sequence
+  that is a JPEG stream, although the transfer syntax is a native one. The third has encapsulated
+  Pixel Data with a defined length, which is read as one value, and so taken as native. One image
+  has bytes after its last frame.
+- A run over the whole corpus fails that meets no image with a description, none that fails, no
+  native one left unread, none of those in big-endian words, no frame that starts within a byte, no
+  truncated one, or no image with bytes after the last frame, so that none of these is checked by
+  nothing.
 
 ## DICOM JSON Model
 
