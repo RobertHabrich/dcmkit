@@ -884,7 +884,7 @@ fn dcmtk_tool(variable: &str, name: &str) -> Result<String, String> {
         )
     });
     let program = interop::absolute_program(&program);
-    match Command::new(&program).arg("--version").output() {
+    match ports::output(Command::new(&program).arg("--version")) {
         Ok(output) if output.status.success() => Ok(program),
         Ok(output) => Err(format!("{program} --version exits with {}", output.status)),
         Err(e) => Err(format!("{program} does not start: {e}")),
@@ -1248,9 +1248,7 @@ impl Pynetdicom {
     /// is none.
     fn find(root: &Path) -> Result<Self, String> {
         let python = interop::python()?;
-        let imports = Command::new(&python)
-            .args(["-I", "-c", "import pynetdicom"])
-            .output();
+        let imports = ports::output(Command::new(&python).args(["-I", "-c", "import pynetdicom"]));
         match imports {
             Ok(output) if output.status.success() => Ok(Self {
                 python,
@@ -1700,13 +1698,14 @@ impl Running {
         let file = |path: &Path| {
             File::create(path).map_err(|e| format!("cannot create {}: {e}", path.display()))
         };
-        let child = command
-            .current_dir(dir)
-            .stdin(Stdio::null())
-            .stdout(file(&stdout)?)
-            .stderr(file(&stderr)?)
-            .spawn()
-            .map_err(|e| format!("{name} does not start: {e}"))?;
+        let child = ports::spawn(
+            command
+                .current_dir(dir)
+                .stdin(Stdio::null())
+                .stdout(file(&stdout)?)
+                .stderr(file(&stderr)?),
+        )
+        .map_err(|e| format!("{name} does not start: {e}"))?;
         Ok(Self {
             name,
             child,
@@ -2394,7 +2393,7 @@ fn against_scu(
 #[cfg(unix)]
 fn stop(listen: &mut Running) -> Result<Stopped, String> {
     let pid = listen.child.id().to_string();
-    let sent = Command::new("kill").args(["-INT", &pid]).status();
+    let sent = ports::status(Command::new("kill").args(["-INT", &pid]));
     match sent {
         Ok(status) if status.success() => {}
         Ok(status) => return Err(format!("kill -INT {pid} exited with {status}")),

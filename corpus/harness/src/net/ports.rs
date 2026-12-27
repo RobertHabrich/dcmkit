@@ -8,8 +8,51 @@
 //! runs at once on one machine hand out different ports. Each port is bound once before it is
 //! handed out, which passes over one in use or reserved by the system.
 
+//!
+//! # Why starting a process and trying a port exclude each other
+//!
+//! Trying a port listens at it for a moment. A process another case's thread starts in that
+//! moment is forked with a copy of that listening socket, which it holds until its `exec` closes
+//! it, and a connection to the port is accepted into that socket's backlog for as long: the
+//! readiness probe of the server that is to listen there succeeds on a socket no server owns, and
+//! when the child has exec'd the port refuses again. So a thread tries a port only while no
+//! thread is between the fork and the exec of a child, and every child of the harness is started
+//! through [`spawn`], [`output`] or [`status`], which are in that state only for the call that
+//! starts it, not while it runs.
+
+use std::io;
 use std::net::{Ipv4Addr, TcpListener};
-use std::sync::{Mutex, PoisonError};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::sync::{Mutex, PoisonError, RwLock};
+
+/// Held for reading while a child is started, for writing while a port is tried.
+static STARTING: RwLock<()> = RwLock::new(());
+
+/// Runs `start`, which starts a process, while no port is being tried.
+fn starting<T>(start: impl FnOnce() -> T) -> T {
+    let _guard = STARTING.read().unwrap_or_else(PoisonError::into_inner);
+    start()
+}
+
+/// Starts `command`; it returns once the program is running, so once the child holds nothing it
+/// inherited without being meant to.
+pub(super) fn spawn(command: &mut Command) -> io::Result<Child> {
+    starting(|| command.spawn())
+}
+
+/// [`Command::output`], with the start of the child in [`spawn`]'s state and not its whole run.
+pub(super) fn output(command: &mut Command) -> io::Result<Output> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    spawn(command)?.wait_with_output()
+}
+
+/// [`Command::status`], with the start of the child in [`spawn`]'s state and not its whole run.
+pub(super) fn status(command: &mut Command) -> io::Result<ExitStatus> {
+    spawn(command)?.wait()
+}
 
 /// The first port of the first block.
 const BASE: u16 = 20_000;
@@ -87,6 +130,7 @@ impl Ports {
 /// Whether `port` can be listened at, on every interface and on the loopback one: a system can
 /// allow one of the two while the other is taken.
 fn is_free(port: u16) -> bool {
+    let _guard = STARTING.write().unwrap_or_else(PoisonError::into_inner);
     [Ipv4Addr::UNSPECIFIED, Ipv4Addr::LOCALHOST]
         .into_iter()
         .all(|address| TcpListener::bind((address, port)).is_ok())
@@ -134,6 +178,40 @@ mod tests {
         for listener in &busy {
             assert_ne!(next, listener.local_addr().expect("an address").port());
         }
+    }
+
+    #[test]
+    fn no_port_is_tried_while_a_child_is_being_started() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let (began, inside) = mpsc::channel();
+        let (over, outside) = mpsc::channel();
+        std::thread::scope(|scope| {
+            // A child between its fork and its exec, as far as the lock can tell.
+            scope.spawn(|| {
+                starting(|| {
+                    began.send(()).expect("sent");
+                    std::thread::sleep(Duration::from_millis(300));
+                    over.send(()).expect("sent");
+                });
+            });
+            inside.recv().expect("the start began");
+            let _ = is_free(BASE + BLOCK - 1);
+            assert!(
+                outside.try_recv().is_ok(),
+                "a port was tried while a child was being started"
+            );
+        });
+    }
+
+    #[test]
+    fn output_and_status_run_a_program() {
+        let program = std::env::current_exe().expect("this test binary");
+        let mut command = Command::new(program);
+        command.arg("--list");
+        assert!(output(&mut command).expect("starts").status.success());
+        assert!(status(&mut command).expect("starts").success());
     }
 
     #[test]
