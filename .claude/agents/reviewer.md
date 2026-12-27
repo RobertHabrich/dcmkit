@@ -45,8 +45,8 @@ repository: other agents may share the scratchpad at the same time.
 5. **The rules:**
    - tags and UIDs from `dcmkit::dictionary`, never literals for registered ones;
    - the module layering (core → dictionary → encoding → object → parser → net → services, and
-     core → dictionary → iod beside them; object and iod → validate and → query, and
-     query → services; parser and iod → deid and → fileset),
+     core → dictionary → iod beside them; parser → codecs → services; object and iod →
+     validate and → query, and query → services; parser and iod → deid and → fileset),
      which `cargo xtask lint-layers` gates;
    - typed errors (`thiserror`), no `unwrap`/`panic` on parser input;
    - every public item documented, examples that compile;
