@@ -291,13 +291,21 @@ impl PixelDescription {
     /// Pixels of 1 bit are packed, eight to a byte (PS3.5 §8.1.1), and a frame whose number of
     /// pixels is no multiple of 8 counts up to the next whole byte. In native pixel data of several
     /// frames the next one starts right after the last pixel, within that byte (PS3.5 §8.1.1):
-    /// there frame `n` does not start at `n * frame_len()`.
+    /// there frame `n` does not start at `n * frame_len()`. [`NativeFrames`] finds it.
+    ///
+    /// [`NativeFrames`]: crate::codecs::NativeFrames
     ///
     /// # Errors
     /// [`PixelDescriptionError::NoNativeSize`] for `YBR_PARTIAL_420`, which has no native form,
     /// and for a 4:2:2 interpretation with an odd number of Columns. A compressed image can have
     /// either, which is why there is a description of one.
     pub fn frame_len(&self) -> Result<u64, PixelDescriptionError> {
+        Ok(self.native_frame_bits()?.div_ceil(8))
+    }
+
+    /// The bits of one frame in native form, those of [`frame_len`](Self::frame_len) that hold
+    /// pixels: a multiple of 8 but for pixels of 1 bit. All frames together fit a `u64`.
+    pub(super) fn native_frame_bits(&self) -> Result<u64, PixelDescriptionError> {
         use PhotometricInterpretation::{YbrFull422, YbrPartial420, YbrPartial422};
         let samples = match &self.photometric_interpretation {
             YbrFull422 | YbrPartial422 if self.columns.is_multiple_of(2) => 2,
@@ -309,7 +317,7 @@ impl PixelDescription {
             }
             _ => u64::from(self.samples_per_pixel),
         };
-        Ok(self.frame_bits(samples).div_ceil(8))
+        Ok(self.frame_bits(samples))
     }
 
     /// The bits of a frame with `samples` cells for each pixel, at most `u16::MAX`.
@@ -391,7 +399,7 @@ impl Cell {
 }
 
 /// The element of pixel data `dataset` holds, if it holds one, whatever its value.
-fn held_pixel_data(dataset: &Dataset<'_>) -> Result<Option<Tag>, PixelDescriptionError> {
+pub(super) fn held_pixel_data(dataset: &Dataset<'_>) -> Result<Option<Tag>, PixelDescriptionError> {
     let mut held = PIXEL_DATA
         .into_iter()
         .filter(|tag| dataset.get(*tag).is_some());
@@ -401,6 +409,14 @@ fn held_pixel_data(dataset: &Dataset<'_>) -> Result<Option<Tag>, PixelDescriptio
         }
         (first, _) => Ok(first),
     }
+}
+
+/// Whether `dataset`, which holds no pixel data, was read only up to before an element that could
+/// hold it.
+pub(super) fn pixel_data_may_be_unread(dataset: &Dataset<'_>) -> bool {
+    PIXEL_DATA
+        .into_iter()
+        .any(|tag| may_be_unread(dataset, tag))
 }
 
 /// The element the pixel data of `dataset`, which holds none, is taken to be in: Pixel Data
