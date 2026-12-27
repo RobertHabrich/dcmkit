@@ -529,8 +529,9 @@ enum Vrs {
     /// A VR may become what a reader assigns without one: [`implicit_vr`].
     LostToImplicit,
     /// That, or one of the refinements of a transcode out of Implicit VR: SS by the nearest
-    /// enclosing Pixel Representation for a dictionary `US or SS`, and the VR a multi-VR entry
-    /// lists with a long length form for a value over 65534 bytes.
+    /// enclosing Pixel Representation for a dictionary `US or SS`, and, for a value over 65534
+    /// bytes, the VR a multi-VR entry lists with a long length form, or UN where the entry lists
+    /// none (PS3.5 §6.2.2).
     FromImplicit,
 }
 
@@ -547,12 +548,14 @@ impl Vrs {
             Vrs::FromImplicit => {
                 to == implicit_vr(tag)
                     || match dcmkit::dictionary::get(tag).map(|entry| entry.vrs) {
-                        Some([Vr::Us, Vr::Ss]) => to == Vr::Ss && signed,
+                        Some([Vr::Us, Vr::Ss]) if to == Vr::Ss => signed,
+                        Some(_) if length <= 65534 => false,
                         Some(vrs) => {
-                            vrs.len() > 1
-                                && vrs.contains(&to)
-                                && uses_long_length_form(to)
-                                && length > 65534
+                            if vrs.iter().any(|&vr| uses_long_length_form(vr)) {
+                                vrs.len() > 1 && vrs.contains(&to) && uses_long_length_form(to)
+                            } else {
+                                to == Vr::Un
+                            }
                         }
                         None => false,
                     }
@@ -1040,6 +1043,18 @@ mod tests {
         assert!(same_values(&lut(Vr::Us, 65_534), &lut(Vr::Ow, 65_534), refined, "").is_err());
         assert!(same_values(&lut(Vr::Us, 65_536), &lut(Vr::Ob, 65_536), refined, "").is_err());
         assert!(same_values(&lut(Vr::Us, 65_536), &lut(Vr::Ow, 65_536), lost, "").is_err());
+
+        // UN: only over 65534 bytes, only where the entry lists no long form.
+        assert!(same_values(&lut(Vr::Us, 65_536), &lut(Vr::Un, 65_536), refined, "").is_err());
+        for (tag, vr) in [
+            (tags::PATIENT_NAME, Vr::Pn),
+            (tags::SMALLEST_IMAGE_PIXEL_VALUE, Vr::Us),
+        ] {
+            let long = |vr, len: usize| set_of(vec![DataElement::bytes(tag, vr, vec![0; len])]);
+            assert!(same_values(&long(vr, 65_536), &long(Vr::Un, 65_536), refined, "").is_ok());
+            assert!(same_values(&long(vr, 65_534), &long(Vr::Un, 65_534), refined, "").is_err());
+            assert!(same_values(&long(vr, 65_536), &long(Vr::Un, 65_536), lost, "").is_err());
+        }
     }
 
     #[test]
