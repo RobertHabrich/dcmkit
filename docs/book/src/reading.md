@@ -355,6 +355,66 @@ assert_eq!(file.dataset.unread_from(), Some(tags::PIXEL_DATA), "unread, not abse
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+Encapsulated Pixel Data left unread can be read one frame at a time. `frames` tells where the
+fragments of each frame are, from the Basic Offset Table, or from Number of Frames (0028,0008)
+where that table is empty (PS3.5 Annex A.4):
+
+```rust
+# use dcmkit::dictionary::uids;
+# use dcmkit::encoding::TransferSyntax;
+# use dcmkit::object::{DataElement, DatasetBuilder, DicomFile, EncapsulatedPixelData, FileMeta};
+# use dcmkit::parser::{WriteOptions, write_file};
+# let mut dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::MULTI_FRAME_TRUE_COLOR_SECONDARY_CAPTURE_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .build()?;
+# dataset.set_str(tags::NUMBER_OF_FRAMES, "3")?;
+# let fragments = vec![vec![1; 1000], vec![2; 1000], vec![3; 1000], vec![4; 1000]];
+# dataset.insert(DataElement::encapsulated_pixel_data(EncapsulatedPixelData::new(
+#     vec![0, 1008, 3024],
+#     fragments,
+# )));
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let jpeg = TransferSyntax::from_uid(uids::JPEG_BASELINE8_BIT).expect("registered");
+# let bytes = write_file(&file, jpeg, WriteOptions::new())?.bytes;
+# let mut source = std::io::Cursor::new(bytes);
+use dcmkit::dictionary::tags;
+use dcmkit::object::Value;
+use dcmkit::parser::{ReadOptions, read_file_from};
+
+let options = ReadOptions::new().with_defer_values_above(4096);
+let file = read_file_from(&mut source, options)?;
+let pixels = file.dataset.get(tags::PIXEL_DATA).expect("present");
+let Value::DeferredEncapsulated(pixels) = &pixels.value else {
+    panic!("not encapsulated");
+};
+
+let number_of_frames = match file.dataset.get(tags::NUMBER_OF_FRAMES) {
+    Some(element) => element.integers()?.first().copied().map(usize::try_from).transpose()?,
+    None => None,
+};
+let offset_table = pixels.load_offset_table(&mut source)?;
+let frames = pixels.frames(&offset_table, number_of_frames)?;
+assert_eq!(frames.len(), 3);
+
+// The second frame, and nothing of the others. Its fragments, joined, are its compressed image.
+let mut frame = Vec::new();
+for fragment in frames.get(1).expect("there are three") {
+    frame.extend(fragment.read_from(&mut source)?);
+}
+assert_eq!(frame.len(), 2000);
+# assert_eq!(frame, [[2; 1000], [3; 1000]].concat());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`None` for the Number of Frames means that the data set has none, and then, without a table, all
+fragments are one frame. So a value that is damaged or negative is an error here, not `None`.
+
+Where the frames cannot be told apart, as with four fragments, an empty table and three frames,
+the result is a `FrameError` that says why. A table that is not as long as the one in the file,
+because it was not loaded, say, is one too. `EncapsulatedPixelData::frames` finds the frames of
+Pixel Data that was read, by the same rules.
+
 A data set that a read stopped in is marked like one a defect cut short
 ([above](#the-recovering-read)): it validates without its Pixel Data being missed, and is not
 written unless `file.clear_unread()` says that the header alone is meant.
