@@ -986,7 +986,7 @@ mod tests {
         ByteOrder, ConformanceWarning, DecodeError, RawElement, TransferSyntax, WarningKind,
         encode_element,
     };
-    use crate::object::{DataElement, SpecificCharacterSet, TagPath, Value};
+    use crate::object::{DataElement, FrameLayout, SpecificCharacterSet, TagPath, Value};
     use proptest::prelude::*;
     use std::borrow::Cow;
 
@@ -2009,9 +2009,10 @@ mod tests {
         // Covers: REQ-ENC-0008, REQ-OBJ-0010
         let pixel_data = tags::PIXEL_DATA;
         let frames: [&[u8]; 3] = [&[0xA1; 6], &[0xB2; 4], &[0xC3; 2]];
-        for (table, number_of_frames) in [
-            (&[][..], Some(3)),       // empty BOT, one fragment per frame
-            (&[0, 14, 26][..], None), // populated BOT
+        for (table, layout) in [
+            // Empty BOT, one fragment per frame.
+            (&[][..], FrameLayout::new().with_number_of_frames(3)),
+            (&[0, 14, 26][..], FrameLayout::new()), // populated BOT
         ] {
             let mut bytes = build_file(&explicit_vr_le_meta(), &[]);
             bytes.extend_from_slice(&encapsulated_pixel_data(table, &frames));
@@ -2022,9 +2023,9 @@ mod tests {
             let data = element.encapsulated().expect("encapsulated");
             assert_eq!(data.offset_table, table);
             assert_eq!(data.fragments, frames.map(<[u8]>::to_vec));
-            assert_eq!(data.frame_count(number_of_frames), Some(3));
+            assert_eq!(data.frame_count(&layout), Some(3));
             assert_eq!(
-                data.frame_fragments(1, number_of_frames),
+                data.frame_fragments(1, &layout),
                 Some(&[Cow::Borrowed(&[0xB2; 4][..])][..])
             );
         }
@@ -2287,13 +2288,14 @@ mod tests {
             .get(tags::PIXEL_DATA)
             .and_then(DataElement::encapsulated)
             .expect("encapsulated");
-        assert_eq!(data.frame_count(None), Some(2));
+        let layout = FrameLayout::new();
+        assert_eq!(data.frame_count(&layout), Some(2));
         assert_eq!(
-            data.frame_fragments(0, None),
+            data.frame_fragments(0, &layout),
             Some(&[Cow::Borrowed(&[1; 6][..]), Cow::Borrowed(&[2; 4][..])][..])
         );
         assert_eq!(
-            data.frame_fragments(1, None),
+            data.frame_fragments(1, &layout),
             Some(&[Cow::Borrowed(&[3; 2][..])][..])
         );
     }

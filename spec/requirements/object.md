@@ -63,8 +63,8 @@
 ## REQ-OBJ-0010 — Encapsulated pixel data model
 - status: implemented
 - milestone: 0.1
-- reference: PS3.5 Annex A.4
-- statement: The object model shall represent encapsulated Pixel Data as a Basic Offset Table (possibly empty) plus an ordered list of fragments, and shall provide frame boundaries when they are determinable from the offset table or from a one-fragment-per-frame layout.
+- reference: PS3.5 Annex A.4; PS3.3 §C.7.6.3.1.8
+- statement: The object model shall represent encapsulated Pixel Data as a Basic Offset Table (possibly empty) plus an ordered list of fragments, and shall provide frame boundaries when they are determinable from the Basic Offset Table, from the Extended Offset Table with its lengths, or from a one-fragment-per-frame layout. Offset tables that contradict the standard, each other, the fragments, or the Number of Frames shall be reported with a typed error.
 
 ## REQ-OBJ-0011 — Data set mutation and typed setters
 - status: implemented

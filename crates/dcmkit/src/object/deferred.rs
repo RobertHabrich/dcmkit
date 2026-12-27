@@ -6,7 +6,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use crate::encoding::ByteOrder;
 
 use crate::object::encapsulated::EncapsulatedPixelData;
-use crate::object::frames::{FrameError, Frames};
+use crate::object::frames::{FrameError, FrameLayout, Frames};
 
 /// The most bytes [`ByteRange::read_from`] reserves before the source has delivered any: a length
 /// may be stale or hostile, so memory follows what the source actually holds.
@@ -156,20 +156,20 @@ impl DeferredPixelData {
     /// Where the fragments of every frame are, by the rules [`Frames`] states, so that a frame can
     /// be read without the others. Nothing is read for it.
     ///
-    /// `offset_table` is what [`load_offset_table`](Self::load_offset_table) returned.
-    /// `number_of_frames` is the value of Number of Frames (0028,0008), which counts only when the
-    /// offset table is empty. `None` means that the data set has none, not that its value cannot
-    /// be read: without a table, all fragments are then one frame. The frames are those that
-    /// [`EncapsulatedPixelData::frames`] finds once everything is loaded.
+    /// `offset_table` is what [`load_offset_table`](Self::load_offset_table) returned. `layout` is
+    /// what the data set that holds this Pixel Data says of its frames: [`FrameLayout::of`] reads
+    /// it. The frames are those that [`EncapsulatedPixelData::frames`] finds once everything is
+    /// loaded.
     ///
     /// # Errors
     /// [`FrameError::BasicOffsetTableLength`] when `offset_table` does not have the length
     /// recorded in [`offset_table`](Self::offset_table), as when it was not loaded, and the other
-    /// [`FrameError`]s when the frame boundaries cannot be determined.
+    /// [`FrameError`]s when the frame boundaries cannot be determined, or the offset tables
+    /// contradict the standard, the fragments, the Number of Frames or each other.
     ///
     /// # Examples
     /// ```
-    /// use dcmkit::object::{ByteRange, DeferredPixelData};
+    /// use dcmkit::object::{ByteRange, DeferredPixelData, FrameLayout};
     /// use std::io::Cursor;
     ///
     /// // A Basic Offset Table of two frames, and three fragments, each after its item's tag and
@@ -187,7 +187,7 @@ impl DeferredPixelData {
     /// );
     ///
     /// let offset_table = pixels.load_offset_table(&mut source)?;
-    /// let frames = pixels.frames(&offset_table, None)?;
+    /// let frames = pixels.frames(&offset_table, &FrameLayout::new())?;
     /// assert_eq!(frames.len(), 2);
     ///
     /// let mut frame = Vec::new();
@@ -200,7 +200,7 @@ impl DeferredPixelData {
     pub fn frames(
         &self,
         offset_table: &[u32],
-        number_of_frames: Option<usize>,
+        layout: &FrameLayout,
     ) -> Result<Frames<'_, ByteRange>, FrameError> {
         let recorded = self.offset_table.length;
         let whole_entries = recorded.is_multiple_of(4);
@@ -214,7 +214,7 @@ impl DeferredPixelData {
             &self.fragments,
             |fragment| u64::from(fragment.length),
             offset_table,
-            number_of_frames,
+            layout,
         )
     }
 

@@ -11,6 +11,25 @@ Each release names the edition of the DICOM standard its tables are generated fr
 
 ## [Unreleased]
 
+### Breaking
+- **object:** `EncapsulatedPixelData::frame_count` and `frame_fragments` take a `&FrameLayout`, what
+  the data set says of where the frames are, instead of the Number of Frames (#683):
+
+  | Before | Now |
+  |--------|-----|
+  | the value of Number of Frames (0028,0008), read from `dataset` | `&FrameLayout::of(&dataset)?`, which also reads the Extended Offset Table |
+  | `Some(n)` | `&FrameLayout::new().with_number_of_frames(n)` |
+  | `None` | `&FrameLayout::new()` |
+
+  They now give `None` where they gave frames that may be wrong: for a Basic Offset Table whose
+  first entry is not 0, which PS3.5 Annex A.4 does not allow, and for one with another number of
+  entries than the Number of Frames, if one is given. `EncapsulatedPixelData::frames` tells which
+  (#877).
+
+  With `FrameLayout::of` there is also an error where there were frames before: for a damaged,
+  incomplete or contradicting Extended Offset Table, which was ignored until now, and for a damaged
+  Number of Frames beside a Basic Offset Table.
+
 ### Added
 - **codecs:** a new module for pixel data. `PixelDescription::of` gives what the attributes of a
   data set, or of an item such as an icon, say of the pixel data it holds: size, samples per pixel,
@@ -27,11 +46,18 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `Some(false)` for `NO`, and `None` where it does not say, as most files do not (#862).
 - **object:** one frame of encapsulated Pixel Data that was left unread can be read without the
   others. `DeferredPixelData::frames` gives a `Frames`: for each frame, where its fragments are, from
-  the Basic Offset Table that `load_offset_table` returned, or from the Number of Frames where the
-  table is empty. `EncapsulatedPixelData::frames` gives the fragments of each frame of Pixel Data
-  that was read, by the same rules. Where the frames cannot be told apart, both return a typed
-  `FrameError` that says why, as the deferred form does for a table that is not as long as the one
-  in the file; `frame_count` and `frame_fragments` still return `None` (#127).
+  the Basic Offset Table that `load_offset_table` returned and a `FrameLayout`.
+  `EncapsulatedPixelData::frames` gives the fragments of each frame of Pixel Data that was read, by
+  the same rules. Where the frames cannot be told apart, or an offset table contradicts the
+  standard, the fragments or the Number of Frames, both return a typed `FrameError` that says why,
+  as the deferred form does for a table that is not as long as the one in the file; `frame_count`
+  and `frame_fragments` return `None` (#127, #877).
+- **object:** the frames of encapsulated Pixel Data are found through the Extended Offset Table
+  (7FE0,0001) and its lengths (7FE0,0002), which large multi-frame images have instead of the Basic
+  Offset Table. `FrameLayout::of` reads them, with the Number of Frames (0028,0008), from the data
+  set or item that holds the Pixel Data, and `FrameLayout::new` and its `with_*` functions build the
+  same by hand. A damaged value, or one left unread, is a `FrameError` and never taken for an absent
+  one; so are tables that do not fit each other or the fragments (#683).
 
 ### Changed
 - **deid:** a de-identified copy that holds pixel data says that the library did not look at
