@@ -46,6 +46,10 @@
 //! ([`Value::Deferred`], [`Value::DeferredEncapsulated`], [`ByteRange`]); [`DataElement::load`] and
 //! [`Dataset::load_deferred`] read such values on demand.
 //!
+//! [`Frames`] tells which fragments of encapsulated Pixel Data make up each frame, of
+//! [`EncapsulatedPixelData`] and of the [`DeferredPixelData`] a reader leaves unread, whose frames
+//! can so be read one at a time.
+//!
 //! A data set is built and edited through the typed setters of [`Dataset`] —
 //! [`set_str`](Dataset::set_str), [`set_u16s`](Dataset::set_u16s), [`set_date`](Dataset::set_date),
 //! [`set_pn`](Dataset::set_pn), [`set_uid`](Dataset::set_uid), [`push_item`](Dataset::push_item),
@@ -79,6 +83,7 @@ mod encapsulated;
 mod encode;
 mod file;
 mod file_meta;
+mod frames;
 mod generated;
 pub mod json;
 pub mod listing;
@@ -102,6 +107,7 @@ pub use encapsulated::EncapsulatedPixelData;
 pub use encode::{NumericValue, SetError};
 pub use file::{DicomFile, Origin};
 pub use file_meta::FileMeta;
+pub use frames::{FrameError, Frames};
 pub use number::{format_decimal_string, parse_decimal_string, parse_integer_string};
 pub use person_name::{NameComponents, PersonName};
 pub use private_definitions::{

@@ -25,6 +25,13 @@ Each release names the edition of the DICOM standard its tables are generated fr
   at pixel data: whether a data set holds any, and what it declares of burned-in annotation
   (0028,0301) and of recognizable visual features (0028,0302): `Some(true)` for `YES`,
   `Some(false)` for `NO`, and `None` where it does not say, as most files do not (#862).
+- **object:** one frame of encapsulated Pixel Data that was left unread can be read without the
+  others. `DeferredPixelData::frames` gives a `Frames`: for each frame, where its fragments are, from
+  the Basic Offset Table that `load_offset_table` returned, or from the Number of Frames where the
+  table is empty. `EncapsulatedPixelData::frames` gives the fragments of each frame of Pixel Data
+  that was read, by the same rules. Where the frames cannot be told apart, both return a typed
+  `FrameError` that says why, as the deferred form does for a table that is not as long as the one
+  in the file; `frame_count` and `frame_fragments` still return `None` (#127).
 
 ### Changed
 - **deid:** a de-identified copy that holds pixel data says that the library did not look at

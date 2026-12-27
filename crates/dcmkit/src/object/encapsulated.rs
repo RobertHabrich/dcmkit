@@ -1,11 +1,13 @@
 use std::borrow::Cow;
 
+use crate::object::frames::{FrameError, Frames};
+
 /// Encapsulated Pixel Data (7FE0,0010): a Basic Offset Table and the compressed fragments, as
 /// read from an undefined-length Pixel Data element (PS3.5 Annex A.4, Tables A.4-1 and A.4-2).
 ///
 /// The fragments are kept as encoded; decoding the compressed bit stream is a codec's job. Frame
 /// boundaries are derived from the offset table, or from the fragment layout when the table is
-/// empty and the layout is unambiguous (see [`frame_fragments`](Self::frame_fragments)).
+/// empty and the layout is unambiguous (see [`frames`](Self::frames)).
 ///
 /// Fragments borrow from the buffer the data set was read from (`'a`) where the parser can
 /// arrange it; [`into_owned`](Self::into_owned) copies them out of it. [`new`](Self::new) makes
@@ -48,82 +50,70 @@ impl<'a> EncapsulatedPixelData<'a> {
         }
     }
 
-    /// The number of frames, if it can be determined.
+    /// The fragments of every frame, by the rules [`Frames`] states.
     ///
-    /// `number_of_frames` is the value of Number of Frames (0028,0008), if the data set has one;
-    /// it is needed only when the offset table is empty. See
-    /// [`frame_fragments`](Self::frame_fragments) for the rules.
-    #[must_use]
-    pub fn frame_count(&self, number_of_frames: Option<usize>) -> Option<usize> {
-        self.frame_starts(number_of_frames)
-            .map(|starts| starts.len())
+    /// `number_of_frames` is the value of Number of Frames (0028,0008), which counts only when the
+    /// offset table is empty. `None` means that the data set has none, not that its value cannot
+    /// be read: without a table, all fragments are then one frame.
+    ///
+    /// # Errors
+    /// [`FrameError`] when the frame boundaries cannot be determined.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit::object::{EncapsulatedPixelData, FrameError};
+    ///
+    /// // Three fragments: the first frame has two, the second starts 20 bytes after the first.
+    /// let fragments = [&[1, 2][..], &[3, 4], &[5, 6]];
+    /// let pixels = EncapsulatedPixelData::new(vec![0, 20], fragments);
+    /// let frames = pixels.frames(None)?;
+    /// assert_eq!(frames.len(), 2);
+    /// assert_eq!(frames.get(0).map(<[_]>::concat), Some(vec![1, 2, 3, 4]));
+    ///
+    /// // Without the table, three fragments do not tell where two frames start.
+    /// let pixels = EncapsulatedPixelData::new(vec![], fragments);
+    /// let error = FrameError::Unsettled { fragments: 3, number_of_frames: 2 };
+    /// assert_eq!(pixels.frames(Some(2)), Err(error));
+    /// # Ok::<(), FrameError>(())
+    /// ```
+    pub fn frames(
+        &self,
+        number_of_frames: Option<usize>,
+    ) -> Result<Frames<'_, Cow<'a, [u8]>>, FrameError> {
+        Frames::find(
+            &self.fragments,
+            |fragment| fragment.len() as u64,
+            &self.offset_table,
+            number_of_frames,
+        )
     }
 
-    /// The fragments making up frame `index` (zero-based), if the frame boundaries can be
-    /// determined; a frame may span several fragments (PS3.5 Annex A.4).
+    /// The number of frames, if it can be determined: that of [`frames`](Self::frames), which
+    /// tells why where it cannot.
     ///
-    /// Boundaries come from the Basic Offset Table when it is populated: each entry names the
-    /// fragment a frame starts at, and must fall exactly on a fragment boundary (an inconsistent
-    /// table yields `None`). When the table is empty, `number_of_frames` — the value of Number of
-    /// Frames (0028,0008), if present — decides:
+    /// `number_of_frames` is the value of Number of Frames (0028,0008), which counts only when the
+    /// offset table is empty. `None` means that the data set has none, not that its value cannot
+    /// be read: without a table, all fragments are then one frame.
+    #[must_use]
+    pub fn frame_count(&self, number_of_frames: Option<usize>) -> Option<usize> {
+        self.frames(number_of_frames)
+            .ok()
+            .map(|frames| frames.len())
+    }
+
+    /// The fragments making up frame `index` (zero-based), if there is such a frame and the frame
+    /// boundaries can be determined; a frame may span several fragments (PS3.5 Annex A.4).
     ///
-    /// - a single fragment is one frame when `number_of_frames` is `None` or `Some(1)`;
-    /// - several fragments are one fragment per frame when `number_of_frames` equals the fragment
-    ///   count, or a single frame when it is `Some(1)` or `None`;
-    /// - anything else is ambiguous and yields `None`.
+    /// `number_of_frames` is as for [`frames`](Self::frames). This works out all frames to give
+    /// one, by the rules [`Frames`] states. For more than one,
+    /// use [`frames`](Self::frames), which also tells why the boundaries cannot be determined.
     #[must_use]
     pub fn frame_fragments(
         &self,
         index: usize,
         number_of_frames: Option<usize>,
     ) -> Option<&[Cow<'a, [u8]>]> {
-        let starts = self.frame_starts(number_of_frames)?;
-        let start = *starts.get(index)?;
-        let end = starts
-            .get(index + 1)
-            .copied()
-            .unwrap_or(self.fragments.len());
-        Some(&self.fragments[start..end])
-    }
-
-    /// The index of the first fragment of every frame, in order, if determinable.
-    fn frame_starts(&self, number_of_frames: Option<usize>) -> Option<Vec<usize>> {
-        if self.fragments.is_empty() {
-            return None;
-        }
-        if !self.offset_table.is_empty() {
-            return self.frame_starts_from_offset_table();
-        }
-        match number_of_frames {
-            None | Some(1) => Some(vec![0]),
-            Some(n) if n == self.fragments.len() => Some((0..n).collect()),
-            Some(_) => None,
-        }
-    }
-
-    /// Maps each offset-table entry to the fragment starting at that byte offset. Offsets count
-    /// the 8-byte item header of every fragment (PS3.5 Annex A.4, Table A.4-1).
-    fn frame_starts_from_offset_table(&self) -> Option<Vec<usize>> {
-        const ITEM_HEADER_LEN: u64 = 8;
-        let mut fragment_offsets = Vec::with_capacity(self.fragments.len());
-        let mut position = 0_u64;
-        for fragment in &self.fragments {
-            fragment_offsets.push(position);
-            position += ITEM_HEADER_LEN + fragment.len() as u64;
-        }
-
-        let mut starts = Vec::with_capacity(self.offset_table.len());
-        let mut previous = None;
-        for &offset in &self.offset_table {
-            let index = fragment_offsets.binary_search(&u64::from(offset)).ok()?;
-            // Frames are listed in order; a repeated or decreasing offset is inconsistent.
-            if previous.is_some_and(|p| index <= p) {
-                return None;
-            }
-            previous = Some(index);
-            starts.push(index);
-        }
-        Some(starts)
+        self.frames(number_of_frames).ok()?.get(index)
     }
 }
 
