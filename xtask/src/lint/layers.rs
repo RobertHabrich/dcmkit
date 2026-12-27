@@ -48,11 +48,12 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("encoding", &["dictionary"]),
     ("object", &["encoding"]),
     ("parser", &["object"]),
+    ("codecs", &["parser"]),
     ("net", &["parser"]),
     ("iod", &["dictionary"]),
     ("validate", &["object", "iod"]),
     ("query", &["object", "iod"]),
-    ("services", &["net", "query"]),
+    ("services", &["codecs", "net", "query"]),
     ("deid", &["parser", "iod"]),
     ("fileset", &["parser", "iod"]),
 ];
@@ -719,6 +720,10 @@ mod tests {
             ("object", &["core", "dictionary", "encoding"]),
             ("parser", &["core", "dictionary", "encoding", "object"]),
             (
+                "codecs",
+                &["core", "dictionary", "encoding", "object", "parser"],
+            ),
+            (
                 "net",
                 &["core", "dictionary", "encoding", "object", "parser"],
             ),
@@ -739,6 +744,7 @@ mod tests {
                     "encoding",
                     "object",
                     "parser",
+                    "codecs",
                     "net",
                     "iod",
                     "query",
@@ -824,13 +830,13 @@ mod tests {
     fn refuses_the_facade_the_oracle_and_an_unknown_crate() {
         let text = "use dcmkit::core::Tag;\n\
                     use dcmkit_edit_oracle::changes;\n\
-                    use dcmkit_codecs::Rle;\n";
+                    use dcmkit_unlisted::Rle;\n";
         assert_eq!(
             in_crate("deid", text),
             found(&[
                 (1, "dcmkit"),
                 (2, "dcmkit_edit_oracle"),
-                (3, "dcmkit_codecs")
+                (3, "dcmkit_unlisted")
             ])
         );
     }
@@ -1123,20 +1129,20 @@ lines"; use crate::net::Found;
             (
                 "layers-new-crate",
                 &CRATES,
-                "crates/dcmkit-codecs/Cargo.toml",
-                "crates/dcmkit-codecs",
+                "crates/dcmkit-unlisted/Cargo.toml",
+                "crates/dcmkit-unlisted",
             ),
             (
                 "layers-new-module",
                 &LAYOUT,
-                "crates/dcmkit/src/codecs/mod.rs",
-                "crates/dcmkit/src/codecs",
+                "crates/dcmkit/src/unlisted/mod.rs",
+                "crates/dcmkit/src/unlisted",
             ),
             (
                 "layers-new-file",
                 &LAYOUT,
-                "crates/dcmkit/src/codecs.rs",
-                "crates/dcmkit/src/codecs",
+                "crates/dcmkit/src/unlisted.rs",
+                "crates/dcmkit/src/unlisted",
             ),
         ] {
             let mut files = library(!layout.layer_is_crate);

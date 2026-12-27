@@ -69,6 +69,7 @@
 // A public type can grow, unless the standard or logic closes it and it says so in an `#[expect]`.
 #![warn(clippy::exhaustive_enums, clippy::exhaustive_structs)]
 
+pub mod codecs;
 pub mod core;
 pub mod deid;
 pub mod dictionary;
