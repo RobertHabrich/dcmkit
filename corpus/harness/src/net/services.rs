@@ -45,7 +45,7 @@ use serde_json::{Value, json};
 use super::{
     DCMKIT_TIMEOUT, Finished, LOCALHOST, OUR_AE_TITLE, POLL, PROCESS_TIMEOUT, PeerKind, Program,
     Pynetdicom, READY_TIMEOUT, Role, Running, SCP_ATTEMPTS, SETTLE_TIMEOUT, Setup, Stopped,
-    free_port, json_lines, judge_shutdown, stop, str_at, wait_accepting,
+    free_port, json_lines, judge_shutdown, ports, stop, str_at, wait_accepting,
 };
 use crate::{fetch, interop};
 
@@ -400,10 +400,7 @@ impl Orthanc {
             }
         };
         let docker = |args: &[&str]| {
-            Command::new("docker")
-                .args(args)
-                .stdin(Stdio::null())
-                .output()
+            ports::output(Command::new("docker").args(args))
                 .map_err(|e| format!("docker does not start: {e}"))
         };
         let version = docker(&["version", "--format", "{{.Server.Version}}"])?;
@@ -456,14 +453,15 @@ fn example() -> Result<PathBuf, String> {
         Some(name) => name,
     };
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let status = Command::new(&cargo)
-        .args(["build", "--quiet", "--profile", profile])
-        .args(["--package", "dcmkit", "--features", "tokio"])
-        .args(["--example", EXAMPLE])
-        .arg("--target-dir")
-        .arg(target_dir)
-        .status()
-        .map_err(|e| format!("{cargo} does not start: {e}"))?;
+    let status = ports::status(
+        Command::new(&cargo)
+            .args(["build", "--quiet", "--profile", profile])
+            .args(["--package", "dcmkit", "--features", "tokio"])
+            .args(["--example", EXAMPLE])
+            .arg("--target-dir")
+            .arg(target_dir),
+    )
+    .map_err(|e| format!("{cargo} does not start: {e}"))?;
     if !status.success() {
         return Err(format!(
             "cargo build of the example {EXAMPLE} exits with {status}"
@@ -1543,12 +1541,13 @@ struct Container {
 
 impl Drop for Container {
     fn drop(&mut self) {
-        let _ = Command::new("docker")
-            .args(["rm", "--force", "--volumes", &self.name])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        let _ = ports::status(
+            Command::new("docker")
+                .args(["rm", "--force", "--volumes", &self.name])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        );
     }
 }
 
