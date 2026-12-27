@@ -1035,3 +1035,96 @@ proptest! {
         let _ = PixelDescription::of(&set).map(|pixels| pixels.frame_len());
     }
 }
+
+/// An attribute's number: mostly one that others can go with.
+fn any_number() -> impl Strategy<Value = u16> {
+    prop_oneof![4 => 0_u16..5, 4 => select(vec![7, 8, 11, 12, 15, 16, 24, 31, 32, 64]), 1 => any::<u16>()]
+}
+
+fn any_interpretation() -> impl Strategy<Value = PhotometricInterpretation> {
+    select(vec![
+        "MONOCHROME2",
+        "RGB",
+        "YBR_PARTIAL_420",
+        "CMYK",
+        "SPECTRUM",
+    ])
+    .prop_map(PhotometricInterpretation::from_code)
+}
+
+proptest! {
+    #![proptest_config(proptest_config(2000, 8))]
+
+    /// The `with_*` functions give what the data set with these values gives, or its error.
+    // Covers: REQ-CODEC-0001, REQ-CODEC-0004
+    #[test]
+    fn a_description_built_is_the_one_read(
+        start_with_color in any::<bool>(),
+        (rows, columns) in (any_number(), any_number()),
+        (samples, term) in (any_number(), any_interpretation()),
+        planar in proptest::option::of(any::<bool>()),
+        (allocated, stored, high_bit) in (any_number(), any_number(), any_number()),
+        sample_type in select(vec![
+            SampleType::Unsigned,
+            SampleType::Signed,
+            SampleType::Float,
+            SampleType::Double,
+        ]),
+    ) {
+        let mut set = grayscale();
+        us(&mut set, tags::ROWS, rows);
+        us(&mut set, tags::COLUMNS, columns);
+        us(&mut set, tags::SAMPLES_PER_PIXEL, samples);
+        set.set_str(tags::PHOTOMETRIC_INTERPRETATION, term.as_str()).unwrap();
+        if let Some(by_plane) = planar {
+            us(&mut set, tags::PLANAR_CONFIGURATION, by_plane.into());
+        }
+        us(&mut set, tags::BITS_ALLOCATED, allocated);
+        us(&mut set, tags::BITS_STORED, stored);
+        us(&mut set, tags::HIGH_BIT, high_bit);
+        us(&mut set, tags::PIXEL_REPRESENTATION, (sample_type == SampleType::Signed).into());
+        match sample_type {
+            SampleType::Float => put(&mut set, tags::FLOAT_PIXEL_DATA, Vr::Of, b""),
+            SampleType::Double => put(&mut set, tags::DOUBLE_FLOAT_PIXEL_DATA, Vr::Od, b""),
+            _ => {}
+        }
+
+        let planar = planar.map(|by_plane| if by_plane {
+            PlanarConfiguration::ColorByPlane
+        } else {
+            PlanarConfiguration::ColorByPixel
+        });
+        let start = describe(&if start_with_color { color() } else { grayscale() });
+        // In the order the attributes are read in, for the first error to be the same.
+        let built = start
+            .with_samples(samples, term, planar)
+            .and_then(|pixels| pixels.with_size(rows, columns))
+            .and_then(|pixels| pixels.with_cell(allocated, stored, high_bit, sample_type));
+        prop_assert_eq!(built, PixelDescription::of(&set));
+    }
+}
+
+/// The number of frames is kept, so each function can make all of them together too large.
+// Covers: REQ-CODEC-0001, REQ-CODEC-0004
+#[test]
+fn a_description_built_is_not_too_large() {
+    let mut set = grayscale();
+    put(&mut set, tags::NUMBER_OF_FRAMES, Vr::Is, b"2147483647");
+    let many = describe(&set);
+    let too_large = |result: Result<PixelDescription, PixelDescriptionError>| {
+        matches!(result, Err(PixelDescriptionError::TooLarge { number_of_frames, .. })
+            if number_of_frames == 2_147_483_647)
+    };
+    assert!(too_large(many.clone().with_size(u16::MAX, u16::MAX)));
+    let large = many.with_size(20_000, 20_000).unwrap();
+    let other = PhotometricInterpretation::Other("SPECTRUM".to_owned());
+    let by_pixel = Some(PlanarConfiguration::ColorByPixel);
+    assert!(too_large(large.clone().with_samples(3, other, by_pixel)));
+    assert!(too_large(large.clone().with_cell(
+        32,
+        32,
+        31,
+        SampleType::Unsigned
+    )));
+    assert_eq!(large.number_of_frames(), 2_147_483_647);
+}

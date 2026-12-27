@@ -24,12 +24,14 @@ const PIXEL_DATA: [Tag; 3] = [
 /// It says what the attributes say, which in encapsulated pixel data the compressed image itself
 /// may contradict.
 ///
-/// There is one only where the attributes hold together ([`of`](Self::of)), so its values can be
+/// There is one only where the attributes hold together ([`of`](Self::of)), and the `with_*`
+/// functions, which say what holds after decoding or encoding, check the same. So its values can be
 /// relied on:
 /// - Rows, Columns, Samples per Pixel, Bits Stored and Number of Frames are not 0;
 /// - Bits Allocated is 1 or a multiple of 8, and the Bits Stored that end at High Bit lie within
 ///   it;
-/// - Samples per Pixel is the number the Photometric Interpretation goes with;
+/// - Samples per Pixel is the number the Photometric Interpretation goes with, and there is a
+///   Planar Configuration where it is above 1, and only there;
 /// - the number of bits of all frames together fits a `u64`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PixelDescription {
@@ -156,15 +158,7 @@ impl PixelDescription {
 
         let samples_per_pixel = positive(dataset, tags::SAMPLES_PER_PIXEL)?;
         let photometric_interpretation = photometric_interpretation(dataset)?;
-        if photometric_interpretation
-            .samples_per_pixel()
-            .is_some_and(|samples| samples != samples_per_pixel)
-        {
-            return Err(PixelDescriptionError::SamplesPerPixel {
-                samples_per_pixel,
-                photometric_interpretation,
-            });
-        }
+        check_samples(samples_per_pixel, &photometric_interpretation)?;
         let planar_configuration = if samples_per_pixel > 1 {
             Some(zero_or_one(
                 dataset,
@@ -185,7 +179,7 @@ impl PixelDescription {
             sample_type,
         } = Cell::of(dataset, held)?;
 
-        let description = Self {
+        Self {
             rows,
             columns,
             samples_per_pixel,
@@ -196,20 +190,149 @@ impl PixelDescription {
             high_bit,
             sample_type,
             number_of_frames,
+        }
+        .fitting()
+    }
+
+    /// This description of an image of `rows` by `columns` pixels: what a decoder says of a
+    /// compressed image that is of another size than the attributes say.
+    ///
+    /// # Errors
+    /// [`PixelDescriptionError::Value`] for one that is 0, and [`PixelDescriptionError::TooLarge`].
+    ///
+    /// # Examples
+    /// ```
+    /// # use dcmkit::dictionary::tags;
+    /// # use dcmkit::object::Dataset;
+    /// use dcmkit::codecs::{PhotometricInterpretation, PixelDescription, PlanarConfiguration};
+    /// use dcmkit::codecs::SampleType;
+    ///
+    /// # let mut image = Dataset::new();
+    /// # image.set_u16s(tags::SAMPLES_PER_PIXEL, &[1])?;
+    /// # image.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+    /// # image.set_u16s(tags::ROWS, &[512])?;
+    /// # image.set_u16s(tags::COLUMNS, &[512])?;
+    /// # image.set_u16s(tags::BITS_ALLOCATED, &[16])?;
+    /// # image.set_u16s(tags::BITS_STORED, &[12])?;
+    /// # image.set_u16s(tags::HIGH_BIT, &[11])?;
+    /// # image.set_u16s(tags::PIXEL_REPRESENTATION, &[0])?;
+    /// // Of a data set with an image of 512 by 512 pixels, 12 bits stored in 16:
+    /// let declared = PixelDescription::of(&image)?;
+    /// let rgb = PhotometricInterpretation::Rgb;
+    /// let decoded = declared
+    ///     .with_size(480, 640)?
+    ///     .with_samples(3, rgb, Some(PlanarConfiguration::ColorByPixel))?
+    ///     .with_cell(8, 8, 7, SampleType::Unsigned)?;
+    /// assert_eq!(decoded.frame_len()?, 480 * 640 * 3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn with_size(self, rows: u16, columns: u16) -> Result<Self, PixelDescriptionError> {
+        Self {
+            rows: nonzero(tags::ROWS, rows)?,
+            columns: nonzero(tags::COLUMNS, columns)?,
+            ..self
+        }
+        .fitting()
+    }
+
+    /// This description with these samples for each pixel. As in [`of`](Self::of),
+    /// `planar_configuration` is ignored for one sample per pixel, which has none, and a
+    /// Photometric Interpretation the standard does not define goes with any number of samples.
+    ///
+    /// # Errors
+    /// - [`PixelDescriptionError::Value`] for no samples;
+    /// - [`PixelDescriptionError::SamplesPerPixel`] if `photometric_interpretation` goes with
+    ///   another number;
+    /// - [`PixelDescriptionError::Missing`] if there are several samples and no
+    ///   `planar_configuration`;
+    /// - [`PixelDescriptionError::TooLarge`].
+    pub fn with_samples(
+        self,
+        samples_per_pixel: u16,
+        photometric_interpretation: PhotometricInterpretation,
+        planar_configuration: Option<PlanarConfiguration>,
+    ) -> Result<Self, PixelDescriptionError> {
+        nonzero(tags::SAMPLES_PER_PIXEL, samples_per_pixel)?;
+        check_samples(samples_per_pixel, &photometric_interpretation)?;
+        let planar_configuration = if samples_per_pixel > 1 {
+            let tag = tags::PLANAR_CONFIGURATION;
+            Some(planar_configuration.ok_or(PixelDescriptionError::Missing { tag })?)
+        } else {
+            None
         };
+        Self {
+            samples_per_pixel,
+            photometric_interpretation,
+            planar_configuration,
+            ..self
+        }
+        .fitting()
+    }
+
+    /// This description with its samples stored so: `bits_stored` bits that end at `high_bit`, in
+    /// a cell of `bits_allocated`. As in [`of`](Self::of), `bits_stored` and `high_bit` are ignored
+    /// for floating-point samples, which take the whole cell.
+    ///
+    /// # Errors
+    /// - [`PixelDescriptionError::BitsAllocated`] for a cell samples of `sample_type` cannot be in;
+    /// - [`PixelDescriptionError::Value`] if no bits are stored;
+    /// - [`PixelDescriptionError::BitsStored`] and [`PixelDescriptionError::HighBit`] if the bits
+    ///   do not lie in the cell;
+    /// - [`PixelDescriptionError::TooLarge`].
+    pub fn with_cell(
+        self,
+        bits_allocated: u16,
+        bits_stored: u16,
+        high_bit: u16,
+        sample_type: SampleType,
+    ) -> Result<Self, PixelDescriptionError> {
+        let pixel_data = match sample_type {
+            SampleType::Unsigned | SampleType::Signed => tags::PIXEL_DATA,
+            SampleType::Float => tags::FLOAT_PIXEL_DATA,
+            SampleType::Double => tags::DOUBLE_FLOAT_PIXEL_DATA,
+        };
+        let float = float_cell(bits_allocated, pixel_data)?;
+        let cell = if let Some(cell) = float {
+            cell
+        } else {
+            nonzero(tags::BITS_STORED, bits_stored)?;
+            check_bits_stored(bits_stored, bits_allocated)?;
+            check_high_bit(high_bit, bits_stored, bits_allocated)?;
+            Cell {
+                bits_allocated,
+                bits_stored,
+                high_bit,
+                sample_type,
+            }
+        };
+        Self {
+            bits_allocated: cell.bits_allocated,
+            bits_stored: cell.bits_stored,
+            high_bit: cell.high_bit,
+            sample_type: cell.sample_type,
+            ..self
+        }
+        .fitting()
+    }
+
+    /// This description, if the bits of all its frames fit a `u64`.
+    fn fitting(self) -> Result<Self, PixelDescriptionError> {
         // With every sample counted, those that pixels share too, so that the frames fit once they
         // are decoded to one value per sample as well.
-        let frame = description.frame_bits(u64::from(samples_per_pixel));
-        if frame.checked_mul(u64::from(number_of_frames)).is_none() {
+        let frame = self.frame_bits(u64::from(self.samples_per_pixel));
+        if frame
+            .checked_mul(u64::from(self.number_of_frames))
+            .is_none()
+        {
             return Err(PixelDescriptionError::TooLarge {
-                rows,
-                columns,
-                samples_per_pixel,
-                bits_allocated,
-                number_of_frames,
+                rows: self.rows,
+                columns: self.columns,
+                samples_per_pixel: self.samples_per_pixel,
+                bits_allocated: self.bits_allocated,
+                number_of_frames: self.number_of_frames,
             });
         }
-        Ok(description)
+        Ok(self)
     }
 
     /// Rows (0028,0010): the height of a frame in pixels.
@@ -344,45 +467,14 @@ impl Cell {
             Some(tag) => tag,
             None => pixel_data_to_come(dataset, bits_allocated)?,
         };
-        let float = match pixel_data {
-            tags::FLOAT_PIXEL_DATA => Some((SampleType::Float, 32)),
-            tags::DOUBLE_FLOAT_PIXEL_DATA => Some((SampleType::Double, 64)),
-            _ => None,
-        };
-        let fits = match float {
-            Some((_, width)) => bits_allocated == width,
-            None => bits_allocated == 1 || (bits_allocated > 0 && bits_allocated.is_multiple_of(8)),
-        };
-        if !fits {
-            return Err(PixelDescriptionError::BitsAllocated {
-                bits_allocated,
-                pixel_data,
-            });
-        }
-        if let Some((sample_type, _)) = float {
-            return Ok(Self {
-                bits_allocated,
-                bits_stored: bits_allocated,
-                high_bit: bits_allocated - 1,
-                sample_type,
-            });
+        if let Some(cell) = float_cell(bits_allocated, pixel_data)? {
+            return Ok(cell);
         }
 
         let bits_stored = positive(dataset, tags::BITS_STORED)?;
-        if bits_stored > bits_allocated {
-            return Err(PixelDescriptionError::BitsStored {
-                bits_stored,
-                bits_allocated,
-            });
-        }
+        check_bits_stored(bits_stored, bits_allocated)?;
         let high_bit = unsigned(dataset, tags::HIGH_BIT)?;
-        if high_bit >= bits_allocated || high_bit < bits_stored - 1 {
-            return Err(PixelDescriptionError::HighBit {
-                high_bit,
-                bits_stored,
-                bits_allocated,
-            });
-        }
+        check_high_bit(high_bit, bits_stored, bits_allocated)?;
         let sample_type = zero_or_one(
             dataset,
             tags::PIXEL_REPRESENTATION,
@@ -395,6 +487,77 @@ impl Cell {
             high_bit,
             sample_type,
         })
+    }
+}
+
+/// The cell of the floating-point samples in the element `pixel_data`, `None` where that holds
+/// integers.
+///
+/// # Errors
+/// [`PixelDescriptionError::BitsAllocated`] if samples in there cannot be of `bits_allocated`.
+fn float_cell(bits_allocated: u16, pixel_data: Tag) -> Result<Option<Cell>, PixelDescriptionError> {
+    let float = match pixel_data {
+        tags::FLOAT_PIXEL_DATA => Some((SampleType::Float, 32)),
+        tags::DOUBLE_FLOAT_PIXEL_DATA => Some((SampleType::Double, 64)),
+        _ => None,
+    };
+    let fits = match float {
+        Some((_, width)) => bits_allocated == width,
+        None => bits_allocated == 1 || (bits_allocated > 0 && bits_allocated.is_multiple_of(8)),
+    };
+    if !fits {
+        return Err(PixelDescriptionError::BitsAllocated {
+            bits_allocated,
+            pixel_data,
+        });
+    }
+    Ok(float.map(|(sample_type, width)| Cell {
+        bits_allocated: width,
+        bits_stored: width,
+        high_bit: width - 1,
+        sample_type,
+    }))
+}
+
+fn check_bits_stored(bits_stored: u16, bits_allocated: u16) -> Result<(), PixelDescriptionError> {
+    if bits_stored > bits_allocated {
+        return Err(PixelDescriptionError::BitsStored {
+            bits_stored,
+            bits_allocated,
+        });
+    }
+    Ok(())
+}
+
+/// Checks that the `bits_stored`, not 0 and within the cell, that end at `high_bit` lie in it.
+fn check_high_bit(
+    high_bit: u16,
+    bits_stored: u16,
+    bits_allocated: u16,
+) -> Result<(), PixelDescriptionError> {
+    if high_bit >= bits_allocated || high_bit < bits_stored - 1 {
+        return Err(PixelDescriptionError::HighBit {
+            high_bit,
+            bits_stored,
+            bits_allocated,
+        });
+    }
+    Ok(())
+}
+
+/// Checks that `photometric_interpretation` goes with this number of samples.
+fn check_samples(
+    samples_per_pixel: u16,
+    photometric_interpretation: &PhotometricInterpretation,
+) -> Result<(), PixelDescriptionError> {
+    match photometric_interpretation.samples_per_pixel() {
+        Some(samples) if samples != samples_per_pixel => {
+            Err(PixelDescriptionError::SamplesPerPixel {
+                samples_per_pixel,
+                photometric_interpretation: photometric_interpretation.clone(),
+            })
+        }
+        _ => Ok(()),
     }
 }
 
@@ -485,7 +648,12 @@ fn unsigned(dataset: &Dataset<'_>, tag: Tag) -> Result<u16, PixelDescriptionErro
 
 /// [`unsigned`], one that cannot be 0.
 fn positive(dataset: &Dataset<'_>, tag: Tag) -> Result<u16, PixelDescriptionError> {
-    match unsigned(dataset, tag)? {
+    nonzero(tag, unsigned(dataset, tag)?)
+}
+
+/// `value`, that of `tag`, which cannot be 0.
+fn nonzero(tag: Tag, value: u16) -> Result<u16, PixelDescriptionError> {
+    match value {
         0 => Err(not_allowed(tag, 0)),
         value => Ok(value),
     }
