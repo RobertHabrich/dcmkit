@@ -1,7 +1,7 @@
 # Pixel data and codec requirements
 
 ## REQ-CODEC-0001 — Pixel description
-- status: draft
+- status: implemented
 - milestone: 0.6
 - reference: PS3.3 §C.7.6.3, §C.7.6.3.1.1, §C.7.6.3.1.2, §C.7.6.3.1.3; PS3.5 §8.1.1
 - statement: The library shall derive from a data set the description of its Pixel Data that the Image Pixel Module gives — Rows, Columns, Samples per Pixel, Photometric Interpretation (an unrecognized value kept as read), Planar Configuration, Bits Allocated, Bits Stored, High Bit, Pixel Representation, and Number of Frames (one when absent) — and from it the size of one frame in bytes, 1-bit pixels packed as PS3.5 §8.1.1 says. Values that contradict each other or PS3.5 §8.1.1 (Bits Stored above Bits Allocated, a Samples per Pixel its Photometric Interpretation does not allow, a frame size that overflows) shall be reported with a typed error naming the attributes, never a panic.

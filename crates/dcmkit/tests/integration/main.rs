@@ -10,6 +10,11 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod codecs {
+    mod description;
+    mod frame_len;
+}
+
 mod deid {
     mod additional;
     mod clean_structured_content;
