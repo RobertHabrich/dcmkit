@@ -138,18 +138,20 @@ pub struct Expect {
     /// before it. Public corpus only.
     pub fileset: Option<FilesetExpect>,
     /// `pixels = { error = "Missing", why = "…" }`: an image of the file, a data set at any depth
-    /// that holds pixel data, has no pixel description, and each that has none fails with this
-    /// variant of `PixelDescriptionError` (`pixels`). Absent: every image has one.
+    /// that holds pixel data, has no pixel description, or is native and does not have all its
+    /// frames, and each such image fails with this variant of `PixelDescriptionError` or
+    /// `NativeFrameError` (`pixels`). Absent: none fails.
     pub pixels: Option<PixelsExpect>,
 }
 
-/// `expect.pixels`: the attributes of an image of the file describe no pixel data.
+/// `expect.pixels`: the attributes of an image of the file describe no pixel data, or not all the
+/// frames they declare are there.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PixelsExpect {
-    /// The error, as [`pixels::Failure::name`] spells it: `"Missing"`, `"BitsAllocated"`.
+    /// The error, as [`pixels::Failure::name`] spells it: `"Missing"`, `"Truncated"`.
     pub error: pixels::Failure,
-    /// Why there is no description: the attributes at fault, never identifying values.
+    /// Why: the attributes at fault, or what the lengths are, never identifying values.
     pub why: String,
 }
 

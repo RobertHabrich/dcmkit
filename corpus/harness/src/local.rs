@@ -860,7 +860,7 @@ fn draft(dir: &Path, file: &str, sha256: &str, checks: &Checks) -> Result<String
                 }
             }
             if checks.has("pixels")
-                && let Some((failure, why)) = pixels::run(&parsed.dataset).draft()
+                && let Some((failure, why)) = pixels::run(parsed, &bytes, read).draft()
             {
                 expect.push(format!(
                     "pixels = {{ error = {}, why = {} }}",
@@ -1422,7 +1422,7 @@ mod tests {
         let (run, _) = run_again(&folder.0, &manifest);
         assert_eq!(run.failures.len(), 1, "{:?}", run.failures);
         assert_eq!(run.failures[0].0, "image.dcm");
-        assert!(run.failures[0].1[0].starts_with("pixels: no description"));
+        assert!(run.failures[0].1[0].starts_with("pixels: an image fails"));
     }
 
     #[test]
