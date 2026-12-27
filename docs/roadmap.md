@@ -29,7 +29,7 @@ into range.
 | 0.3 — Validate and de-identify | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-15, tagged `v0.3.0` |
 | 0.4 — Network foundation | done: exit criteria hold on `main`; GitHub milestone closed 2026-12-17, tagged `v0.4.0` |
 | 0.5 — Storage services (MVP) | published on crates.io 2026-12-25; 0.5.1 of 2026-12-26 is the first release with prebuilt binaries and closes a gap in de-identification; GitHub milestone open for #218 and the epic #49 |
-| 0.6 — Pixel data and codecs | started (#679): the module `codecs` describes pixel data and gives the frames of uncompressed Pixel Data; compressed data is not decoded yet |
+| 0.6 — Pixel data and codecs | started (#679): the module `codecs` describes pixel data and gives the frames of uncompressed Pixel Data, and has the codec interface with a first codec (Encapsulated Uncompressed); no compression is decoded yet |
 | 0.7 – 1.0 | not started; 0.7 (#835) decomposed into issues, 0.8 – 1.0 issues as they came up |
 
 Tags: `v0.1.0`, `v0.2.0`, `v0.3.0` and `v0.4.0` mark the commits that completed them.
