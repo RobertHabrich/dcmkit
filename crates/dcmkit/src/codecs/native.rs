@@ -340,17 +340,23 @@ impl<'d> NativeFrames<'d> {
                 .take(len)
                 .collect();
         }
-        let used = self.frame_bits % 8;
-        if used != 0 {
-            let unused = u8::MAX << used;
-            if bytes.last().is_some_and(|last| last & unused != 0)
-                && let Some(last) = bytes.to_mut().last_mut()
-            {
-                *last &= !unused;
-            }
-        }
-        bytes
+        clear_unused_bits(bytes, self.frame_bits)
     }
+}
+
+/// `bytes`, a frame of `frame_bits` in as many bytes as they take, with the bits of the last one
+/// that no pixel is in cleared. They are copied only if one of those is set.
+pub(super) fn clear_unused_bits(mut bytes: Cow<'_, [u8]>, frame_bits: u64) -> Cow<'_, [u8]> {
+    let used = frame_bits % 8;
+    if used != 0 {
+        let unused = u8::MAX << used;
+        if bytes.last().is_some_and(|last| last & unused != 0)
+            && let Some(last) = bytes.to_mut().last_mut()
+        {
+            *last &= !unused;
+        }
+    }
+    bytes
 }
 
 /// Reads the bytes from `start` to `end`, offsets into the value at `value`.

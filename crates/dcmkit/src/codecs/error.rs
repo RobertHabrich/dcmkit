@@ -1,11 +1,13 @@
-//! Why the attributes of a data set describe no pixel data, and why a frame of it cannot be had.
+//! Why the attributes of a data set describe no pixel data, why a frame of it cannot be had, and
+//! what is wrong with a compressed one.
 
+use std::error::Error;
 use std::{fmt, io};
 
 use crate::codecs::PhotometricInterpretation;
 use crate::core::Tag;
 use crate::dictionary::{self, tags};
-use crate::object::ValueError;
+use crate::object::{FrameError, OffsetTable, ValueError};
 
 /// Why a data set has no [`PixelDescription`](crate::codecs::PixelDescription), or a frame of one
 /// no native size: an attribute that is missing, unread or not valid, or attributes that contradict
@@ -161,6 +163,20 @@ pub enum PixelDescriptionError {
         /// Columns.
         columns: u16,
     },
+
+    /// The Photometric Interpretation (0028,0004) is `YBR_RCT`, `YBR_ICT` or `YBR_PARTIAL_420`,
+    /// which only compressed pixel data can have (PS3.5 §8.2), and the frame is a native one: what
+    /// a codec decoded, or is asked to encode ([`CodecError::Description`]).
+    /// [`PixelDescription::of`](crate::codecs::PixelDescription::of), which does not tell native
+    /// pixel data from compressed, never gives this.
+    #[error(
+        "native pixel data cannot have {} {photometric_interpretation}",
+        Named(tags::PHOTOMETRIC_INTERPRETATION)
+    )]
+    NotNative {
+        /// Photometric Interpretation.
+        photometric_interpretation: PhotometricInterpretation,
+    },
 }
 
 /// What is wrong with the value of one attribute ([`PixelDescriptionError::Value`]).
@@ -216,6 +232,7 @@ pub enum NativeFrameError {
     /// compressed, in fragments, which
     /// [`EncapsulatedPixelData::frames`](crate::object::EncapsulatedPixelData::frames) and
     /// [`DeferredPixelData::frames`](crate::object::DeferredPixelData::frames) give.
+    /// [`ImageFrames`](crate::codecs::ImageFrames) decodes them.
     #[error("the pixel data is encapsulated, not native")]
     Encapsulated,
 
@@ -258,6 +275,232 @@ pub enum NativeFrameError {
     /// changed since it was read may.
     #[error("the frame cannot be read from its source: {0}")]
     Read(#[source] io::Error),
+}
+
+/// Why a [`Decoder`](crate::codecs::Decoder) or an [`Encoder`](crate::codecs::Encoder), or the
+/// library around it, gives no frame.
+///
+/// A codec says which of two things is wrong with a codestream, [`Malformed`](Self::Malformed) or
+/// [`Unsupported`](Self::Unsupported), and puts an error of its own in there, which tells more.
+/// Those of the library's codecs are public types.
+///
+/// # Examples
+/// ```
+/// use dcmkit::codecs::{CodecError, EncapsulatedUncompressedError};
+///
+/// fn too_short(error: &CodecError) -> bool {
+///     let CodecError::Malformed(detail) = error else {
+///         return false;
+///     };
+///     matches!(
+///         detail.downcast_ref(),
+///         Some(EncapsulatedUncompressedError::TooShort { .. })
+///     )
+/// }
+///
+/// assert!(!too_short(&CodecError::malformed("no end of image")));
+/// ```
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum CodecError {
+    /// The registry has no decoder for the transfer syntax.
+    #[error("there is no decoder for the transfer syntax {uid}{}", in_feature(*feature))]
+    NoDecoder {
+        /// The transfer syntax UID, without padding.
+        uid: String,
+        /// The Cargo feature of `dcmkit` that has one, if there is one and it is off.
+        feature: Option<&'static str>,
+    },
+
+    /// The registry has no encoder for the transfer syntax.
+    #[error("there is no encoder for the transfer syntax {uid}{}", in_feature(*feature))]
+    NoEncoder {
+        /// The transfer syntax UID, without padding.
+        uid: String,
+        /// The Cargo feature of `dcmkit` that has one, if there is one and it is off.
+        feature: Option<&'static str>,
+    },
+
+    /// The frame is over the limit
+    /// ([`DecodeLimits::max_frame_len`](crate::codecs::DecodeLimits::max_frame_len)): decoded, or
+    /// already compressed, for which the limit is a higher one that follows from it.
+    #[error("the frame takes {needed} bytes, over the limit of {limit}")]
+    FrameTooLarge {
+        /// The bytes of the frame.
+        needed: u64,
+        /// The most it may have.
+        limit: u64,
+    },
+
+    /// The codestream says that the image has more rows or columns than Rows (0028,0010) and
+    /// Columns (0028,0011) can say, 65535 each, so no description could go with the frame.
+    #[error("the codestream is an image of {rows} rows by {columns} columns, over 65535")]
+    ImageSize {
+        /// The number of rows.
+        rows: u32,
+        /// The number of columns.
+        columns: u32,
+    },
+
+    /// The frame a decoder returned is not of the size its
+    /// [`header`](crate::codecs::Decoder::header) stated for the same codestream: the decoder is at
+    /// fault. What the header did not state is not compared.
+    #[error(
+        "the decoder states {} for the codestream, and returned a frame of {rows} rows by \
+         {columns} columns",
+        stated_size(*stated_rows, *stated_columns)
+    )]
+    SizeMismatch {
+        /// The number of rows by the header, if it states one.
+        stated_rows: Option<u32>,
+        /// The number of columns by the header, if it states one.
+        stated_columns: Option<u32>,
+        /// Rows by the description of the frame returned.
+        rows: u16,
+        /// Columns by the description of the frame returned.
+        columns: u16,
+    },
+
+    /// The codestream breaks the rules of its format, or ends too early. The error is the codec's.
+    #[error("the codestream is damaged: {0}")]
+    Malformed(#[source] Box<dyn Error + Send + Sync>),
+
+    /// The codec does not do this: a codestream that may well be valid uses a part of its format
+    /// that the codec does not have, or a frame to encode is of a kind the format or the codec does
+    /// not take. The error is the codec's.
+    #[error("the codec does not support this: {0}")]
+    Unsupported(#[source] Box<dyn Error + Send + Sync>),
+
+    /// The native frame does not have the length its description asks for
+    /// ([`PixelDescription::frame_len`](crate::codecs::PixelDescription::frame_len)): one to
+    /// encode, or one that a decoder returned, which is then at fault.
+    #[error("the native frame has {actual} bytes, and its description asks for {expected}")]
+    WrongLength {
+        /// The bytes the description asks for.
+        expected: u64,
+        /// The bytes there are.
+        actual: u64,
+    },
+
+    /// What an encoder returned does not fit a fragment, which has from 2 bytes to 2 less than
+    /// 2^32, an even number (PS3.5 Annex A.4).
+    #[error("an encoded frame of {len} bytes does not fit a fragment")]
+    FragmentLength {
+        /// The length of the encoded frame, without padding: 0, or too many.
+        len: u64,
+    },
+
+    /// What the codestream says is no description, or the description of the frame is not one
+    /// native pixel data can have.
+    #[error(transparent)]
+    Description(#[from] PixelDescriptionError),
+}
+
+impl CodecError {
+    /// [`Malformed`](Self::Malformed) with this detail: an error, or a text.
+    #[must_use]
+    pub fn malformed(detail: impl Into<Box<dyn Error + Send + Sync>>) -> Self {
+        Self::Malformed(detail.into())
+    }
+
+    /// [`Unsupported`](Self::Unsupported) with this detail: an error, or a text.
+    #[must_use]
+    pub fn unsupported(detail: impl Into<Box<dyn Error + Send + Sync>>) -> Self {
+        Self::Unsupported(detail.into())
+    }
+}
+
+/// The size a header states, as far as it does.
+fn stated_size(rows: Option<u32>, columns: Option<u32>) -> String {
+    match (rows, columns) {
+        (Some(rows), Some(columns)) => format!("{rows} rows by {columns} columns"),
+        (Some(rows), None) => format!("{rows} rows"),
+        (None, Some(columns)) => format!("{columns} columns"),
+        (None, None) => "no size".to_owned(),
+    }
+}
+
+/// How the error of a missing codec names the feature that has it.
+fn in_feature(feature: Option<&'static str>) -> String {
+    feature.map_or_else(String::new, |feature| {
+        format!("; the Cargo feature `{feature}` of dcmkit has one")
+    })
+}
+
+/// Why a data set has no [`ImageFrames`](crate::codecs::ImageFrames), or a frame of them cannot be
+/// had.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ImageFrameError {
+    /// The attributes do not say what the pixel data is, the data set holds more than one element
+    /// of it, or native pixel data has frames of no native size.
+    #[error(transparent)]
+    Description(PixelDescriptionError),
+
+    /// There is no native pixel data to give frames of, or it is too short for the frame. Never one
+    /// of the errors that have a variant here.
+    #[error(transparent)]
+    Native(NativeFrameError),
+
+    /// The fragments of compressed pixel data do not tell the frames apart.
+    #[error(transparent)]
+    Frames(#[from] FrameError),
+
+    /// The table that tells where the frames start was left unread, and
+    /// [`ImageFrames::of`](crate::codecs::ImageFrames::of) does not read:
+    /// [`ImageFrames::open`](crate::codecs::ImageFrames::open) does.
+    #[error("the {table} was left unread; use `ImageFrames::open`, which reads it")]
+    OffsetTableUnread {
+        /// The table.
+        table: OffsetTable,
+    },
+
+    /// The pixel data was left unread, and [`ImageFrames::get`](crate::codecs::ImageFrames::get)
+    /// does not read it: [`ImageFrames::load`](crate::codecs::ImageFrames::load) does.
+    #[error("the pixel data was left unread; use `load`")]
+    Deferred,
+
+    /// There is no frame of this index.
+    #[error("there is no frame {index}, counted from 0, among {number_of_frames}")]
+    NoSuchFrame {
+        /// The index asked for, counted from 0.
+        index: usize,
+        /// How many there are.
+        number_of_frames: usize,
+    },
+
+    /// The source of pixel data left unread failed, or ended too early, as a file that changed
+    /// since it was read may.
+    #[error("the pixel data cannot be read from its source: {0}")]
+    Read(#[source] io::Error),
+
+    /// The compressed frame was not decoded.
+    #[error("frame {index}, counted from 0, cannot be decoded: {source}")]
+    Codec {
+        /// The index of the frame, counted from 0.
+        index: usize,
+        /// Why.
+        source: CodecError,
+    },
+}
+
+/// What native and compressed pixel data have in common gets the same variant for both.
+impl From<NativeFrameError> for ImageFrameError {
+    fn from(error: NativeFrameError) -> Self {
+        match error {
+            NativeFrameError::Description(error) => Self::Description(error),
+            NativeFrameError::Deferred => Self::Deferred,
+            NativeFrameError::NoSuchFrame {
+                index,
+                number_of_frames,
+            } => Self::NoSuchFrame {
+                index,
+                number_of_frames,
+            },
+            NativeFrameError::Read(error) => Self::Read(error),
+            error => Self::Native(error),
+        }
+    }
 }
 
 /// The values of Bits Allocated the samples of the element `pixel_data` can have.

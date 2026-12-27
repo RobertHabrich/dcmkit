@@ -116,7 +116,8 @@ impl PixelDescription {
     /// data set that holds more than one element of pixel data is refused before that, and one
     /// whose frames are too large together last. See [`PixelDescriptionError`] for each case but
     /// [`NoNativeSize`](PixelDescriptionError::NoNativeSize), which is for
-    /// [`frame_len`](Self::frame_len) alone.
+    /// [`frame_len`](Self::frame_len) alone, and [`NotNative`](PixelDescriptionError::NotNative),
+    /// which is for the codecs.
     ///
     /// # Examples
     /// The image of an instance, and the preview in it, each by its own attributes:
@@ -426,6 +427,18 @@ impl PixelDescription {
         Ok(self.native_frame_bits()?.div_ceil(8))
     }
 
+    /// [`frame_len`](Self::frame_len) of a description that native pixel data can have by its
+    /// Photometric Interpretation too (PS3.5 §8.2).
+    pub(super) fn native_frame_len(&self) -> Result<u64, PixelDescriptionError> {
+        use PhotometricInterpretation::{YbrIct, YbrPartial420, YbrRct};
+        if let YbrIct | YbrRct | YbrPartial420 = self.photometric_interpretation {
+            return Err(PixelDescriptionError::NotNative {
+                photometric_interpretation: self.photometric_interpretation.clone(),
+            });
+        }
+        self.frame_len()
+    }
+
     /// The bits of one frame in native form, those of [`frame_len`](Self::frame_len) that hold
     /// pixels: a multiple of 8 but for pixels of 1 bit. All frames together fit a `u64`.
     pub(super) fn native_frame_bits(&self) -> Result<u64, PixelDescriptionError> {
@@ -652,7 +665,7 @@ fn positive(dataset: &Dataset<'_>, tag: Tag) -> Result<u16, PixelDescriptionErro
 }
 
 /// `value`, that of `tag`, which cannot be 0.
-fn nonzero(tag: Tag, value: u16) -> Result<u16, PixelDescriptionError> {
+pub(super) fn nonzero(tag: Tag, value: u16) -> Result<u16, PixelDescriptionError> {
     match value {
         0 => Err(not_allowed(tag, 0)),
         value => Ok(value),
