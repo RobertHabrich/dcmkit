@@ -12,6 +12,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
 ## [Unreleased]
 
 ### Added
+- **codecs:** a new module for pixel data. `PixelDescription::of` gives what the attributes of a
+  data set, or of an item such as an icon, say of the pixel data it holds: size, samples per pixel,
+  Photometric Interpretation (`PhotometricInterpretation`, a value the standard does not define kept
+  in `Other`), Planar Configuration, bits allocated, bits stored, high bit, integer or
+  floating-point samples and the number of frames; `frame_len` is the size of an uncompressed
+  frame. Where a needed attribute is missing or not valid, or attributes contradict each other on
+  how the samples are stored, the result is a typed `PixelDescriptionError` that names them; some
+  departures from the standard that leave this clear, such as text padded with NUL, are accepted, as
+  listed on `PixelDescription::of`. Frames are not read or decoded yet (#680).
 - **deid:** `PixelDataDeclaration::of` tells which images to look at, since the library does not look
   at pixel data: whether a data set holds any, and what it declares of burned-in annotation
   (0028,0301) and of recognizable visual features (0028,0302): `Some(true)` for `YES`,
