@@ -659,6 +659,137 @@ asks, and where a marker of the codestream says otherwise, `frame.contradictions
 `Contradiction::ColorSpace`. To go by the marker, correct Photometric Interpretation in the data set
 and decode again.
 
+## Showing an image
+
+`Renderer` turns a grayscale frame into the 8-bit picture a screen shows, 0 black and 255 white, by
+the steps of PS3.4 §N.2.1: the Modality LUT or rescale, then a window or VOI LUT, then the inversion
+that `MONOCHROME1` asks for. Make one per image and keep it. It holds what it needs of the data set,
+the windows of every frame of a multi-frame image included.
+
+```rust
+# use dcmkit::core::Vr;
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::object::{DataElement, Dataset};
+# let mut dataset = Dataset::new();
+# for (tag, value) in [
+#     (tags::SAMPLES_PER_PIXEL, 1),
+#     (tags::ROWS, 1),
+#     (tags::COLUMNS, 4),
+#     (tags::BITS_ALLOCATED, 16),
+#     (tags::BITS_STORED, 16),
+#     (tags::HIGH_BIT, 15),
+#     (tags::PIXEL_REPRESENTATION, 0),
+# ] {
+#     dataset.set_u16s(tag, &[value])?;
+# }
+# dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+# dataset.set_str(tags::NUMBER_OF_FRAMES, "2")?;
+# dataset.set_decimals(tags::RESCALE_SLOPE, &[1.0])?;
+# dataset.set_decimals(tags::RESCALE_INTERCEPT, &[-1024.0])?;
+# dataset.set_decimals(tags::WINDOW_CENTER, &[40.0, 500.0])?;
+# dataset.set_decimals(tags::WINDOW_WIDTH, &[400.0, 2000.0])?;
+# let pixels = [24_u16, 1024, 1124, 2024, 24, 1064, 1124, 3024];
+# let pixels = pixels.map(u16::to_le_bytes).concat();
+# dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, pixels));
+# let syntax = uids::EXPLICIT_VR_LITTLE_ENDIAN;
+use dcmkit::codecs::{CodecRegistry, ImageFrames, Renderer, Voi, Window};
+
+let codecs = CodecRegistry::new();
+let frames = ImageFrames::of(&dataset, syntax, &codecs)?;
+let renderer = Renderer::of(&dataset);
+
+// The first frame, with the first window of the data set.
+let frame = frames.get(0)?;
+let picture = renderer.render(&frame, &Voi::Default)?;
+assert_eq!((picture.rows(), picture.columns()), (1, 4));
+assert_eq!(picture.pixels(), [0, 102, 166, 255]);
+
+// Scrolling: the next frame, into the same buffer.
+let mut pixels = picture.into_pixels();
+let frame = frames.get(1)?;
+renderer.render_to(&frame, &Voi::Default, &mut pixels)?;
+assert_eq!(pixels, [0, 128, 166, 255]);
+
+// The windows a user can choose from, by the names the data set gives them.
+for window in renderer.windows(frame.index()) {
+    println!("{}: {}", window.index(), window.explanation().unwrap_or("no name"));
+}
+let applied = renderer.render_to(&frame, &Voi::WindowAt(1), &mut pixels)?;
+assert_eq!(pixels, [0, 69, 77, 255]);
+
+// Dragging: start with the window that is shown, and make another each time. A frame shown by a
+// VOI LUT has none, nor does one that is all padding.
+let shown = applied.voi().window().ok_or("not shown by a window")?;
+assert_eq!((shown.center(), shown.width()), (500.0, 2000.0));
+let dragged = Window::new(shown.center() + 10.0, shown.width() + 50.0, shown.function())?;
+let applied = renderer.render_to(&frame, &Voi::Window(dragged), &mut pixels)?;
+assert_eq!(applied.voi().window(), Some(dragged));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Keep the `ImageFrame` while its window changes: getting it again decodes it again. A new window
+takes one pass over the pixels.
+
+`Voi::Default` is the first usable window of the data set for the frame, or else its first usable
+VOI LUT. An image that has neither is shown over its full range if it has up to 8 bits stored, and
+over the values of the frame, the lowest black and the highest white, if it has more or has
+floating-point samples. The standard would have the full range there too, which leaves a CT image
+nearly even gray. The values differ from frame to frame, so scrolling through such an image can
+flicker; to avoid that, use the window of one frame for all of them, which `window_of` gives. Take a
+frame with content, such as the one in the middle: the window of a frame whose pixels all have the
+same value is a threshold, which makes the others black and white.
+
+A pixel with the Pixel Padding Value, or in the Pixel Padding Range, is black, in `MONOCHROME1` too,
+and does not count among the values.
+
+A file whose attributes contradict each other is still shown, and the result says what was done:
+
+```rust
+# use dcmkit::core::Vr;
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::object::{DataElement, Dataset};
+# let mut dataset = Dataset::new();
+# for (tag, value) in [
+#     (tags::SAMPLES_PER_PIXEL, 1),
+#     (tags::ROWS, 1),
+#     (tags::COLUMNS, 2),
+#     (tags::BITS_ALLOCATED, 8),
+#     (tags::BITS_STORED, 8),
+#     (tags::HIGH_BIT, 7),
+#     (tags::PIXEL_REPRESENTATION, 0),
+# ] {
+#     dataset.set_u16s(tag, &[value])?;
+# }
+# dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+# dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, vec![0, 255]));
+# let syntax = uids::EXPLICIT_VR_LITTLE_ENDIAN;
+use dcmkit::codecs::{AppliedVoi, CodecRegistry, ImageFrames, RenderIssue, Renderer, Voi};
+
+// A window of width 0, which PS3.3 §C.11.2.1.2.1 does not allow.
+dataset.set_decimals(tags::WINDOW_CENTER, &[40.0])?;
+dataset.set_decimals(tags::WINDOW_WIDTH, &[0.0])?;
+
+let codecs = CodecRegistry::new();
+let frame = ImageFrames::of(&dataset, syntax, &codecs)?.get(0)?;
+let picture = Renderer::of(&dataset).render(&frame, &Voi::Default)?;
+let applied = picture.applied();
+assert!(matches!(applied.voi(), AppliedVoi::FullRange(_)));
+assert!(matches!(applied.issues(), [RenderIssue::WindowsNotUsable { .. }]));
+for issue in applied.issues() {
+    eprintln!("{issue}");
+}
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+An error is for what cannot be done: a window number that the data set does not have, a buffer of
+another length than `rendered_len`, or a frame of color, which is not rendered yet; `to_rgb`
+converts one in YCbCr. If the data set was read with values left unread, make the renderer with
+`Renderer::open` and the source, since a lookup table can be among them. `Renderer::of` gives an
+error for a frame that takes one of them.
+
+The Presentation LUT Shape that some images have is not looked at, nor are presentation states,
+overlays, masks and shutters.
+
 ## Bounds on hostile input
 
 Reading never panics on malformed input, and checks every length against the input that remains
