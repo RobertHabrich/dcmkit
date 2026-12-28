@@ -108,5 +108,9 @@ name = "operation"
 harness = false
 required-features = ["tokio"]
 
+[[bench]]
+name = "render"
+harness = false
+
 [lints]
 workspace = true
