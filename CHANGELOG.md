@@ -57,9 +57,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `CodecRegistry::encode` makes the fragment of a native frame and tells whether samples were lost,
   and the compression ratio. An application adds a codec of its own, or replaces one of the library,
   with the traits `Decoder` and `Encoder`; for it `PixelDescription` has `with_size`, `with_samples`
-  and `with_cell`. The library has one codec so far, `EncapsulatedUncompressed` for Encapsulated
-  Uncompressed Explicit VR Little Endian (1.2.840.10008.1.2.1.98); a frame in another compressed
-  transfer syntax is a `CodecError::NoDecoder` (#684).
+  and `with_cell`. The library has a codec, `EncapsulatedUncompressed`, for Encapsulated
+  Uncompressed Explicit VR Little Endian (1.2.840.10008.1.2.1.98); a frame in a compressed transfer
+  syntax without one is a `CodecError::NoDecoder` (#684).
+- **codecs:** RLE Lossless (1.2.840.10008.1.2.5) is decoded and encoded, by the codec `RleLossless`
+  that every `CodecRegistry` has. It reads cells of 1 bit, and of any number of whole bytes that
+  takes at most 15 segments for a pixel, and writes what PS3.5 Table 8.2.2-1 permits. A damaged
+  codestream is a `CodecError::Malformed` with an `RleLosslessError` that says what is wrong. For an
+  image whose codestream ends too early, register `RleLossless::new().with_missing_filled(true)`: it
+  fills what is missing with 0 and reports it as the new `Contradiction::Missing` (#686).
 - **deid:** `PixelDataDeclaration::of` tells which images to look at, since the library does not look
   at pixel data: whether a data set holds any, and what it declares of burned-in annotation
   (0028,0301) and of recognizable visual features (0028,0302): `Some(true)` for `YES`,

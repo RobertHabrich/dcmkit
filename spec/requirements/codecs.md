@@ -25,7 +25,7 @@
 - statement: The library shall decode each frame of encapsulated Pixel Data through the codec registered for the data set's transfer syntax into a native frame and the pixel description that holds for it, and shall encode native frames into fragments for a transfer syntax that has an encoder, a codec that needs a third-party dependency of its own enabled by a Cargo feature, which the error for a transfer syntax without a codec names. Frame boundaries come from the offset tables (REQ-OBJ-0010) or, where they are missing, from the codestreams' own markers. A codestream whose header contradicts the data set's pixel description shall be decoded as the codestream says, the contradiction reported; untrusted codestreams shall be decoded with typed errors, no panic, and allocations bounded by a caller-configurable limit.
 
 ## REQ-CODEC-0005 — RLE Lossless
-- status: draft
+- status: implemented
 - milestone: 0.6
 - reference: PS3.5 §8.2.2, §10.4, Annex A.4.2, Annex G
 - statement: The library shall decode and encode RLE Lossless (1.2.840.10008.1.2.5): one fragment per frame, the 64-byte RLE header and at most 15 byte segments, most significant byte first, as Annex G says. Encoding and then decoding a frame shall give back its samples exactly.

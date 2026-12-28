@@ -189,6 +189,7 @@ mod image;
 mod native;
 mod photometric;
 mod registry;
+mod rle;
 mod uncompressed;
 
 pub use codec::{
@@ -203,4 +204,5 @@ pub use image::{ImageFrame, ImageFrames};
 pub use native::NativeFrames;
 pub use photometric::PhotometricInterpretation;
 pub use registry::{CodecRegistry, EncodedFrame};
+pub use rle::{RleLossless, RleLosslessError};
 pub use uncompressed::{EncapsulatedUncompressed, EncapsulatedUncompressedError};

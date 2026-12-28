@@ -8,6 +8,7 @@ use crate::codecs::decode::{check_native, len};
 use crate::codecs::native::clear_unused_bits;
 use crate::codecs::{
     CodecError, Compression, Decoder, EncapsulatedUncompressed, Encoder, PixelDescription,
+    RleLossless,
 };
 use crate::dictionary::uids;
 
@@ -18,6 +19,7 @@ use crate::dictionary::uids;
 /// | Transfer syntax | Decoder | Encoder | Feature |
 /// |---|---|---|---|
 /// | Encapsulated Uncompressed Explicit VR Little Endian, `1.2.840.10008.1.2.1.98` | [`EncapsulatedUncompressed`] | [`EncapsulatedUncompressed`] | none |
+/// | RLE Lossless, `1.2.840.10008.1.2.5` | [`RleLossless`] | [`RleLossless`] | none |
 ///
 /// A transfer syntax UID is taken without the NULs and spaces that pad it. Any is accepted, a
 /// private one too.
@@ -82,6 +84,8 @@ impl CodecRegistry {
         let uncompressed = uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN;
         none.with_decoder(uncompressed, EncapsulatedUncompressed::new())
             .with_encoder(uncompressed, EncapsulatedUncompressed::new())
+            .with_decoder(uids::RLE_LOSSLESS, RleLossless::new())
+            .with_encoder(uids::RLE_LOSSLESS, RleLossless::new())
     }
 
     /// These codecs with `decoder` for the transfer syntax `uid`, in place of the one there is.
