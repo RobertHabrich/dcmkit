@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::codecs::decode::{decode_frame, len};
 use crate::codecs::description::held_pixel_data;
-use crate::codecs::registry::unpadded;
+use crate::codecs::registry::{IsStart, unpadded};
 use crate::codecs::{
     CodecError, CodecRegistry, Contradiction, DecodeLimits, DecodeRequest, Decoder,
     ImageFrameError, NativeFrames, PixelDescription,
@@ -38,6 +38,29 @@ use crate::object::{ByteRange, Dataset, FrameError, FrameLayout, Frames, OffsetT
 /// Native pixel data cannot be `YBR_RCT`, `YBR_ICT` or `YBR_PARTIAL_420` (PS3.5 §8.2). A decoded
 /// frame with such a label is refused. Pixel data that is native in the data set and labelled
 /// `YBR_RCT` or `YBR_ICT` all the same is given as it is, as [`NativeFrames`] does.
+///
+/// # Where the compressed frames start
+/// The offset tables tell, or else the number of the fragments, by the rules [`Frames`] has. Those
+/// leave open several frames in more fragments than frames without a table. Then the frames are
+/// told apart by how the codestreams of the transfer syntax start, such as the start marker of a
+/// JPEG image, if `codecs` knows that: [`CodecRegistry`] has a table of the transfer syntaxes the
+/// library knows it of, and an application can add its own. Each fragment that begins with such a
+/// start starts a frame. The first 32 bytes of each fragment are looked at, no more.
+///
+/// This holds only if the first fragment is one of these and there are as many as the Number of
+/// Frames (0028,0008). Otherwise the result is an error, [`FrameError::FirstFragmentNoStart`] or
+/// [`FrameError::CodestreamStarts`], and never a guess. An offset table that contradicts the
+/// fragments stays an error; the starts are not asked instead.
+///
+/// The start has to be whole in its fragment. One that is cut within its first bytes, such as a
+/// first fragment of `FF D8` alone, is not found, and gives one of these errors.
+///
+/// The starts say no more than that. The ends of the frames are not looked at, so a frame that was
+/// cut short is given as it is. What is compared is two numbers, so faults that cancel each other
+/// out go undetected, and the frames are then wrong. The faults are a frame that lacks its start; a
+/// fragment within a frame that begins with one by accident, as one does that is cut where the
+/// thumbnail in the metadata of a JPEG image starts; and a wrong Number of Frames. With a start
+/// missing and a Number of Frames that is one too low, for example, two frames are given as one.
 ///
 /// # Examples
 /// ```
@@ -161,8 +184,10 @@ impl<'d> ImageFrames<'d> {
     /// item. NULs and spaces that pad it are ignored. It selects the decoder in `codecs`.
     ///
     /// Nothing is read or decoded. Of compressed pixel data left unread, the frames can be told
-    /// apart only if its Basic Offset Table is empty and an Extended Offset Table (7FE0,0001), if
-    /// there is one, was read. [`open`](Self::open) reads them.
+    /// apart only if its Basic Offset Table is empty, an Extended Offset Table (7FE0,0001), if
+    /// there is one, was read, and it does not take
+    /// [the starts of the fragments](Self#where-the-compressed-frames-start). [`open`](Self::open)
+    /// reads all of these.
     ///
     /// That there is no decoder for the transfer syntax is an error of each compressed frame, not
     /// of this.
@@ -172,6 +197,8 @@ impl<'d> ImageFrames<'d> {
     ///   native frame has no size;
     /// - [`ImageFrameError::Native`] if there is no pixel data;
     /// - [`ImageFrameError::OffsetTableUnread`] for a table that was left unread;
+    /// - [`ImageFrameError::FragmentStartsUnread`] if the starts of the fragments are needed, and
+    ///   they were left unread;
     /// - [`ImageFrameError::Frames`] if the fragments do not tell the frames apart.
     pub fn of(
         dataset: &'d Dataset<'_>,
@@ -182,12 +209,15 @@ impl<'d> ImageFrames<'d> {
     }
 
     /// The frames as [`of`](Self::of) gives them, reading the offset tables that were left unread
-    /// from `source`, the one the data set was read from. No frame is read, and `source` is not
-    /// touched if there is no such table.
+    /// from `source`, the one the data set was read from. If it takes
+    /// [the starts of the fragments](Self#where-the-compressed-frames-start) to tell the frames
+    /// apart, and the fragments were left unread, the first 32 bytes of each are read as well, or
+    /// all of a shorter one. No frame is read, and `source` is not touched if there is no such table
+    /// and the starts are not needed.
     ///
     /// # Errors
-    /// Those of [`of`](Self::of) but [`ImageFrameError::OffsetTableUnread`], and
-    /// [`ImageFrameError::Read`] if `source` fails.
+    /// Those of [`of`](Self::of) but [`ImageFrameError::OffsetTableUnread`] and
+    /// [`ImageFrameError::FragmentStartsUnread`], and [`ImageFrameError::Read`] if `source` fails.
     ///
     /// # Examples
     /// ```no_run
@@ -231,12 +261,25 @@ impl<'d> ImageFrames<'d> {
             Some(Value::Encapsulated(pixels)) => {
                 let description = describe()?;
                 let layout = layout(dataset, source)?;
-                (description, Fragments::Loaded(pixels.frames(&layout)?))
+                let fragments = &pixels.fragments;
+                let frames = match pixels.frames(&layout) {
+                    Err(error) => {
+                        let (is_start, number_of_frames) = start_needed(error, codecs, uid)?;
+                        let starts = fragments.iter().enumerate();
+                        let starts = starts.filter(|(_, fragment)| {
+                            is_start(fragment.get(..START_LEN).unwrap_or(fragment))
+                        });
+                        let starts = starts.map(|(index, _)| index).collect();
+                        Frames::at_starts(fragments, starts, number_of_frames)?
+                    }
+                    Ok(frames) => frames,
+                };
+                (description, Fragments::Loaded(frames))
             }
             Some(Value::DeferredEncapsulated(pixels)) => {
                 let description = describe()?;
                 let layout = layout(dataset, source.as_deref_mut())?;
-                let table = match source {
+                let table = match source.as_deref_mut() {
                     Some(source) => pixels
                         .load_offset_table(source)
                         .map_err(ImageFrameError::Read)?,
@@ -246,7 +289,17 @@ impl<'d> ImageFrames<'d> {
                         return Err(ImageFrameError::OffsetTableUnread { table });
                     }
                 };
-                let frames = pixels.frames(&table, &layout)?;
+                let frames = match pixels.frames(&table, &layout) {
+                    Err(error) => {
+                        let (is_start, number_of_frames) = start_needed(error, codecs, uid)?;
+                        let source = source.ok_or(ImageFrameError::FragmentStartsUnread)?;
+                        let starts = pixels
+                            .find_starts::<START_LEN>(source, is_start)
+                            .map_err(ImageFrameError::Read)?;
+                        Frames::at_starts(&pixels.fragments, starts, number_of_frames)?
+                    }
+                    Ok(frames) => frames,
+                };
                 (description, Fragments::Deferred(frames))
             }
             // Deferred (#882): compressed pixel data at the top level that was read as one run of
@@ -513,6 +566,29 @@ impl<'d> Compressed<'d> {
                 uid: self.transfer_syntax_uid.to_string(),
                 feature: None,
             })
+    }
+}
+
+/// How many bytes of a fragment are looked at for the start of a codestream.
+const START_LEN: usize = CodecRegistry::CODESTREAM_START_LEN;
+
+/// What tells the start of a codestream in the transfer syntax `uid`, and the Number of Frames, if
+/// the frames can be found by these starts where the offset tables and the number of fragments
+/// ended in `error`. Otherwise `error` stands.
+fn start_needed<'c>(
+    error: FrameError,
+    codecs: &'c CodecRegistry,
+    uid: &str,
+) -> Result<(&'c IsStart, usize), FrameError> {
+    match error {
+        FrameError::Unsettled {
+            fragments,
+            number_of_frames,
+        } if fragments > number_of_frames => match codecs.codestream_start(uid) {
+            Some(is_start) => Ok((is_start, number_of_frames)),
+            None => Err(error),
+        },
+        _ => Err(error),
     }
 }
 

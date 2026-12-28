@@ -32,6 +32,10 @@ const ITEM_HEADER_LEN: u64 = 8;
 ///   with as many frames as there are fragments, each fragment is a frame. Any other number does
 ///   not settle it ([`FrameError::Unsettled`]).
 ///
+/// What the fragments hold is not looked at here. Where there are more of them than frames,
+/// [`ImageFrames`](crate::codecs::ImageFrames) goes on to look for the starts of the compressed
+/// frames in them, which takes knowing the transfer syntax.
+///
 /// An entry of either table is the offset of the fragment a frame starts with, counted from the
 /// first fragment's item tag to its item tag. The first is 0, each names a fragment after the
 /// previous entry's, and there are as many as the Number of Frames, if one is given. A table that
@@ -101,6 +105,31 @@ impl<'f, F> Frames<'f, F> {
                 });
             }
         };
+        Ok(Self { fragments, starts })
+    }
+
+    /// The `number_of_frames` frames of `fragments` by what the fragments hold, for where
+    /// [`find`](Self::find) ends in [`FrameError::Unsettled`]: each fragment that begins with the
+    /// start of a codestream starts a frame. `starts` are the indexes of these, ascending.
+    pub(crate) fn at_starts(
+        fragments: &'f [F],
+        starts: Vec<usize>,
+        number_of_frames: usize,
+    ) -> Result<Self, FrameError> {
+        if starts.first() != Some(&0) {
+            return Err(FrameError::FirstFragmentNoStart {
+                fragments: fragments.len(),
+                starts: starts.len(),
+                number_of_frames,
+            });
+        }
+        if starts.len() != number_of_frames {
+            return Err(FrameError::CodestreamStarts {
+                fragments: fragments.len(),
+                starts: starts.len(),
+                number_of_frames,
+            });
+        }
         Ok(Self { fragments, starts })
     }
 
@@ -431,7 +460,12 @@ pub enum FrameError {
     },
 
     /// There is no offset table, and there are neither as many fragments as frames nor just one
-    /// frame, so the fragments do not tell where each frame starts.
+    /// frame, so the number of the fragments does not tell where each frame starts.
+    ///
+    /// If there are more fragments than frames, [`ImageFrames`](crate::codecs::ImageFrames) can
+    /// find them all the same, by the starts of the compressed frames. It returns this if there are
+    /// fewer, and for a transfer syntax whose starts it does not know
+    /// ([`CodecRegistry::with_codestream_start`](crate::codecs::CodecRegistry::with_codestream_start)).
     #[error(
         "the Basic Offset Table is empty, and {fragments} fragments do not tell where each of \
          {number_of_frames} frames starts"
@@ -439,6 +473,43 @@ pub enum FrameError {
     Unsettled {
         /// The number of fragments.
         fragments: usize,
+        /// The Number of Frames (0028,0008) given.
+        number_of_frames: usize,
+    },
+
+    /// There is no offset table, and not as many fragments begin with the start of a codestream,
+    /// such as the start marker of a JPEG image, as there are frames: a frame lacks its start, a
+    /// fragment within a frame begins with one by accident, or the Number of Frames is wrong.
+    /// Which it is cannot be told, and where two of these cancel each other out, there is no error.
+    /// Only [`ImageFrames`](crate::codecs::ImageFrames) looks for these starts.
+    #[error(
+        "the Basic Offset Table is empty, and {starts} of the {fragments} fragments begin with the \
+         start of a codestream, for {number_of_frames} frames"
+    )]
+    CodestreamStarts {
+        /// The number of fragments.
+        fragments: usize,
+        /// How many of them begin with the start of a codestream, the first among them.
+        starts: usize,
+        /// The Number of Frames (0028,0008) given.
+        number_of_frames: usize,
+    },
+
+    /// There is no offset table, and the first fragment, with which the first frame starts, does
+    /// not begin with the start of a codestream, such as the start marker of a JPEG image. So the
+    /// starts, however many there are, do not tell where each frame starts. The Pixel Data is
+    /// damaged, or not of the transfer syntax given. Only
+    /// [`ImageFrames`](crate::codecs::ImageFrames) looks for these starts.
+    #[error(
+        "the Basic Offset Table is empty, and the first of the {fragments} fragments does not \
+         begin with the start of a codestream, as the first of {number_of_frames} frames has to; \
+         {starts} of the others do"
+    )]
+    FirstFragmentNoStart {
+        /// The number of fragments.
+        fragments: usize,
+        /// How many of them begin with the start of a codestream: none, or later ones.
+        starts: usize,
         /// The Number of Frames (0028,0008) given.
         number_of_frames: usize,
     },

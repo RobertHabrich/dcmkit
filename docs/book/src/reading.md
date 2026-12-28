@@ -490,6 +490,62 @@ tables that give different frames. A Basic Offset Table that is not as long as t
 because it was not loaded, say, is an error too. `EncapsulatedPixelData::frames` finds the frames of
 Pixel Data that was read, by the same rules.
 
+`dcmkit::codecs::ImageFrames` goes one step further, as it knows the transfer syntax. Where there are
+more fragments than frames and no table, it looks for the start of a codestream, such as the start
+marker of a JPEG image, in the first 32 bytes of each fragment: in JPEG, JPEG-LS, JPEG 2000 and HTJ2K,
+and in the transfer syntaxes an application adds with `CodecRegistry::with_codestream_start`. If there
+are not as many starts as frames, or the first fragment is none, that is an error as well, not a
+guess. Only the numbers are compared, so two faults that cancel each other out go undetected: a frame
+without its start, a fragment within a frame that happens to begin with one, or a wrong Number of
+Frames. `load_compressed` reads one frame as it is stored, and needs no decoder:
+
+```rust
+# use dcmkit::dictionary::uids;
+# use dcmkit::encoding::TransferSyntax;
+# use dcmkit::object::{DataElement, DatasetBuilder, DicomFile, EncapsulatedPixelData, FileMeta};
+# use dcmkit::parser::{WriteOptions, write_file};
+# use dcmkit::dictionary::tags;
+# let mut dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::MULTI_FRAME_TRUE_COLOR_SECONDARY_CAPTURE_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .build()?;
+# for (tag, value) in [
+#     (tags::SAMPLES_PER_PIXEL, 1),
+#     (tags::ROWS, 512),
+#     (tags::COLUMNS, 512),
+#     (tags::BITS_ALLOCATED, 8),
+#     (tags::BITS_STORED, 8),
+#     (tags::HIGH_BIT, 7),
+#     (tags::PIXEL_REPRESENTATION, 0),
+# ] {
+#     dataset.set_u16s(tag, &[value])?;
+# }
+# dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+# dataset.set_str(tags::NUMBER_OF_FRAMES, "2")?;
+# let start = [&[0xFF, 0xD8, 0xFF, 0xDB][..], &[0; 996]].concat();
+# let fragments = vec![start.clone(), vec![1; 1000], start, vec![2; 500]];
+# let pixels = EncapsulatedPixelData::new(vec![], fragments);
+# dataset.insert(DataElement::encapsulated_pixel_data(pixels));
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let jpeg = TransferSyntax::from_uid(uids::JPEG_BASELINE8_BIT).expect("registered");
+# let bytes = write_file(&file, jpeg, WriteOptions::new())?.bytes;
+# let mut source = std::io::Cursor::new(bytes);
+use dcmkit::codecs::{CodecRegistry, ImageFrames};
+use dcmkit::parser::{ReadOptions, read_file_from};
+
+let options = ReadOptions::new().with_defer_values_above(4096);
+let file = read_file_from(&mut source, options)?;
+
+// Two JPEG frames in four fragments, without an offset table. `open` reads what tells them apart.
+let syntax = file.meta.transfer_syntax_uid().unwrap_or_default();
+let codecs = CodecRegistry::new();
+let frames = ImageFrames::open(&file.dataset, syntax, &codecs, &mut source)?;
+assert_eq!(frames.len(), 2);
+let second = frames.load_compressed(1, &mut source)?;
+assert_eq!(second.len(), 1500);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 A data set that a read stopped in is marked like one a defect cut short
 ([above](#the-recovering-read)): it validates without its Pixel Data being missed, and is not
 written unless `file.clear_unread()` says that the header alone is meant.

@@ -191,6 +191,7 @@ mod native;
 mod photometric;
 mod registry;
 mod rle;
+mod start;
 mod uncompressed;
 
 pub use codec::{

@@ -57,15 +57,20 @@ impl ByteRange {
             .take(u64::from(self.length))
             .read_to_end(&mut bytes)?;
         if u32::try_from(bytes.len()) != Ok(self.length) {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                format!(
-                    "the source ends before the {} bytes at byte offset {}",
-                    self.length, self.offset
-                ),
-            ));
+            return Err(self.cut_short());
         }
         Ok(bytes)
+    }
+
+    /// The error of a source that ends within these bytes.
+    fn cut_short(&self) -> io::Error {
+        io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            format!(
+                "the source ends before the {} bytes at byte offset {}",
+                self.length, self.offset
+            ),
+        )
     }
 }
 
@@ -218,6 +223,49 @@ impl DeferredPixelData {
         )
     }
 
+    /// Reads the first `N` bytes of each fragment from `source`, all of a shorter one, and returns
+    /// the indexes of the fragments that `is_start` says yes to, ascending.
+    ///
+    /// Between two fragments this moves by the distance, which lets a buffered source keep what it
+    /// has: many small fragments are read once, not a buffer for each. The ranges may be in any
+    /// order and anywhere.
+    pub(crate) fn find_starts<const N: usize>(
+        &self,
+        source: &mut (impl Read + Seek),
+        is_start: impl Fn(&[u8]) -> bool,
+    ) -> io::Result<Vec<usize>> {
+        let mut buffer = [0; N];
+        let mut starts = Vec::new();
+        // Where the source is, once this has moved it.
+        let mut position = None;
+        for (index, fragment) in self.fragments.iter().enumerate() {
+            let len = usize::try_from(fragment.length).map_or(N, |length| length.min(N));
+            // `len` is at most `N`, so this is never the default.
+            let start = buffer.get_mut(..len).unwrap_or_default();
+            if !start.is_empty() {
+                match position.and_then(|position| distance(position, fragment.offset)) {
+                    Some(distance) => source.seek_relative(distance)?,
+                    None => {
+                        source.seek(SeekFrom::Start(fragment.offset))?;
+                    }
+                }
+                source
+                    .read_exact(start)
+                    .map_err(|error| match error.kind() {
+                        io::ErrorKind::UnexpectedEof => fragment.cut_short(),
+                        _ => error,
+                    })?;
+                position = u64::try_from(len)
+                    .ok()
+                    .and_then(|len| fragment.offset.checked_add(len));
+            }
+            if is_start(start) {
+                starts.push(index);
+            }
+        }
+        Ok(starts)
+    }
+
     /// Reads the offset table and every fragment from `source`: the value an eager read gives.
     ///
     /// # Errors
@@ -234,6 +282,12 @@ impl DeferredPixelData {
             .collect::<io::Result<Vec<_>>>()?;
         Ok(EncapsulatedPixelData::new(offset_table, fragments))
     }
+}
+
+/// How far `to` is from `from`, unless it is too far to say.
+fn distance(from: u64, to: u64) -> Option<i64> {
+    let distance = i64::try_from(from.abs_diff(to)).ok()?;
+    Some(if to < from { -distance } else { distance })
 }
 
 #[cfg(test)]

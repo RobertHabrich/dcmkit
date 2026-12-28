@@ -7,8 +7,9 @@ use crate::object::frames::{FrameError, FrameLayout, Frames};
 ///
 /// The fragments are kept as encoded; decoding the compressed bit stream is a codec's job. Frame
 /// boundaries are derived from the offset table, from the Extended Offset Table beside the Pixel
-/// Data, or, without either, from the fragments and the Number of Frames where those leave no doubt
-/// (see [`frames`](Self::frames)).
+/// Data, or, without either, from the number of fragments and the Number of Frames where those leave
+/// no doubt (see [`frames`](Self::frames)). [`ImageFrames`](crate::codecs::ImageFrames) also finds
+/// them by where the compressed frames start in the fragments.
 ///
 /// Fragments borrow from the buffer the data set was read from (`'a`) where the parser can
 /// arrange it; [`into_owned`](Self::into_owned) copies them out of it. [`new`](Self::new) makes
@@ -72,7 +73,7 @@ impl<'a> EncapsulatedPixelData<'a> {
     /// assert_eq!(frames.len(), 2);
     /// assert_eq!(frames.get(0).map(<[_]>::concat), Some(vec![1, 2, 3, 4]));
     ///
-    /// // Without the table, three fragments do not tell where two frames start.
+    /// // Without the table, the number of fragments does not tell where two frames start.
     /// let pixels = EncapsulatedPixelData::new(vec![], fragments);
     /// let error = FrameError::Unsettled { fragments: 3, number_of_frames: 2 };
     /// assert_eq!(pixels.frames(&layout), Err(error));
