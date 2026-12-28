@@ -553,6 +553,68 @@ written unless `file.clear_unread()` says that the header alone is meant.
 A deflated data set has no offsets in the source, so it is inflated and read whatever the
 threshold. `read_file_recovering_from` is the recovering read of a source.
 
+## The pixels of an image
+
+`ImageFrames` gives each frame as bytes, and a compressed one decoded if there is a codec for it.
+`samples` reads those bytes as numbers: of each cell the Bits Stored that end at High Bit, signed or
+not by Pixel Representation, whatever the other bits hold.
+
+```rust
+# use dcmkit::core::Vr;
+# use dcmkit::dictionary::uids;
+# use dcmkit::object::{DataElement, Dataset};
+# let mut dataset = Dataset::new();
+# for (tag, value) in [
+#     (tags::SAMPLES_PER_PIXEL, 1),
+#     (tags::ROWS, 1),
+#     (tags::COLUMNS, 3),
+#     (tags::BITS_ALLOCATED, 16),
+#     (tags::BITS_STORED, 12),
+#     (tags::HIGH_BIT, 11),
+#     (tags::PIXEL_REPRESENTATION, 0),
+# ] {
+#     dataset.set_u16s(tag, &[value])?;
+# }
+# dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+# let pixels = vec![0x01, 0x00, 0xFF, 0x0F, 0x10, 0x00];
+# dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, pixels));
+# let syntax = uids::EXPLICIT_VR_LITTLE_ENDIAN;
+use dcmkit::codecs::{CodecRegistry, ImageFrames, PlanarConfiguration, SampleValues};
+use dcmkit::dictionary::tags;
+
+let order = PlanarConfiguration::ColorByPixel;
+let codecs = CodecRegistry::new();
+let frames = ImageFrames::of(&dataset, syntax, &codecs)?;
+let frame = frames.get(0)?;
+let samples = frame.samples()?;
+
+// In one type for nearly every image. An `f64` also takes unsigned samples of 32 bits, and
+// floating-point ones.
+let values: Vec<i32> = samples.to_vec(order)?;
+assert_eq!(values, [1, 4095, 16]);
+
+// Into a buffer that the next frame can use again.
+let mut buffer = vec![0.0_f32; samples.sample_count()];
+samples.copy_to(order, &mut buffer)?;
+assert_eq!(buffer, [1.0, 4095.0, 16.0]);
+
+// In the narrowest type, without a copy where the bytes of the frame permit it.
+if let SampleValues::U16(values) = samples.values(order) {
+    assert_eq!(values.iter().max(), Some(&4095));
+}
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`to_vec` and `copy_to` take any number type that holds every value there can be by the attributes,
+and return a `SampleError` for one that does not: 12 bits fit an `i16`, 16 unsigned ones do not, and
+an `f32` holds integers of up to 24 bits. The samples of a color image come color by pixel or color
+by plane, as you ask, whatever its Planar Configuration. In `YBR_FULL_422`, where two pixels share
+their CB and CR, both get them, so the samples mean what those of `YBR_FULL` do. No conversion to RGB
+is made, and no rescale or window applied.
+
+The numbers can take much more memory than the frame, 64 times as much for pixels of 1 bit in an
+`f64`, and nothing limits that. `sample_count` says how many there are before any is read.
+
 ## Bounds on hostile input
 
 Reading never panics on malformed input, and checks every length against the input that remains
