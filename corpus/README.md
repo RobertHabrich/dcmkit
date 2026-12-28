@@ -128,7 +128,8 @@ good file's Pixel Data must read as fragments.
 `--only parse,json` runs only the named checks, in both modes, for example to repeat the one a fault
 was found by. The checks are `parse` (the parse expectation, the transfer syntax, the fragments),
 `recover` (recovering reads of damaged copies), `edit`, `deid`, `fileset`, `pixels` (the pixel
-descriptions, the native frames and the decoded ones), `decoded` (with `--interop`, the decoded
+descriptions, the native frames and the decoded ones), `render` (the [grayscale frames as
+pictures](#rendered-frames)), `decoded` (with `--interop`, the decoded
 frames against DCMTK's and GDCM's), `refragment` (the [frames without an offset
 table](#frames-without-an-offset-table), of the public corpus only), `json` (the DICOM JSON Model
 trip and its `expect.json`), `roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump --raw`, and with `--parity` the listing
@@ -501,6 +502,20 @@ decoder for the transfer syntax of the file, they are decoded, with `dcmkit::cod
   native one left unread, none of those in big-endian words, no frame that starts within a byte, no
   truncated one, no image with bytes after the last frame, or no decoded frame, so that none of these
   is checked by nothing.
+
+## Rendered frames
+
+Every grayscale image that `ImageFrames` gives the frames of, icons in sequences included, is
+rendered with `dcmkit::codecs::Renderer` (REQ-CODEC-0012): its first frame, the one in the middle and
+the last, by default, over the values of the frame, and with each window and VOI LUT the renderer
+lists for it. An error fails the run; no entry states one, since what is wrong with the attributes
+of an image is to be reported beside its picture. What the pixels should be is left to the unit
+tests, and a frame that cannot be had to [the pixel data](#pixel-data). Images of color are counted
+and skipped.
+
+The output says how many images were shown by a window, a VOI LUT, their values or their full range,
+and a run over the whole corpus fails where one of the four was met by no image. `--report` prints a
+line per file, `RENDER <id>`, with what the renderer reported.
 
 ## Frames without an offset table
 
