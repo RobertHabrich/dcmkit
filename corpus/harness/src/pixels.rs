@@ -318,7 +318,7 @@ fn holds_pixel_data(dataset: &Dataset<'_>) -> bool {
 }
 
 /// Whether `codecs` has a decoder for `transfer_syntax`: decoding a frame of nothing says so.
-fn has_decoder(codecs: &CodecRegistry, transfer_syntax: &str) -> bool {
+pub(crate) fn has_decoder(codecs: &CodecRegistry, transfer_syntax: &str) -> bool {
     let mut image = Dataset::new();
     let attributes = [
         (tags::SAMPLES_PER_PIXEL, 1),
