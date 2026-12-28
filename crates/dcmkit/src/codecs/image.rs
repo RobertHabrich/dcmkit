@@ -134,16 +134,29 @@ enum Stored<'d, 's, S> {
     Unread(&'d [ByteRange], &'s mut S),
 }
 
-/// One frame of an image ([`ImageFrames`]): its native bytes, and the description that holds for
-/// them.
+/// One frame of an image ([`ImageFrames`]): its native bytes, the description that holds for them,
+/// and which frame it is.
+///
+/// Two frames are equal if all of this is, their [`index`](Self::index) included: frames of the same
+/// pixels at two places of an image are not. To compare only the pixels, compare
+/// [`data`](Self::data) and [`description`](Self::description).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageFrame<'d> {
+    index: usize,
     data: Cow<'d, [u8]>,
     description: PixelDescription,
     contradictions: Vec<Contradiction>,
 }
 
 impl<'d> ImageFrame<'d> {
+    /// Which frame of the image it is, counted from 0: what [`ImageFrames::get`] was asked for. The
+    /// attributes that a [`Renderer`](crate::codecs::Renderer) renders it by can be other ones for
+    /// each frame.
+    #[must_use]
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+
     /// The bytes, in the form [`NativeFrames`] describes.
     #[must_use]
     pub fn data(&self) -> &[u8] {
@@ -405,7 +418,7 @@ impl<'d> ImageFrames<'d> {
     /// - [`ImageFrameError::Codec`] if a compressed frame cannot be decoded.
     pub fn get(&self, index: usize) -> Result<ImageFrame<'d>, ImageFrameError> {
         match &self.held {
-            Held::Native(frames) => Ok(native(frames, frames.get(index)?)),
+            Held::Native(frames) => Ok(native(frames, index, frames.get(index)?)),
             Held::Compressed(compressed) => {
                 let stored = compressed.stored(index, None::<&mut io::Empty>)?;
                 self.decode(compressed, index, stored)
@@ -426,7 +439,7 @@ impl<'d> ImageFrames<'d> {
         source: &mut (impl Read + Seek),
     ) -> Result<ImageFrame<'d>, ImageFrameError> {
         match &self.held {
-            Held::Native(frames) => Ok(native(frames, frames.load(index, source)?)),
+            Held::Native(frames) => Ok(native(frames, index, frames.load(index, source)?)),
             Held::Compressed(compressed) => {
                 let stored = compressed.stored(index, Some(source))?;
                 self.decode(compressed, index, stored)
@@ -523,7 +536,7 @@ impl<'d> ImageFrames<'d> {
         let failed = |source| ImageFrameError::Codec { index, source };
         let decoder = compressed.decoder().map_err(failed)?;
         let codestream = self.join(index, stored)?;
-        self.decode_codestream(compressed, decoder, &codestream)
+        self.decode_codestream(compressed, decoder, index, &codestream)
             .map_err(failed)
     }
 
@@ -566,6 +579,7 @@ impl<'d> ImageFrames<'d> {
         &self,
         compressed: &Compressed<'d>,
         decoder: &dyn Decoder,
+        index: usize,
         codestream: &[u8],
     ) -> Result<ImageFrame<'d>, CodecError> {
         let request = DecodeRequest::new(&compressed.description, &compressed.transfer_syntax_uid)
@@ -573,6 +587,7 @@ impl<'d> ImageFrames<'d> {
         let (data, description, contradictions) =
             decode_frame(decoder, codestream, &request)?.into_parts();
         Ok(ImageFrame {
+            index,
             data: Cow::Owned(data),
             description,
             contradictions,
@@ -635,9 +650,10 @@ fn total(lengths: impl Iterator<Item = u64>) -> u64 {
     lengths.fold(0, u64::saturating_add)
 }
 
-/// The frame `data` of native pixel data.
-fn native<'d>(frames: &NativeFrames<'d>, data: Cow<'d, [u8]>) -> ImageFrame<'d> {
+/// Frame `index` of native pixel data, whose bytes are `data`.
+fn native<'d>(frames: &NativeFrames<'d>, index: usize, data: Cow<'d, [u8]>) -> ImageFrame<'d> {
     ImageFrame {
+        index,
         data,
         description: frames.description().clone(),
         contradictions: Vec::new(),
