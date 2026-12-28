@@ -14,6 +14,7 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
 
+use super::jpeg_dct_encoder::seeds as dct_seeds;
 use super::jpeg_encoder::{Codes, Encoder, entropy_coded, identifier, seeds, segment};
 
 /// The attributes of an image of unsigned samples, whose bits all count.
@@ -1914,26 +1915,46 @@ fn the_fuzz_seeds_are_up_to_date_and_decode() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     committed.sort();
-    let mut names: Vec<&str> = seeds().iter().map(|(name, _)| *name).collect();
+    let all = [seeds(), dct_seeds()].concat();
+    let mut names: Vec<&str> = all.iter().map(|(name, _)| *name).collect();
     names.sort_unstable();
     assert_eq!(committed, names, "run `cargo xtask fuzz-seeds`");
 
-    for (name, stream) in seeds() {
+    for (name, stream) in all {
         let bytes = std::fs::read(format!("{dir}/{name}")).unwrap();
         assert_eq!(bytes, stream, "{name}: run `cargo xtask fuzz-seeds`");
         let header = JpegDecoder::new().header(&stream).unwrap();
         let bits = header.bits_per_sample.unwrap();
-        let rows = u16::try_from(header.rows.unwrap_or(4)).unwrap();
+        let dct = name.starts_with("dct-");
+        // Of those with the number of lines after the scan.
+        let lines = if dct { 11 } else { 4 };
+        let rows = u16::try_from(header.rows.unwrap_or(lines)).unwrap();
         let columns = u16::try_from(header.columns.unwrap()).unwrap();
         let samples = header.samples_per_pixel.unwrap();
         let set = image(samples, (rows, columns), bits.next_multiple_of(8), bits);
-        if name == "ends-early.jpg" {
+        if name.ends_with("ends-early.jpg") {
             incomplete(&set, &stream);
             continue;
         }
-        let (_, _, found) = decode(&set, &stream).unwrap();
-        let expected = (name == "difference-32768-extra-bits.jpg").then(|| other(EXTRA_BITS));
-        assert_eq!(found, Vec::from_iter(expected), "{name}");
+        let uid = if dct {
+            uids::JPEG_EXTENDED12_BIT
+        } else {
+            uids::JPEG_LOSSLESS
+        };
+        let (_, _, found) = decode_as(uid, JpegDecoder::new(), &set, &stream).unwrap();
+        let expected = match name {
+            "difference-32768-extra-bits.jpg" => vec![other(EXTRA_BITS)],
+            "dct-spectral-selection.jpg" => vec![other(
+                "the parameters Ss, Se, Ah and Al of a sequential DCT scan are 0, 0, 0 and 0, not \
+                 0, 63, 0 and 0",
+            )],
+            "dct-color-4-4-4-adobe.jpg" => vec![Contradiction::ColorSpace {
+                declared: PhotometricInterpretation::Rgb,
+                marked: PhotometricInterpretation::YbrFull,
+            }],
+            _ => vec![],
+        };
+        assert_eq!(found, expected, "{name}");
     }
     assert_eq!(identifier(0), 1);
 }

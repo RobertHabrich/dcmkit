@@ -128,8 +128,8 @@ its documented worst case is about 24 times an input of at most 64 KiB.
   `read_file`. They hold the library's implementation version name, so they change at a version
   bump; the generator does not delete a seed that is renamed or dropped.
 - `seeds-jpeg/` — JPEG codestreams, without a DICOM file around them, written by the same command
-  with the encoder of the decoder's tests: one per structure the decoder of the lossless process
-  handles. No target reads them yet.
+  with the encoders of the decoder's tests: one per structure the decoder handles, of the lossless
+  process and, those named `dct-…`, of Baseline and Extended. No target reads them yet.
 - `regressions/` — one file per fixed finding: the bytes that reached the reader, named
   `<target>-<short description>.dcm`, and for `net` the input, named
   `net-<short description>.bin`. For a `structured` finding, that is the rendered file, not

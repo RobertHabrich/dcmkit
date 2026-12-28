@@ -1,5 +1,5 @@
-//! An encoder of the sequential DCT processes 1, 2 and 4 for the tests of the decoder.
-//! As that of the lossless process (`jpeg_encoder`), it is made from ITU-T T.81
+//! An encoder of the sequential DCT processes 1, 2 and 4 for the tests of the decoder, and the seeds
+//! of its fuzz target. As that of the lossless process (`jpeg_encoder`), it is made from ITU-T T.81
 //! apart from the decoder and goes for what is easy to check against the text. It takes quantized
 //! coefficients, not samples, so that a test knows exactly what is in a codestream.
 
@@ -371,4 +371,66 @@ pub(crate) fn image(
         encoder.components[component] = waves(*factors, blocks * lines, component);
     }
     encoder
+}
+
+/// The seeds of the fuzz target of the codecs that are of these processes, by their file names, as
+/// [`seeds`](super::jpeg_encoder::seeds).
+pub(crate) fn seeds() -> Vec<(&'static str, Vec<u8>)> {
+    const FULL: [(usize, usize); 3] = [(1, 1); 3];
+    let gray = image(8, (18, 11), &[(1, 1)]);
+    let color = image(8, (21, 18), &[(2, 2), (1, 1), (1, 1)]);
+    let mut cut = color.encode();
+    cut.truncate(cut.len() - 40);
+    let adobe = {
+        let stream = image(8, (9, 9), &FULL).encode();
+        let marker = segment(0xEE, b"Adobe\0\x64\0\0\0\0\x01");
+        [&stream[..2], &marker, &stream[2..]].concat()
+    };
+    let with = |change: fn(&mut DctEncoder), mut encoder: DctEncoder| {
+        change(&mut encoder);
+        encoder.encode()
+    };
+    vec![
+        ("dct-gray-8.jpg", gray.encode()),
+        ("dct-gray-12.jpg", image(12, (18, 11), &[(1, 1)]).encode()),
+        (
+            "dct-gray-12-wide-quantization-restarts.jpg",
+            with(
+                |encoder| {
+                    encoder.wide_quantization = true;
+                    encoder.restart_interval = 2;
+                    encoder.components[0].codes_from = Some(3);
+                },
+                image(12, (18, 11), &[(1, 1)]),
+            ),
+        ),
+        (
+            "dct-gray-8-lines-after-scan.jpg",
+            with(|encoder| encoder.lines_after_scan = true, gray.clone()),
+        ),
+        ("dct-color-4-4-4-adobe.jpg", adobe),
+        (
+            "dct-color-4-2-2.jpg",
+            image(8, (21, 11), &[(2, 1), (1, 1), (1, 1)]).encode(),
+        ),
+        (
+            "dct-color-4-2-0-restarts.jpg",
+            with(|encoder| encoder.restart_interval = 1, color.clone()),
+        ),
+        (
+            "dct-color-factors-of-3-in-three-scans.jpg",
+            with(
+                |encoder| {
+                    encoder.scans = vec![vec![0], vec![1], vec![2]];
+                    encoder.tables_in_scans = true;
+                },
+                image(8, (21, 18), &[(3, 1), (2, 1), (1, 2)]),
+            ),
+        ),
+        (
+            "dct-spectral-selection.jpg",
+            with(|encoder| encoder.parameters = [0, 0, 0], gray),
+        ),
+        ("dct-ends-early.jpg", cut),
+    ]
 }
