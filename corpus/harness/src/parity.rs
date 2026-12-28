@@ -317,9 +317,13 @@ fn equivalent(ours: &Record, theirs: &Record, corrections: Corrections, text: Te
     {
         return same_shape(&ours.body, &theirs.body, corrections);
     }
-    // Rule: an element the dictionary gives several VRs ("US or SS", "OB or OW") may resolve to
-    // either under implicit VR; DCMTK decides from other elements, we take the first.
-    if let Some(entry) = dcmkit::dictionary::get(ours.tag) {
+    // Rule: an element the dictionary gives several VRs ("OB or OW") may resolve to either under
+    // implicit VR: we take what PS3.5 Annex A.1 says, or the first. Not so "US or SS": where DCMTK
+    // decides at all (XS above if not), both go by Pixel Representation, except where PS3.3 has a
+    // rule of its own.
+    if !both_go_by_pixel_representation(ours.tag)
+        && let Some(entry) = dcmkit::dictionary::get(ours.tag)
+    {
         let listed = |code: &str| entry.vrs.iter().any(|vr| vr.code() == code);
         if listed(&ours.vr) && listed(&theirs.vr) {
             return same_shape(&ours.body, &theirs.body, corrections);
@@ -333,6 +337,20 @@ fn equivalent(ours: &Record, theirs: &Record, corrections: Corrections, text: Te
         return same_shape(&ours.body, &theirs.body, corrections);
     }
     false
+}
+
+/// Whether we and DCMTK give the element `tag` US or SS by the same rule, where DCMTK does: its
+/// dictionary entry is `US or SS`, and it is none of the three attributes we decide by the rules
+/// PS3.3 has for them (§C.11.2.1.1, §C.11.4.1, §C.7.6.16.2.11.1.2). DCMTK goes by a Pixel
+/// Representation before the element in the same data set or item alone.
+pub fn both_go_by_pixel_representation(tag: Tag) -> bool {
+    let ruled = [
+        tags::LUT_DESCRIPTOR,
+        tags::REAL_WORLD_VALUE_FIRST_VALUE_MAPPED,
+        tags::REAL_WORLD_VALUE_LAST_VALUE_MAPPED,
+    ];
+    dcmkit::dictionary::get(tag).is_some_and(|entry| entry.vrs == [Vr::Us, Vr::Ss])
+        && !ruled.contains(&tag)
 }
 
 /// Equal, allowing for DCMTK's corrections where `corrections` does.
@@ -975,12 +993,12 @@ Two
 
     #[test]
     fn multi_vr_and_private_elements_follow_the_rules() {
-        // (0028,0106) is "US or SS": either resolution agrees if the length does.
-        let ours = "# Data Set\n(0028,0106) US SmallestImagePixelValue      #2      <2 bytes>\n(0009,1001) UN <private>                    #4      <4 bytes>\n";
-        let dcmtk = "# Dicom-Data-Set\n(0028,0106) SS -1                                      #   2, 1 SmallestImagePixelValue\n(0009,1001) SL 7                                       #   4, 1 PrivateThing\n";
+        // (0028,1200) is "US or SS or OW": any resolution agrees if the length does.
+        let ours = "# Data Set\n(0028,1200) US GrayLookupTableData          #2      <2 bytes>\n(0009,1001) UN <private>                    #4      <4 bytes>\n";
+        let dcmtk = "# Dicom-Data-Set\n(0028,1200) SS -1                                      #   2, 1 GrayLookupTableData\n(0009,1001) SL 7                                       #   4, 1 PrivateThing\n";
         compare(ours, dcmtk, Corrections::None, Text::Undecoded).expect("tolerated");
         // But not a VR the dictionary does not list for the element.
-        let dcmtk = dcmtk.replace("(0028,0106) SS", "(0028,0106) FL");
+        let dcmtk = dcmtk.replace("(0028,1200) SS", "(0028,1200) FL");
         assert!(compare(ours, &dcmtk, Corrections::Allowed, Text::Undecoded).is_err());
         // DCMTK takes the illegal group 0003 for a private one: (0003,0010) a Private Creator.
         let ours = "# Data Set\n(0003,0010) UN <illegal>                    #4      <4 bytes>\n";
@@ -989,6 +1007,33 @@ Two
         // The length must still agree.
         let dcmtk = dcmtk.replace("#   4, 1", "#   6, 1");
         assert!(compare(ours, &dcmtk, Corrections::None, Text::Undecoded).is_err());
+    }
+
+    #[test]
+    fn us_against_ss_is_a_difference_where_both_go_by_pixel_representation() {
+        let same = |tag: &str, ours: &str, theirs: &str| {
+            let ours = format!(
+                "# Data Set\n({tag}) {ours} Name                         #2      <2 bytes>\n"
+            );
+            let theirs =
+                format!("# Dicom-Data-Set\n({tag}) {theirs} 1                    #   2, 1 Name\n");
+            compare(&ours, &theirs, Corrections::Allowed, Text::Undecoded).is_ok()
+        };
+        // Smallest Image Pixel Value, Pixel Padding Value, a palette's descriptor.
+        for tag in ["0028,0106", "0028,0120", "0028,1101"] {
+            for (ours, theirs) in [("US", "SS"), ("SS", "US")] {
+                assert!(!same(tag, ours, theirs), "{tag}: {ours}, {theirs}");
+                // Where DCMTK leaves it open, either is right.
+                assert!(
+                    same(tag, ours, "XS") && same(tag, ours, ours),
+                    "{tag}: {ours}"
+                );
+            }
+        }
+        // LUT Descriptor, Real World Value First and Last Value Mapped: PS3.3 has other rules.
+        for tag in ["0028,3002", "0040,9216", "0040,9211"] {
+            assert!(same(tag, "US", "SS") && same(tag, "SS", "US"), "{tag}");
+        }
     }
 
     /// DCMTK 3.7.0 `dcmdump -ll error +L -Un +U8` on a file in ISO_IR 100 whose item inherits the

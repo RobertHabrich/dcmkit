@@ -274,10 +274,12 @@ taken with `transcode` and `WriteOptions::pass_through()` to each of the other t
   baseline byte for byte, a deflated data set compared inflated.
 - An explicit-VR file through Implicit VR must keep tags, order and value bytes at every depth, and
   be byte-identical from the second trip on. A VR may change only to what the reader assigns with
-  none to go on (`implicit_vr`). Coming out of Implicit VR into an explicit syntax, it may also take
-  one of `transcode`'s three refinements: SS for a dictionary `US or SS` by the nearest enclosing
-  Pixel Representation, and, for a value over 65534 bytes, the long-form VR a multi-VR entry lists,
-  or UN where the entry lists none (PS3.5 §6.2.2).
+  none to go on: `implicit_vr`, or SS for a dictionary `US or SS` where the nearest enclosing Pixel
+  Representation is 1, or for the LUT Descriptor of a VOI LUT and Real World Value First and Last
+  Value Mapped, which PS3.3 selects otherwise (REQ-PARSE-0019).
+  Coming out of Implicit VR into an explicit syntax, it may also take one of `transcode`'s two
+  refinements for a value over 65534 bytes: the long-form VR a multi-VR entry lists, or UN where
+  the entry lists none (PS3.5 §6.2.2).
 - A file holding a Directory Record Sequence, or whose File Meta Information names the Media
   Storage Directory Storage SOP Class, must be refused any other syntax: its offsets are byte
   offsets.
@@ -830,8 +832,11 @@ Where the two may name a VR differently for the same bytes:
 - DCMTK's internal VRs: `XS` matches US or SS, `OX` OB or OW, `??` (no VR known) UN, `UP` (its
   "unsigned pointer" in a DICOMDIR) UL, and `LT` for LUT Data matches US or OW where the
   dictionary does not list LT for the element.
-- An element the dictionary gives several VRs ("US or SS") may resolve to either under Implicit
-  VR: DCMTK decides from other elements, we take the first.
+- An element the dictionary gives several VRs ("OB or OW") may resolve to either under Implicit
+  VR: we take the one PS3.5 Annex A.1 says, or the first. Not so "US or SS": where DCMTK decides
+  (`XS` if not), it goes by Pixel Representation as we do, and US against SS is a difference, except
+  for LUT Descriptor and Real World Value First and Last Value Mapped, which we decide by the rules
+  PS3.3 has for them.
 - A private element we read as UN under Implicit VR may be typed by DCMTK's private dictionary.
 
 In each of these the length must still agree.
@@ -918,7 +923,9 @@ What is not compared, because the tools write the same fact differently:
   transfer syntax, or the one inferred for a bare data set), and in the items of a UN of
   undefined length, which are Implicit VR in any transfer syntax (PS3.5 §6.2.2), such an
   element is compared by the bytes of its value field, our numbers encoded little endian against its `InlineBinary`
-  (PS3.18 §F.2.7), or both encoded where both are numbers. In Explicit VR, or for a VR the
+  (PS3.18 §F.2.7), or both encoded where both are numbers. But our US against its SS is a difference
+  for "US or SS", with the exceptions of the dump comparison: `dcm2json` writes US where it has not
+  decided, and SS only by Pixel Representation. In Explicit VR, or for a VR the
   dictionary does not list for the element, a different VR is a difference.
 
 Differences between the editions of the two data dictionaries are not normalized: an element
