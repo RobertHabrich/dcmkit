@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::{fmt, io};
 
-use crate::codecs::PhotometricInterpretation;
+use crate::codecs::{PhotometricInterpretation, SampleType};
 use crate::core::Tag;
 use crate::dictionary::{self, tags};
 use crate::object::{FrameError, OffsetTable, ValueError};
@@ -521,6 +521,94 @@ impl From<NativeFrameError> for ImageFrameError {
             },
             NativeFrameError::Read(error) => Self::Read(error),
             error => Self::Native(error),
+        }
+    }
+}
+
+/// Why a native frame has no [`FrameSamples`](crate::codecs::FrameSamples), or they cannot be given
+/// as asked.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum SampleError {
+    /// There is no native frame of this description ([`PixelDescriptionError::NoNativeSize`]).
+    #[error(transparent)]
+    Description(#[from] PixelDescriptionError),
+
+    /// Two pixels share their chrominance samples by the Photometric Interpretation (0028,0004),
+    /// `YBR_FULL_422` or `YBR_PARTIAL_422`, and Planar Configuration (0028,0006) is 1. It shall be 0
+    /// there (PS3.3 §C.7.6.3.1.2), so where the samples would be with 1 is not defined. The bytes
+    /// of the frame can be had all the same.
+    #[error(
+        "where the samples of {} {photometric_interpretation} are is not defined for {} 1",
+        Named(tags::PHOTOMETRIC_INTERPRETATION),
+        Named(tags::PLANAR_CONFIGURATION)
+    )]
+    SharedByPlane {
+        /// Photometric Interpretation.
+        photometric_interpretation: PhotometricInterpretation,
+    },
+
+    /// Bits Stored (0028,0101) is above 64, more than any [`Sample`](crate::codecs::Sample) has.
+    #[error(
+        "{} {bits_stored} is above 64, the most a sample is read of",
+        Named(tags::BITS_STORED)
+    )]
+    BitsStored {
+        /// Bits Stored.
+        bits_stored: u16,
+    },
+
+    /// The frame does not have the length its description asks for
+    /// ([`PixelDescription::frame_len`](crate::codecs::PixelDescription::frame_len)).
+    #[error("the native frame has {actual} bytes, and its description asks for {expected}")]
+    WrongLength {
+        /// The bytes the description asks for.
+        expected: u64,
+        /// The bytes there are.
+        actual: u64,
+    },
+
+    /// The samples would take more bytes than one allocation can have on this target, which is
+    /// about 2 GiB where it has 32 bits. That there is not enough memory for fewer is not known
+    /// before, and no error.
+    #[error("{samples} samples of {sample_size} bytes each are more than fit into memory")]
+    TooLarge {
+        /// How many samples there are.
+        samples: u64,
+        /// The bytes of each, in the type asked for, or the narrowest that holds them.
+        sample_size: usize,
+    },
+
+    /// The type asked for does not hold every value that such a sample can have. Whether this
+    /// frame has one of those it does not hold is not looked at.
+    #[error("not every {} fits `{name}`", sample_kind(*sample_type, *bits_stored))]
+    Type {
+        /// The name of the type asked for, such as `i16`.
+        name: &'static str,
+        /// What the samples are.
+        sample_type: SampleType,
+        /// Bits Stored (0028,0101).
+        bits_stored: u16,
+    },
+
+    /// The buffer does not have a place for each sample, and no more
+    /// ([`FrameSamples::sample_count`](crate::codecs::FrameSamples::sample_count)).
+    #[error("the buffer has {actual} places, and there are {expected} samples")]
+    BufferLength {
+        /// How many samples there are.
+        expected: usize,
+        /// The length of the buffer.
+        actual: usize,
+    },
+}
+
+/// A kind of sample, for a message.
+fn sample_kind(sample_type: SampleType, bits_stored: u16) -> String {
+    match sample_type {
+        SampleType::Unsigned => format!("unsigned integer of {bits_stored} bits"),
+        SampleType::Signed => format!("signed integer of {bits_stored} bits"),
+        SampleType::Float | SampleType::Double => {
+            format!("floating-point number of {bits_stored} bits")
         }
     }
 }

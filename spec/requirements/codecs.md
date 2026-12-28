@@ -13,7 +13,7 @@
 - statement: The library shall give access to each frame of native (uncompressed) Pixel Data, Float Pixel Data, and Double Float Pixel Data, from a loaded data set and, reading only that frame's bytes, from a deferred one (REQ-PARSE-0013), including frames of 1-bit pixels that do not begin on a byte boundary, in the byte order of the transfer syntax. Pixel Data shorter than the frames its description declares shall be reported with a typed error naming the frame; a trailing padding byte shall be ignored.
 
 ## REQ-CODEC-0003 — Samples and planes
-- status: draft
+- status: implemented
 - milestone: 0.6
 - reference: PS3.5 §8.1.1; PS3.3 §C.7.6.3.1.1, §C.7.6.3.1.2, §C.7.6.3.1.3
 - statement: The library shall present a frame as typed samples (unsigned or two's complement signed integers of the stored width, or floating point), taking the Bits Stored ending at High Bit of each allocated cell and extending its sign by Pixel Representation, color-by-pixel or color-by-plane as the caller asks whatever the Planar Configuration, and the YBR_FULL_422 native layout expanded to one value per sample.

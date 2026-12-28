@@ -8,8 +8,8 @@ use crate::codecs::decode::{decode_frame, len};
 use crate::codecs::description::held_pixel_data;
 use crate::codecs::registry::{IsStart, unpadded};
 use crate::codecs::{
-    CodecError, CodecRegistry, Contradiction, DecodeLimits, DecodeRequest, Decoder,
-    ImageFrameError, NativeFrames, PixelDescription,
+    CodecError, CodecRegistry, Contradiction, DecodeLimits, DecodeRequest, Decoder, FrameSamples,
+    ImageFrameError, NativeFrames, PixelDescription, SampleError,
 };
 use crate::core::Tag;
 use crate::dictionary::tags;
@@ -166,6 +166,44 @@ impl<'d> ImageFrame<'d> {
     #[must_use]
     pub const fn description(&self) -> &PixelDescription {
         &self.description
+    }
+
+    /// The samples, as numbers: [`FrameSamples::of`] the bytes and the description.
+    ///
+    /// # Errors
+    /// Those of [`FrameSamples::of`]. That the length is wrong is none that a frame of
+    /// [`ImageFrames`] can have.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit::codecs::{CodecRegistry, ImageFrames, PlanarConfiguration};
+    /// use dcmkit::core::Vr;
+    /// use dcmkit::dictionary::{tags, uids};
+    /// use dcmkit::object::{DataElement, Dataset};
+    ///
+    /// let mut image = Dataset::new();
+    /// image.set_u16s(tags::SAMPLES_PER_PIXEL, &[1])?;
+    /// image.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+    /// image.set_u16s(tags::ROWS, &[1])?;
+    /// image.set_u16s(tags::COLUMNS, &[2])?;
+    /// image.set_u16s(tags::BITS_ALLOCATED, &[16])?;
+    /// image.set_u16s(tags::BITS_STORED, &[16])?;
+    /// image.set_u16s(tags::HIGH_BIT, &[15])?;
+    /// image.set_u16s(tags::PIXEL_REPRESENTATION, &[1])?;
+    /// let pixels = vec![0x18, 0xFC, 0x28, 0x00];
+    /// image.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, pixels));
+    ///
+    /// let syntax = uids::EXPLICIT_VR_LITTLE_ENDIAN;
+    /// let frames = ImageFrames::of(&image, syntax, &CodecRegistry::new())?;
+    /// let frame = frames.get(0)?;
+    /// let samples = frame.samples()?;
+    /// assert_eq!(samples.sample_count(), 2);
+    /// let values = samples.to_vec::<i32>(PlanarConfiguration::ColorByPixel)?;
+    /// assert_eq!(values, [-1000, 40]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn samples(&self) -> Result<FrameSamples<'_>, SampleError> {
+        FrameSamples::of(&self.data, &self.description)
     }
 
     /// Where the compressed frame is not what the attributes of the data set say. A native frame
