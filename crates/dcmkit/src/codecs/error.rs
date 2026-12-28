@@ -458,6 +458,16 @@ pub enum ImageFrameError {
         table: OffsetTable,
     },
 
+    /// Only the starts of the fragments tell where the frames start
+    /// ([`ImageFrames`](crate::codecs::ImageFrames#where-the-compressed-frames-start)), and they
+    /// were left unread. [`ImageFrames::of`](crate::codecs::ImageFrames::of) does not read:
+    /// [`ImageFrames::open`](crate::codecs::ImageFrames::open) does.
+    #[error(
+        "only the starts of the fragments tell the frames apart, and they were left unread; use \
+         `ImageFrames::open`, which reads them"
+    )]
+    FragmentStartsUnread,
+
     /// The pixel data was left unread, and [`ImageFrames::get`](crate::codecs::ImageFrames::get)
     /// and [`compressed`](crate::codecs::ImageFrames::compressed) do not read it:
     /// [`load`](crate::codecs::ImageFrames::load) and

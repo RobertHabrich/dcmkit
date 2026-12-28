@@ -30,7 +30,7 @@ const UNCOMPRESSED: &str = uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_EN
 const PRIVATE: &str = "1.2.826.0.1.3680043.9.9999.7";
 
 /// The attributes of an image whose bits are all stored.
-fn image(
+pub(super) fn image(
     (term, samples): (&str, u16),
     (rows, columns): (u16, u16),
     bits: u16,
@@ -54,10 +54,10 @@ fn image(
     set
 }
 
-const GRAY: (&str, u16) = ("MONOCHROME2", 1);
+pub(super) const GRAY: (&str, u16) = ("MONOCHROME2", 1);
 
 /// `set` with these fragments, and this Basic Offset Table.
-fn with_fragments(
+pub(super) fn with_fragments(
     mut set: Dataset<'static>,
     table: Vec<u32>,
     fragments: Vec<Vec<u8>>,
@@ -153,7 +153,7 @@ impl Decoder for Stub {
 }
 
 /// A source that must not be touched.
-struct Untouched;
+pub(super) struct Untouched;
 
 impl Read for Untouched {
     fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
@@ -187,7 +187,10 @@ fn laid_out(items: &[Vec<u8>]) -> (Vec<u8>, Vec<ByteRange>) {
 
 /// `set` with Pixel Data of these items left unread, the first the Basic Offset Table, and its
 /// source.
-fn deferred(mut set: Dataset<'static>, items: &[Vec<u8>]) -> (Dataset<'static>, Cursor<Vec<u8>>) {
+pub(super) fn deferred(
+    mut set: Dataset<'static>,
+    items: &[Vec<u8>],
+) -> (Dataset<'static>, Cursor<Vec<u8>>) {
     let (source, mut ranges) = laid_out(items);
     let table = ranges.remove(0);
     let pixels = Value::DeferredEncapsulated(DeferredPixelData::new(table, ranges));

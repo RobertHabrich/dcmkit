@@ -13,6 +13,7 @@ mod common;
 mod codecs {
     mod description;
     mod frame_len;
+    mod frame_starts;
     mod image_frames;
     mod rle;
 }

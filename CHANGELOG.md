@@ -79,6 +79,16 @@ Each release names the edition of the DICOM standard its tables are generated fr
   codestream is a `CodecError::Malformed` with an `RleLosslessError` that says what is wrong. For an
   image whose codestream ends too early, register `RleLossless::new().with_missing_filled(true)`: it
   fills what is missing with 0 and reports it as the new `Contradiction::Missing` (#686).
+- **codecs:** the frames of an image with several fragments per frame and no offset table.
+  `ImageFrames` finds them by where the codestreams start in the fragments, in JPEG, JPEG-LS, JPEG
+  2000 and HTJ2K, also where the library has no decoder yet. It holds only if there are as many starts
+  as frames and the first fragment is one; anything else is the new
+  `FrameError::CodestreamStarts` or `FrameError::FirstFragmentNoStart`. Only the numbers are compared,
+  so faults that cancel each other out, such as a missing start and a Number of Frames that is one too
+  low, go undetected. Such images were `FrameError::Unsettled`, which `EncapsulatedPixelData::frames` and `DeferredPixelData::frames` still
+  return. `CodecRegistry::with_codestream_start` adds the start for another transfer syntax. For pixel
+  data left unread, `ImageFrames::open` reads at most 32 bytes of each fragment, and
+  `ImageFrames::of` returns the new `ImageFrameError::FragmentStartsUnread` (#685).
 - **codecs:** a compressed frame as it is stored, without decoding it or having a decoder:
   `ImageFrames::compressed`, and `load_compressed` for pixel data left unread, give the fragments of
   a frame joined. For native pixel data that is the new `ImageFrameError::NotCompressed` (#685).

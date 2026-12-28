@@ -2,10 +2,12 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::Arc;
 
 use crate::codecs::decode::{check_native, len};
 use crate::codecs::native::clear_unused_bits;
+use crate::codecs::start::STARTS;
 use crate::codecs::{
     CodecError, Compression, Decoder, EncapsulatedUncompressed, Encoder, PixelDescription,
     RleLossless,
@@ -13,13 +15,31 @@ use crate::codecs::{
 use crate::dictionary::uids;
 
 /// The codecs by the transfer syntax they are for: those of the library, and an application's own.
+/// And how a codestream of the transfer syntax starts, which is known of some without a codec.
 ///
 /// It is cheap to clone. The library has these; the features are those of the crate `dcmkit`:
 ///
-/// | Transfer syntax | Decoder | Encoder | Feature |
-/// |---|---|---|---|
-/// | Encapsulated Uncompressed Explicit VR Little Endian, `1.2.840.10008.1.2.1.98` | [`EncapsulatedUncompressed`] | [`EncapsulatedUncompressed`] | none |
-/// | RLE Lossless, `1.2.840.10008.1.2.5` | [`RleLossless`] | [`RleLossless`] | none |
+/// | Transfer syntax | Decoder | Encoder | Feature | Start of a codestream |
+/// |---|---|---|---|---|
+/// | Encapsulated Uncompressed Explicit VR Little Endian, `1.2.840.10008.1.2.1.98` | [`EncapsulatedUncompressed`] | [`EncapsulatedUncompressed`] | none | not needed |
+/// | RLE Lossless, `1.2.840.10008.1.2.5` | [`RleLossless`] | [`RleLossless`] | none | not needed |
+/// | JPEG Baseline (Process 1), `1.2.840.10008.1.2.4.50` | none | none | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG Extended (Process 2 and 4), `1.2.840.10008.1.2.4.51` | none | none | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG Lossless (Process 14), `1.2.840.10008.1.2.4.57` | none | none | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG Lossless SV1 (Process 14, Selection Value 1), `1.2.840.10008.1.2.4.70` | none | none | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG-LS Lossless, `1.2.840.10008.1.2.4.80` | none | none | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG-LS Near-Lossless, `1.2.840.10008.1.2.4.81` | none | none | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG 2000 Lossless Only, `1.2.840.10008.1.2.4.90` | none | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+/// | JPEG 2000, `1.2.840.10008.1.2.4.91` | none | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+/// | HTJ2K Lossless Only, `1.2.840.10008.1.2.4.201` | none | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+/// | HTJ2K Lossless Only, RPCL, `1.2.840.10008.1.2.4.202` | none | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+/// | HTJ2K, `1.2.840.10008.1.2.4.203` | none | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+///
+/// The start tells the frames apart where neither an offset table nor the number of fragments does:
+/// see [`ImageFrames`](crate::codecs::ImageFrames#where-the-compressed-frames-start). It is not
+/// needed where the standard has one fragment for each frame. HTJ2K has that rule too (PS3.5 Annex
+/// A.4.4); its frames are found in several fragments all the same. The standard does not permit a
+/// JP2 file around a JPEG 2000 codestream either, but there are such images.
 ///
 /// A transfer syntax UID is taken without the NULs and spaces that pad it. Any is accepted, a
 /// private one too.
@@ -65,6 +85,19 @@ pub struct CodecRegistry {
 struct Codecs {
     decoders: HashMap<String, Arc<dyn Decoder>>,
     encoders: HashMap<String, Arc<dyn Encoder>>,
+    starts: HashMap<String, CodestreamStart>,
+}
+
+/// Whether a codestream starts with these bytes, the first ones of a fragment.
+#[derive(Clone)]
+struct CodestreamStart(Arc<IsStart>);
+
+pub(super) type IsStart = dyn Fn(&[u8]) -> bool + Send + Sync;
+
+impl fmt::Debug for CodestreamStart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CodestreamStart").finish_non_exhaustive()
+    }
 }
 
 /// `uid` without the padding of its value, as [`TransferSyntax::from_uid`] takes it.
@@ -75,12 +108,19 @@ pub(super) fn unpadded(uid: &str) -> &str {
 }
 
 impl CodecRegistry {
-    /// The codecs of the library.
+    /// How many bytes of a fragment the function given to
+    /// [`with_codestream_start`](Self::with_codestream_start) gets, if there are as many.
+    pub const CODESTREAM_START_LEN: usize = 32;
+
+    /// The codecs of the library, and the starts of codestreams it knows.
     #[must_use]
     pub fn new() -> Self {
         let none = Self {
             codecs: Arc::default(),
         };
+        let none = STARTS.into_iter().fold(none, |codecs, (uid, is_start)| {
+            codecs.with_codestream_start(uid, is_start)
+        });
         let uncompressed = uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN;
         none.with_decoder(uncompressed, EncapsulatedUncompressed::new())
             .with_encoder(uncompressed, EncapsulatedUncompressed::new())
@@ -104,6 +144,68 @@ impl CodecRegistry {
             .encoders
             .insert(unpadded(uid).to_owned(), Arc::new(encoder));
         self
+    }
+
+    /// These codecs with `is_start` to tell where a codestream of the transfer syntax `uid` starts,
+    /// in place of what there is. A decoder for `uid` is not needed, and replacing one leaves this
+    /// as it is.
+    ///
+    /// `is_start` gets the first [`CODESTREAM_START_LEN`](Self::CODESTREAM_START_LEN) bytes of a
+    /// fragment, all of a shorter one, and says whether a codestream starts with them.
+    /// [`ImageFrames`](crate::codecs::ImageFrames#where-the-compressed-frames-start) asks it about
+    /// each fragment where nothing else tells the frames apart. The bytes are untrusted. What it
+    /// looks for should be long enough that a fragment within a frame does not begin with it by
+    /// chance, as one yes too many makes the frames an error.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit::codecs::{CodecRegistry, ImageFrames};
+    /// use dcmkit::dictionary::tags;
+    /// use dcmkit::object::{DataElement, EncapsulatedPixelData};
+    /// # use dcmkit::object::Dataset;
+    /// # let mut image = Dataset::new();
+    /// # image.set_u16s(tags::SAMPLES_PER_PIXEL, &[1])?;
+    /// # image.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+    /// # image.set_u16s(tags::ROWS, &[1])?;
+    /// # image.set_u16s(tags::COLUMNS, &[3])?;
+    /// # image.set_u16s(tags::BITS_ALLOCATED, &[8])?;
+    /// # image.set_u16s(tags::BITS_STORED, &[8])?;
+    /// # image.set_u16s(tags::HIGH_BIT, &[7])?;
+    /// # image.set_u16s(tags::PIXEL_REPRESENTATION, &[0])?;
+    ///
+    /// // A UID of your own, for a transfer syntax whose codestreams all start with "RUNS".
+    /// let syntax = "1.2.826.0.1.3680043.9.9999.7";
+    /// let codecs = CodecRegistry::new()
+    ///     .with_codestream_start(syntax, |start: &[u8]| start.starts_with(b"RUNS"));
+    ///
+    /// // `image` is a data set with the attributes of an image. Two frames in three fragments:
+    /// image.set_integers(tags::NUMBER_OF_FRAMES, &[2])?;
+    /// let fragments = [&b"RUNS12"[..], b"3456", b"RUNS78"];
+    /// let pixels = EncapsulatedPixelData::new(vec![], fragments);
+    /// image.insert(DataElement::encapsulated_pixel_data(pixels));
+    ///
+    /// let frames = ImageFrames::of(&image, syntax, &codecs)?;
+    /// assert_eq!(*frames.compressed(0)?, *b"RUNS123456");
+    /// assert_eq!(*frames.compressed(1)?, *b"RUNS78");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn with_codestream_start(
+        mut self,
+        uid: &str,
+        is_start: impl Fn(&[u8]) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Arc::make_mut(&mut self.codecs).starts.insert(
+            unpadded(uid).to_owned(),
+            CodestreamStart(Arc::new(is_start)),
+        );
+        self
+    }
+
+    /// What tells whether a codestream of the transfer syntax `uid` starts with some bytes, if
+    /// anything does.
+    pub(super) fn codestream_start(&self, uid: &str) -> Option<&IsStart> {
+        self.codecs.starts.get(unpadded(uid)).map(|start| &*start.0)
     }
 
     /// The decoder for the transfer syntax `uid`.
