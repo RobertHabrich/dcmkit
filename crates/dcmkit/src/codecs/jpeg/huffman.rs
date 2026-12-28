@@ -24,6 +24,63 @@ pub(super) struct Code {
     pub(super) value: u8,
 }
 
+/// The bits that a [`Lookup`] looks up at once. A longer code, which is a rare one, is searched.
+const LOOKED_UP: u32 = 12;
+
+/// A Huffman table with the codes of up to [`LOOKED_UP`] bits by the bits: about 8 KiB.
+#[derive(Debug)]
+pub(super) struct Lookup<'t> {
+    table: &'t HuffmanTable,
+    /// The length of the code and its value by the first bits. The length is 0 where the code is
+    /// longer, there is none, or its value is left out.
+    entries: Box<[(u8, u8); 1 << LOOKED_UP]>,
+    /// Whether a value is a usual one.
+    usual: [bool; 256],
+}
+
+impl<'t> Lookup<'t> {
+    /// The codes of `table`, without those of the values that are not `usual`: only
+    /// [`search`](Self::search) finds them.
+    pub(super) fn of(table: &'t HuffmanTable, usual: impl Fn(u8) -> bool) -> Self {
+        let mut entries = Box::new([(0, 0); 1 << LOOKED_UP]);
+        for code in table.codes() {
+            let length = u32::from(code.length);
+            if length <= LOOKED_UP && usual(code.value) {
+                let first = (code.bits >> (16 - LOOKED_UP)) as usize;
+                let entries = entries.iter_mut().skip(first);
+                for entry in entries.take(1 << (LOOKED_UP - length)) {
+                    *entry = (code.length, code.value);
+                }
+            }
+        }
+        let usual = std::array::from_fn(|value| u8::try_from(value).is_ok_and(&usual));
+        Self {
+            table,
+            entries,
+            usual,
+        }
+    }
+
+    /// Whether `value` is a usual one.
+    pub(super) fn is_usual(&self, value: u8) -> bool {
+        self.usual[usize::from(value)]
+    }
+
+    /// The length and the value of the code that the bits `next` start with, from the most
+    /// significant one on. The length is 0 for one to [`search`](Self::search).
+    #[inline]
+    pub(super) fn find(&self, next: u64) -> (u8, u8) {
+        self.entries[(next >> (64 - LOOKED_UP)) as usize]
+    }
+
+    /// The code that the bits `next` start with, whatever its length and value, `None` if there is
+    /// none.
+    #[cold]
+    pub(super) fn search(&self, next: u64) -> Option<Code> {
+        self.table.find((next >> 48) as u16)
+    }
+}
+
 impl HuffmanTable {
     /// The table with `counts` codes of each length from 1 to 16, for `values` in order, one for
     /// each code; `None` if there cannot be that many codes. A code of 1-bits only, which T.81
@@ -56,6 +113,11 @@ impl HuffmanTable {
             length,
             value: *self.values.get(value)?,
         })
+    }
+
+    /// The values of the codes, in the order of the table.
+    pub(super) fn values(&self) -> &[u8] {
+        &self.values
     }
 
     /// All codes, in the order of the table.

@@ -77,7 +77,7 @@ impl Codes {
 }
 
 /// The lowest `count` bits of `value`, the most significant first.
-fn bits(value: u32, count: u32) -> Vec<bool> {
+pub(crate) fn bits(value: u32, count: u32) -> Vec<bool> {
     (0..count).rev().map(|bit| value >> bit & 1 == 1).collect()
 }
 

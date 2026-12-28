@@ -2,10 +2,15 @@
 
 use crate::codecs::JpegError;
 use crate::codecs::decode::count;
+use crate::codecs::jpeg::bits::next_marker;
 
 /// The second bytes of the markers (T.81 Table B.1).
 pub(super) mod marker {
     pub(in crate::codecs::jpeg) const TEM: u8 = 0x01;
+    /// Baseline DCT.
+    pub(in crate::codecs::jpeg) const SOF0: u8 = 0xC0;
+    /// Extended sequential DCT, Huffman coding.
+    pub(in crate::codecs::jpeg) const SOF1: u8 = 0xC1;
     /// Lossless (sequential), Huffman coding.
     pub(in crate::codecs::jpeg) const SOF3: u8 = 0xC3;
     pub(in crate::codecs::jpeg) const DHT: u8 = 0xC4;
@@ -18,6 +23,7 @@ pub(super) mod marker {
     pub(in crate::codecs::jpeg) const DNL: u8 = 0xDC;
     pub(in crate::codecs::jpeg) const DRI: u8 = 0xDD;
     pub(in crate::codecs::jpeg) const APP0: u8 = 0xE0;
+    pub(in crate::codecs::jpeg) const APP14: u8 = 0xEE;
     pub(in crate::codecs::jpeg) const APP15: u8 = 0xEF;
     pub(in crate::codecs::jpeg) const COM: u8 = 0xFE;
 }
@@ -121,6 +127,43 @@ impl<'c> Segments<'c> {
     }
 }
 
+impl Segments<'_> {
+    /// Reads the restart marker with this `number`, `false` if there is something else that ends the
+    /// scan.
+    pub(super) fn restart(&mut self, number: u8) -> Result<bool, JpegError> {
+        let before = self.at;
+        match self.marker()? {
+            Some(marker) if marker.restart() == Some(number) => Ok(true),
+            Some(marker) if let Some(found) = marker.restart() => Err(JpegError::RestartOrder {
+                expected: number,
+                found,
+                offset: count(marker.at),
+            }),
+            _ => {
+                self.at = before;
+                Ok(false)
+            }
+        }
+    }
+
+    /// Skips the restart intervals that follow the last one of a scan, and returns their bytes.
+    pub(super) fn skip_intervals(&mut self) -> usize {
+        let start = self.at;
+        loop {
+            let end = self.at;
+            match self.marker() {
+                Ok(Some(marker)) if marker.restart().is_some() => {
+                    self.at = next_marker(self.codestream, self.at);
+                }
+                _ => {
+                    self.at = end;
+                    return end - start;
+                }
+            }
+        }
+    }
+}
+
 /// What is left of the parameters of a segment.
 #[derive(Debug)]
 pub(super) struct Parameters<'c> {
@@ -134,6 +177,11 @@ impl<'c> Parameters<'c> {
     /// Where the next one is in the codestream.
     pub(super) fn at(&self) -> usize {
         self.at
+    }
+
+    /// What is left of them.
+    pub(super) fn rest(&self) -> &'c [u8] {
+        self.rest
     }
 
     pub(super) fn is_empty(&self) -> bool {

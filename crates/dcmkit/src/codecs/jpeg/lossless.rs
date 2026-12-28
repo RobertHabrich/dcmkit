@@ -2,9 +2,9 @@
 
 use crate::codecs::JpegError;
 use crate::codecs::decode::count;
-use crate::codecs::jpeg::bits::{Bits, next_marker};
+use crate::codecs::jpeg::bits::Bits;
 use crate::codecs::jpeg::headers::{Frame, Scan, Tables};
-use crate::codecs::jpeg::huffman::HuffmanTable;
+use crate::codecs::jpeg::huffman::Lookup;
 use crate::codecs::jpeg::segments::Segments;
 
 /// The category of the difference 32768, which has no extra bits (T.81 Table H.2).
@@ -14,9 +14,6 @@ const NO_EXTRA_BITS: u8 = 16;
 /// -32768 - 1, as the extra bits of a negative difference are those of the difference minus 1 (T.81
 /// §F.1.2.1.1).
 const EXTRA_BITS: u64 = 0x7FFF;
-
-/// The bits that [`Categories`] looks up at once. A longer code, which is a rare one, is searched.
-const LOOKED_UP: u32 = 12;
 
 /// The native frame that scans are decoded to, color-by-pixel, and 0 where nothing is decoded.
 pub(super) struct Pixels<'f> {
@@ -28,7 +25,7 @@ pub(super) struct Pixels<'f> {
     pub(super) cell: usize,
 }
 
-/// What decoding a scan came to.
+/// What decoding a scan came to, of whichever process.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -48,6 +45,8 @@ pub(super) struct Outcome {
     pub(super) ambiguous: bool,
     /// Whether a sample has more bits than the precision of the frame.
     pub(super) over_precision: bool,
+    /// Whether a block of a DCT process ends with the code for 16 zeros.
+    pub(super) zeros_at_end: bool,
 }
 
 impl Outcome {
@@ -81,23 +80,20 @@ pub(super) fn decode(
     fill: bool,
 ) -> Result<Outcome, JpegError> {
     let mut lookups: [Option<Categories<'_>>; 4] = [const { None }; 4];
-    for (_, destination) in &scan.components {
-        let place = usize::from(*destination);
-        let table = tables.huffman.get(place).and_then(Option::as_ref);
-        let table = table.ok_or(JpegError::NoHuffmanTable {
-            destination: *destination,
-            offset: count(at),
-        })?;
-        if let Some(lookup) = lookups.get_mut(place)
+    for component in &scan.components {
+        let table = tables.categories(component.huffman, NO_EXTRA_BITS, at)?;
+        if let Some(lookup) = lookups.get_mut(usize::from(component.huffman))
             && lookup.is_none()
         {
-            *lookup = Some(Categories::of(table));
+            *lookup = Some(Categories {
+                lookup: Lookup::of(table, |category| category != NO_EXTRA_BITS),
+            });
         }
     }
     let codes: Vec<&Categories<'_>> = scan
         .components
         .iter()
-        .filter_map(|(_, destination)| lookups.get(usize::from(*destination))?.as_ref())
+        .filter_map(|component| lookups.get(usize::from(component.huffman))?.as_ref())
         .collect();
     let interval = (tables.restart_interval, at);
     let reader = Reader::new(scan, frame, interval, codes, pixels.rows)?;
@@ -134,13 +130,9 @@ pub(super) fn decode(
     reader.read(segments, Some(pixels), false, &mut special)
 }
 
-/// A Huffman table of difference categories, with the codes of up to [`LOOKED_UP`] bits by the
-/// bits.
+/// A Huffman table of difference categories, of which [`NO_EXTRA_BITS`] is not a usual one.
 struct Categories<'t> {
-    table: &'t HuffmanTable,
-    /// The length of the code and the category by the first bits. The length is 0 where the code is
-    /// longer, there is none, or it is that of [`NO_EXTRA_BITS`].
-    entries: Box<[(u8, u8); 1 << LOOKED_UP]>,
+    lookup: Lookup<'t>,
 }
 
 /// Why there is no difference.
@@ -151,27 +143,12 @@ enum Stop {
     NoCode,
 }
 
-impl<'t> Categories<'t> {
-    fn of(table: &'t HuffmanTable) -> Self {
-        let mut entries = Box::new([(0, 0); 1 << LOOKED_UP]);
-        for code in table.codes() {
-            let length = u32::from(code.length);
-            if length <= LOOKED_UP && code.value != NO_EXTRA_BITS {
-                let first = (code.bits >> (16 - LOOKED_UP)) as usize;
-                let entries = entries.iter_mut().skip(first);
-                for entry in entries.take(1 << (LOOKED_UP - length)) {
-                    *entry = (code.length, code.value);
-                }
-            }
-        }
-        Self { table, entries }
-    }
-
+impl Categories<'_> {
     /// The next difference (T.81 §H.1.2.2, §F.2.2.1), modulo 2^16.
     #[inline]
     fn next(&self, bits: &mut Bits<'_>, special: &mut Special) -> Result<u16, Stop> {
         let next = bits.peek();
-        let (length, category) = self.entries[(next >> (64 - LOOKED_UP)) as usize];
+        let (length, category) = self.lookup.find(next);
         if length == 0 {
             return self.search(bits, special);
         }
@@ -181,7 +158,7 @@ impl<'t> Categories<'t> {
     #[cold]
     fn search(&self, bits: &mut Bits<'_>, special: &mut Special) -> Result<u16, Stop> {
         let next = bits.peek();
-        let Some(code) = self.table.find((next >> 48) as u16) else {
+        let Some(code) = self.lookup.search(next) else {
             // The bits after the end are 0, so if there is a code that starts with those before it,
             // one was found.
             return Err(if bits.only_padding() {
@@ -376,34 +353,23 @@ impl<'s> Reader<'s> {
             if row >= rows {
                 break;
             }
-            match segments.marker()? {
-                Some(marker) if marker.restart() == Some(number) => {}
-                Some(marker) if let Some(found) = marker.restart() => {
-                    return Err(JpegError::RestartOrder {
-                        expected: number,
-                        found,
-                        offset: count(marker.at),
+            if !segments.restart(number)? {
+                outcome.short = true;
+                special.ended = true;
+                if !fill {
+                    return Err(JpegError::TooShort {
+                        offset: count(end.at),
+                        needed,
+                        actual,
                     });
                 }
-                _ => {
-                    segments.go_to(end.at);
-                    outcome.short = true;
-                    special.ended = true;
-                    if !fill {
-                        return Err(JpegError::TooShort {
-                            offset: count(end.at),
-                            needed,
-                            actual,
-                        });
-                    }
-                    break;
-                }
+                break;
             }
         }
 
-        outcome.surplus += count(skip_intervals(segments));
+        outcome.surplus += count(segments.skip_intervals());
         outcome.missing = needed - actual;
-        let bits = u32::from(self.precision - self.scan.point_transform);
+        let bits = u32::from(self.precision - self.scan.low);
         outcome.over_precision = u32::from(all_bits) >> bits != 0;
         Ok(outcome)
     }
@@ -477,10 +443,10 @@ impl<'s> Reader<'s> {
         let mut above = lines.before.as_mut_slice();
         for (number, line) in lines.lines.chunks_exact_mut(stride).enumerate() {
             let predictor = if first && number == 0 {
-                above.fill(1 << (self.precision - self.scan.point_transform - 1));
+                above.fill(1 << (self.precision - self.scan.low - 1));
                 1
             } else {
-                self.scan.predictor
+                self.scan.start
             };
             match self.codes.len() {
                 1 => undo::<1>(predictor, above, line),
@@ -499,7 +465,7 @@ impl<'s> Reader<'s> {
     /// `pixels`. Returns all bits that are set in one of them, before the point transform is undone.
     fn put(&self, lines: &Lines, row: usize, pixels: Option<&mut Pixels<'_>>) -> u16 {
         let in_scan = self.codes.len();
-        let shift = self.scan.point_transform;
+        let shift = self.scan.low;
         let lines = lines.lines.chunks_exact(self.stride());
         let lines = lines.map(|line| &line[..self.columns * in_scan]);
         let Some(pixels) = pixels else {
@@ -515,17 +481,17 @@ impl<'s> Reader<'s> {
                 .components
                 .iter()
                 .enumerate()
-                .all(|(at, (place, _))| at == *place);
+                .all(|(at, component)| at == component.place);
         for (line, to) in lines.zip(rows) {
             all |= line.iter().fold(0, |all, sample| all | sample);
             if in_order {
                 put_cells(line.iter(), to.chunks_exact_mut(cell), shift, cell);
                 continue;
             }
-            for (at, (place, _)) in self.scan.components.iter().enumerate() {
+            for (at, component) in self.scan.components.iter().enumerate() {
                 let to = to
                     .chunks_exact_mut(cell)
-                    .skip(*place)
+                    .skip(component.place)
                     .step_by(self.in_frame);
                 put_cells(line.iter().skip(at).step_by(in_scan), to, shift, cell);
             }
@@ -620,23 +586,5 @@ fn undo_with<const N: usize>(
             pixel[component] = pixel[component].wrapping_add(prediction);
         }
         (left, above_left) = (*pixel, *above);
-    }
-}
-
-/// Skips the restart intervals that follow the last one of a scan, and returns their bytes.
-fn skip_intervals(segments: &mut Segments<'_>) -> usize {
-    let start = segments.at();
-    loop {
-        let end = segments.at();
-        match segments.marker() {
-            Ok(Some(marker)) if marker.restart().is_some() => {
-                let next = next_marker(segments.codestream(), segments.at());
-                segments.go_to(next);
-            }
-            _ => {
-                segments.go_to(end);
-                return end - start;
-            }
-        }
     }
 }

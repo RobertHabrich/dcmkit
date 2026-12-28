@@ -47,6 +47,12 @@ impl<'c> Bits<'c> {
         self.buffer
     }
 
+    /// Whether there are `len` more bits, at most [`AHEAD`](Self::AHEAD), at the last call of
+    /// [`peek`](Self::peek).
+    pub(super) fn has(&self, len: u32) -> bool {
+        len <= self.left
+    }
+
     /// Goes past the next `len` bits, at most [`AHEAD`](Self::AHEAD). `false` if there are not as
     /// many: then it stays where it is.
     #[inline]

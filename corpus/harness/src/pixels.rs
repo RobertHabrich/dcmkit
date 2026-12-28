@@ -1279,9 +1279,9 @@ mod tests {
     #[test]
     fn an_encapsulated_image_without_a_decoder_is_skipped() {
         let codecs = CodecRegistry::new();
-        assert!(!super::has_decoder(&codecs, uids::JPEG_BASELINE8_BIT));
+        assert!(!super::has_decoder(&codecs, uids::JPEG2000));
         assert!(super::has_decoder(&codecs, uids::RLE_LOSSLESS));
-        let findings = run_fragments(uids::JPEG_BASELINE8_BIT, vec![vec![0; 100]]);
+        let findings = run_fragments(uids::JPEG2000, vec![vec![0; 100]]);
         assert_eq!(
             findings.describe(),
             "1 described, 1 encapsulated without a decoder"

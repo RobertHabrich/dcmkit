@@ -1,6 +1,6 @@
-//! The decoder of JPEG, so far the lossless process 14 (REQ-CODEC-0006, ITU-T T.81). The
-//! codestreams are written by hand from T.81, or by an encoder for these tests that is apart from
-//! the library (`jpeg_encoder`).
+//! The decoder of JPEG: the lossless process 14, and what is the same for every process
+//! (REQ-CODEC-0006, ITU-T T.81). The codestreams are written by hand from T.81, or by an encoder for
+//! these tests that is apart from the library (`jpeg_encoder`). The DCT processes are in `jpeg_dct`.
 
 use dcmkit::codecs::{
     CodecError, CodecRegistry, CodestreamHeader, Contradiction, DecodeLimits, DecodeRequest,
@@ -17,7 +17,7 @@ use proptest::sample::{Index, select};
 use super::jpeg_encoder::{Codes, Encoder, entropy_coded, identifier, seeds, segment};
 
 /// The attributes of an image of unsigned samples, whose bits all count.
-fn image(
+pub(super) fn image(
     samples: u16,
     (rows, columns): (u16, u16),
     allocated: u16,
@@ -70,10 +70,15 @@ fn frame_of(encoder: &Encoder, cell: usize) -> Vec<u8> {
 }
 
 /// A decoded frame, its description, and what was found in decoding it.
-type Outcome = Result<(Vec<u8>, PixelDescription, Vec<Contradiction>), CodecError>;
+pub(super) type Outcome = Result<(Vec<u8>, PixelDescription, Vec<Contradiction>), CodecError>;
 
 /// The one frame of `set`, decoded through the reader of any image.
-fn decode_as(uid: &str, decoder: JpegDecoder, set: &Dataset<'static>, stream: &[u8]) -> Outcome {
+pub(super) fn decode_as(
+    uid: &str,
+    decoder: JpegDecoder,
+    set: &Dataset<'static>,
+    stream: &[u8],
+) -> Outcome {
     let mut set = set.clone();
     let pixels = EncapsulatedPixelData::new(vec![], vec![stream.to_vec()]);
     set.insert(DataElement::encapsulated_pixel_data(pixels));
@@ -108,7 +113,7 @@ fn decoded(set: &Dataset<'static>, stream: &[u8]) -> Vec<u8> {
 }
 
 /// The error of the codec, and whether it is `Malformed`.
-fn error(result: Outcome) -> (JpegError, bool) {
+pub(super) fn error(result: Outcome) -> (JpegError, bool) {
     let (detail, malformed) = match result {
         Err(CodecError::Malformed(detail)) => (detail, true),
         Err(CodecError::Unsupported(detail)) => (detail, false),
@@ -142,7 +147,7 @@ fn unsupported(set: &Dataset<'static>, stream: &[u8]) -> JpegError {
     strict
 }
 
-fn other(text: &str) -> Contradiction {
+pub(super) fn other(text: &str) -> Contradiction {
     Contradiction::Other(text.to_owned())
 }
 
@@ -150,10 +155,10 @@ const EXTRA_BITS: &str = "16 bits follow the code for a difference of 32768, whi
                           have; they are left out";
 const EITHER_WAY: &str = "the codestream can also be read with 16 bits left out after the code for a \
                           difference of 32768; it is read by T.81";
-const NO_END: &str = "the codestream has no end of image (EOI)";
+pub(super) const NO_END: &str = "the codestream has no end of image (EOI)";
 
 /// A codestream of these parts between SOI and EOI.
-fn stream(parts: &[&[u8]]) -> Vec<u8> {
+pub(super) fn stream(parts: &[&[u8]]) -> Vec<u8> {
     [&[0xFF, 0xD8], &parts.concat()[..], &[0xFF, 0xD9]].concat()
 }
 
@@ -170,7 +175,7 @@ fn sof3(precision: u8, lines: u16, columns: u16, components: &[(u8, u8)]) -> Vec
 }
 
 /// The table `destination` with a code of each of these lengths, ascending, for these categories.
-fn dht(destination: u8, codes: &[(usize, u8)]) -> Vec<u8> {
+pub(super) fn dht(destination: u8, codes: &[(usize, u8)]) -> Vec<u8> {
     let mut parameters = vec![destination];
     let counts = (1..=16).map(|length| codes.iter().filter(|code| code.0 == length).count());
     parameters.extend(counts.map(|count| u8::try_from(count).unwrap()));
@@ -522,7 +527,8 @@ proptest! {
     }
 }
 
-fn check_any(set: &Dataset<'static>, stream: &[u8]) -> Result<(), TestCaseError> {
+/// Checks what holds of any codestream, by either decoder.
+pub(super) fn check_any(set: &Dataset<'static>, stream: &[u8]) -> Result<(), TestCaseError> {
     // The damage may have made the image larger.
     let limits = DecodeLimits::new().with_max_frame_len(100_000);
     let mut set = set.clone();
@@ -1633,6 +1639,7 @@ fn tables_and_components_that_do_not_fit_are_errors() {
     assert_eq!(
         malformed(&set, &stream_of(&[&other, &frame, &scan, &table])),
         JpegError::NoHuffmanTable {
+            class: 0,
             destination: 0,
             offset: at
         }
@@ -1801,8 +1808,6 @@ fn another_process_is_not_supported_and_named() {
     let set = image(1, (2, 3), 8, 8);
     let frame = sof3(8, 2, 3, ONE);
     for (marker, name) in [
-        (0xC0, "JPEG Baseline"),
-        (0xC1, "extended sequential JPEG"),
         (0xC2, "progressive JPEG"),
         (0xC5, "hierarchical JPEG"),
         (0xC6, "hierarchical JPEG"),
@@ -1874,7 +1879,7 @@ fn an_image_the_description_does_not_fit_is_not_supported() {
     assert_eq!(detail.downcast_ref(), Some(&JpegError::FloatingPoint));
 }
 
-/// Both lossless transfer syntaxes have the decoder, and the lossy ones have none yet.
+/// Every JPEG transfer syntax that is decoded has it, and it goes by the codestream.
 // Covers: REQ-CODEC-0006
 #[test]
 fn the_registry_has_the_decoder() {
@@ -1883,15 +1888,18 @@ fn the_registry_has_the_decoder() {
     let pixels = EncapsulatedPixelData::new(vec![], vec![encoder.encode()]);
     set.insert(DataElement::encapsulated_pixel_data(pixels));
     let codecs = CodecRegistry::new();
-    for (uid, decodes) in [
-        (uids::JPEG_LOSSLESS, true),
-        (uids::JPEG_LOSSLESS_SV1, true),
-        (uids::JPEG_BASELINE8_BIT, false),
-        (uids::JPEG_EXTENDED12_BIT, false),
+    for uid in [
+        uids::JPEG_LOSSLESS,
+        uids::JPEG_LOSSLESS_SV1,
+        uids::JPEG_BASELINE8_BIT,
+        uids::JPEG_EXTENDED12_BIT,
     ] {
-        let frames = ImageFrames::of(&set, uid, &codecs);
-        let frame = frames.and_then(|frames| Ok(frames.get(0)?.data().to_vec()));
-        assert_eq!(frame.ok(), decodes.then(|| frame_of(&encoder, 2)), "{uid}");
+        let frames = ImageFrames::of(&set, uid, &codecs).unwrap();
+        assert_eq!(
+            *frames.get(0).unwrap().data(),
+            frame_of(&encoder, 2),
+            "{uid}"
+        );
     }
 }
 
