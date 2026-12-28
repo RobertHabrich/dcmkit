@@ -84,8 +84,26 @@ pub enum JpegError {
 
     /// A scan uses a Huffman table that no DHT segment before it defines: in
     /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
-    #[error("the scan at byte {offset} uses the Huffman table {destination}, which is not defined")]
+    #[error(
+        "the scan at byte {offset} uses the Huffman table {destination} of class {class}, which is \
+         not defined"
+    )]
     NoHuffmanTable {
+        /// The class of the table, Tc: 0 for the DC coefficients and for a lossless process, 1 for
+        /// the AC coefficients.
+        class: u8,
+        /// The destination of the table.
+        destination: u8,
+        /// Where the marker SOS of the scan is.
+        offset: u64,
+    },
+
+    /// A component of a DCT process uses a quantization table that no DQT segment before its scan
+    /// defines: in [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error(
+        "the scan at byte {offset} uses the quantization table {destination}, which is not defined"
+    )]
+    NoQuantizationTable {
         /// The destination of the table.
         destination: u8,
         /// Where the marker SOS of the scan is.
@@ -158,12 +176,24 @@ pub enum JpegError {
         offset: u64,
     },
 
-    /// The codestream is too short for its image, whatever is in it, as a sample takes at least a
-    /// bit. Nothing was allocated for the image. In
+    /// The entropy-coded data of a DCT process has a code whose value is for no coefficient that its
+    /// block can have: past the 64 there are, or of a category that coefficients of the precision do
+    /// not reach (T.81 §F.1.2). The code for 16 zeros is one only where it goes past them, not where it
+    /// is for the last 16. In [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the Huffman code at byte {offset} is for a coefficient that the block cannot have")]
+    InvalidCoefficient {
+        /// The byte in which the code starts.
+        offset: u64,
+    },
+
+    /// The codestream is too short for its image, whatever is in it: in a lossless process a sample
+    /// takes at least a bit, and in a DCT process a block of 64 at least two. Nothing was allocated
+    /// for the image. In
     /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
     #[error("the codestream of {codestream_len} bytes cannot hold the {samples} samples it states")]
     CannotHold {
-        /// The samples of the image: rows by columns by components.
+        /// The samples of the image: rows by columns by components, fewer for a component that is
+        /// subsampled.
         samples: u64,
         /// The bytes of the codestream.
         codestream_len: u64,
@@ -175,14 +205,14 @@ pub enum JpegError {
     TooShort {
         /// Where the data ends: with a marker, or the codestream.
         offset: u64,
-        /// The samples of the scan.
+        /// The samples of the scan, those that only complete its last MCUs not counted.
         needed: u64,
-        /// The samples there are up to that byte.
+        /// The samples there are up to that byte: in a DCT process those of the complete blocks.
         actual: u64,
     },
 
-    /// The codestream is of a process that is not decoded, such as a progressive one, or JPEG-LS:
-    /// in [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    /// The codestream is of a process that is not decoded, such as a progressive one, one with
+    /// arithmetic coding, or JPEG-LS: in [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
     #[error("{}, by its marker FF{marker:02X} at byte {offset}, is not supported", process_name(*marker).unwrap_or("the process"))]
     Process {
         /// The second byte of the marker that shows it: of the frame header (SOF), or DAC, DHP or
@@ -230,9 +260,12 @@ pub enum JpegError {
     },
 
     /// The frame is labelled with an interpretation in which pixels share samples, and which has no
-    /// counterpart where they do not, as in a lossless process: `YBR_PARTIAL_422`. In
+    /// counterpart where they do not, as in a decoded frame: `YBR_PARTIAL_422`. PS3.5 §8.2.1 has it
+    /// for no JPEG transfer syntax. In
     /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
-    #[error("lossless JPEG cannot be {photometric_interpretation}, in which pixels share samples")]
+    #[error(
+        "a decoded frame cannot be {photometric_interpretation}, in which pixels share samples"
+    )]
     SharedSamples {
         /// Photometric Interpretation (0028,0004).
         photometric_interpretation: PhotometricInterpretation,
@@ -248,8 +281,6 @@ pub enum JpegError {
 /// (T.81 Table B.1; of T.87, SOF55).
 pub(super) fn process_name(marker: u8) -> Option<&'static str> {
     Some(match marker {
-        0xC0 => "JPEG Baseline",
-        0xC1 => "extended sequential JPEG",
         0xC2 => "progressive JPEG",
         0xC5..=0xC7 | 0xDE | 0xDF => "hierarchical JPEG",
         0xC9 => "extended sequential JPEG with arithmetic coding",

@@ -5,8 +5,8 @@ use std::fmt;
 use crate::codecs::{CodestreamHeader, PhotometricInterpretation, PixelDescription, SampleType};
 
 /// A difference between the attributes of a data set and the compressed frame in it. The frame is
-/// decoded as the codestream says (PS3.5 §8.2.1), and the difference is reported beside it, never
-/// refused.
+/// decoded as the codestream says (PS3.5 §8.2.1), but for its color space
+/// ([`ColorSpace`](Self::ColorSpace)), and the difference is reported beside it, never refused.
 ///
 /// A Planar Configuration (0028,0006) that decoding changes is none: the attribute is not meaningful
 /// where compressing reorders the samples (PS3.3 §C.7.6.3.1.3).
@@ -55,6 +55,17 @@ pub enum Contradiction {
         declared: PhotometricInterpretation,
         /// What the samples mean by the codestream.
         codestream: PhotometricInterpretation,
+    },
+    /// The codestream has marker segments that say its components are of another color space than
+    /// Photometric Interpretation (0028,0004), as an Adobe or a JFIF segment in JPEG can. The frame is
+    /// as the data set declares it all the same: PS3.5 §8.2.1 has the color space taken from the
+    /// attribute, and advises against the JFIF segment. If the markers are right, the colors of the
+    /// frame are wrong; decoded again with the attribute set to `marked`, they are not.
+    ColorSpace {
+        /// Photometric Interpretation, which the description of the frame follows.
+        declared: PhotometricInterpretation,
+        /// What the marker segments say.
+        marked: PhotometricInterpretation,
     },
     /// The codestream ends before the frame does, or a part of it before its part of the frame. The
     /// bytes that are missing are 0 in the frame. A codec gives this only if it was asked to, as
@@ -200,6 +211,11 @@ impl fmt::Display for Contradiction {
                 f,
                 "the codestream is {codestream}, and Photometric Interpretation (0028,0004) is \
                  {declared}"
+            ),
+            Self::ColorSpace { declared, marked } => write!(
+                f,
+                "a marker of the codestream says {marked}, and the frame is {declared} by \
+                 Photometric Interpretation (0028,0004)"
             ),
             Self::Missing { len } => {
                 write!(f, "{len} bytes of the frame are missing, and 0 in it")

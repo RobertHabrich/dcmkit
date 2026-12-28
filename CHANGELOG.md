@@ -107,11 +107,21 @@ Each release names the edition of the DICOM standard its tables are generated fr
   one) and 1.2.840.10008.1.2.4.57 (any predictor), by the codec `JpegDecoder` that every
   `CodecRegistry` has: 2 to 16 bits a sample, one component or several, with restart intervals. A
   frame is color-by-pixel. A codestream that is damaged is a `CodecError::Malformed`, and one of a
-  kind that is not decoded, such as another JPEG process or subsampled components, a
+  kind that is not decoded, such as progressive JPEG or subsampled components, a
   `CodecError::Unsupported`, both with a `JpegError` that says what, and at which byte where there
   is one. Images of encoders that write 16 bits too many after the code for a difference of 32768
   are decoded where the fault shows, and it is reported as a `Contradiction`. For an image whose codestream ends too early, register
   `JpegDecoder::new().with_missing_filled(true)` (#689).
+- **codecs:** JPEG Baseline (Process 1), 1.2.840.10008.1.2.4.50, and JPEG Extended (Process 2 and 4),
+  1.2.840.10008.1.2.4.51, are decoded by the same `JpegDecoder`: 8 and 12 bits a sample, one
+  component or several, any sampling factors, with restart intervals and in one scan or several. A
+  frame has all samples of every component, color-by-pixel: chrominance of fewer samples is
+  interpolated, and an image declared as `YBR_FULL_422` comes as `YBR_FULL`. Only integers are used,
+  so the samples are the same on every platform; those of DCMTK and GDCM differ by 1 in a few of
+  100, and by 2 at most in the images compared. The components stay as they were encoded. Where the
+  markers of JFIF or Adobe say otherwise than Photometric Interpretation, such as YCbCr for an image
+  declared as `RGB`, the attribute is followed and the new `Contradiction::ColorSpace` reports it
+  (#690).
 - **codecs:** `to_rgb` converts the bytes of a `YBR_FULL` or `YBR_FULL_422` frame, native or decoded,
   to RGB, color-by-pixel, by the equations of PS3.3 §C.7.6.3.1.2, for up to 16 bits a sample. It
   returns the `PixelDescription` of the result with it, and an `RGB` frame as it is, without a copy.

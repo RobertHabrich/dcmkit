@@ -654,6 +654,11 @@ assert_eq!(description.photometric_interpretation().as_str(), "RGB");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+Some JPEG files declare `RGB` and hold YCbCr. The library follows the attribute, as the standard
+asks, and where a marker of the codestream says otherwise, `frame.contradictions()` has a
+`Contradiction::ColorSpace`. To go by the marker, correct Photometric Interpretation in the data set
+and decode again.
+
 ## Bounds on hostile input
 
 Reading never panics on malformed input, and checks every length against the input that remains

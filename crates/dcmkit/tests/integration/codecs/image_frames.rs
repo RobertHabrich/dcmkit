@@ -367,21 +367,21 @@ fn a_transfer_syntax_without_a_codec_is_an_error_of_the_frame() {
     let set = image(GRAY, (1, 2), 8, 1);
     let loaded = with_fragments(set.clone(), vec![], vec![vec![1, 2]]);
     let (unread, _) = deferred(set, &[vec![], vec![1, 2]]);
-    let padded = format!("{}\0", uids::JPEG_BASELINE8_BIT);
+    let padded = format!("{}\0", uids::JPEG2000);
     for set in [&loaded, &unread] {
         let frames = ImageFrames::of(set, &padded, &codecs).unwrap();
         assert_eq!(frames.len(), 1);
         assert_eq!(
             frames.load(0, &mut Untouched).unwrap_err().to_string(),
             "frame 0, counted from 0, cannot be given: there is no decoder for the transfer \
-             syntax 1.2.840.10008.1.2.4.50"
+             syntax 1.2.840.10008.1.2.4.91"
         );
     }
     let description = PixelDescription::of(&loaded).unwrap();
     let error = codecs.encode(&padded, &[1, 2], &description).unwrap_err();
     assert!(
         matches!(&error, CodecError::NoEncoder { uid, feature: None }
-        if uid == uids::JPEG_BASELINE8_BIT)
+        if uid == uids::JPEG2000)
     );
 
     let feature = Some("jpeg2000");
