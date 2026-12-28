@@ -30,6 +30,7 @@ use crate::object::{ByteRange, Dataset, DeferredValue, Value};
 /// The bytes are borrowed from the data set unless that takes shifting them or clearing bits. The
 /// samples are as they are stored: the bits of a cell beyond Bits Stored (0028,0101) can hold
 /// anything, and the order of the samples is that of Planar Configuration (0028,0006).
+/// [`FrameSamples::of`](crate::codecs::FrameSamples::of) reads them as numbers.
 ///
 /// # A value of another length
 /// Where the value is too short for all the frames that the attributes declare, those that are

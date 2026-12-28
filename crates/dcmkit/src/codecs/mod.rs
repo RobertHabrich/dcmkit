@@ -17,6 +17,9 @@
 //! library has a codec; an application can add its own, or replace one. [`ImageFrames::compressed`]
 //! gives a frame as it is stored, which takes no codec.
 //!
+//! [`ImageFrame::samples`], or [`FrameSamples::of`] for the bytes of any native frame, gives the
+//! samples of a frame as numbers, whatever the cells they are in, color by pixel or color by plane.
+//!
 //! # Examples
 //! ```
 //! use dcmkit::codecs::{PhotometricInterpretation, PixelDescription, PlanarConfiguration};
@@ -191,6 +194,7 @@ mod native;
 mod photometric;
 mod registry;
 mod rle;
+mod samples;
 mod start;
 mod uncompressed;
 
@@ -201,10 +205,12 @@ pub use contradiction::Contradiction;
 pub use description::{PixelDescription, PlanarConfiguration, SampleType};
 pub use error::{
     AttributeError, CodecError, ImageFrameError, NativeFrameError, PixelDescriptionError,
+    SampleError,
 };
 pub use image::{ImageFrame, ImageFrames};
 pub use native::NativeFrames;
 pub use photometric::PhotometricInterpretation;
 pub use registry::{CodecRegistry, EncodedFrame};
 pub use rle::{RleLossless, RleLosslessError};
+pub use samples::{FrameSamples, Sample, SampleValues};
 pub use uncompressed::{EncapsulatedUncompressed, EncapsulatedUncompressedError};

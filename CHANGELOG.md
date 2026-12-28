@@ -92,6 +92,17 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **codecs:** a compressed frame as it is stored, without decoding it or having a decoder:
   `ImageFrames::compressed`, and `load_compressed` for pixel data left unread, give the fragments of
   a frame joined. For native pixel data that is the new `ImageFrameError::NotCompressed` (#685).
+- **codecs:** the samples of a frame as numbers. `ImageFrame::samples`, or `FrameSamples::of` for the
+  bytes of any native frame and its `PixelDescription`, takes the Bits Stored that end at High Bit
+  out of each cell, extends the sign of signed samples, and gives them color by pixel or color by
+  plane, as asked, whatever the Planar Configuration. `values` gives the narrowest type
+  (`SampleValues`), borrowed from the frame where its bytes permit it; `to_vec::<T>` any number type
+  that holds every value the description allows, such as `i32` for nearly all images; `copy_to` the
+  same into a buffer that is used again. In `YBR_FULL_422` and `YBR_PARTIAL_422` both pixels get the
+  CB and the CR they share. Cells of 1 bit and of any whole number of bytes are read, up to 64 bits
+  stored, and floating-point samples. What cannot be given is a `SampleError`, such as a type that is
+  too narrow, or `YBR_FULL_422` with Planar Configuration 1, whose layout the standard does not
+  define (#682).
 - **deid:** `PixelDataDeclaration::of` tells which images to look at, since the library does not look
   at pixel data: whether a data set holds any, and what it declares of burned-in annotation
   (0028,0301) and of recognizable visual features (0028,0302): `Some(true)` for `YES`,
