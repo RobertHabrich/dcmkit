@@ -20,6 +20,7 @@ mod codecs {
     mod jpeg_dct;
     mod jpeg_dct_encoder;
     mod jpeg_encoder;
+    mod render;
     mod rle;
 }
 

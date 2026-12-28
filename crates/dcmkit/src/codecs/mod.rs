@@ -22,6 +22,9 @@
 //!
 //! [`to_rgb`] converts the bytes of a color frame in YCbCr, native or decoded, to RGB.
 //!
+//! [`Renderer`] makes the 8-bit picture of a grayscale frame that a screen shows, by the Modality LUT
+//! or rescale and the VOI LUT or window of the data set, or by a window of yours.
+//!
 //! # Examples
 //! ```
 //! use dcmkit::codecs::{PhotometricInterpretation, PixelDescription, PlanarConfiguration};
@@ -197,6 +200,7 @@ mod jpeg;
 mod native;
 mod photometric;
 mod registry;
+mod render;
 mod rle;
 mod samples;
 mod start;
@@ -217,6 +221,10 @@ pub use jpeg::{JpegDecoder, JpegError};
 pub use native::NativeFrames;
 pub use photometric::PhotometricInterpretation;
 pub use registry::{CodecRegistry, EncodedFrame};
+pub use render::{
+    Applied, AppliedVoi, LutChoice, PixelFormat, RenderError, RenderIssue, Rendered, Renderer, Voi,
+    VoiLutFunction, Window, WindowChoice, WindowError,
+};
 pub use rle::{RleLossless, RleLosslessError};
 pub use samples::{FrameSamples, Sample, SampleValues};
 pub use uncompressed::{EncapsulatedUncompressed, EncapsulatedUncompressedError};
