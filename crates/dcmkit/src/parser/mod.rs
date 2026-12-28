@@ -25,6 +25,12 @@
 //! [`DicomFile::origin`](crate::object::DicomFile::origin); input that does not read as a data
 //! set in exactly one encoding is rejected, never guessed at.
 //!
+//! Implicit VR holds no VR, so the dictionary gives it, and where that says `US or SS`, PS3.3
+//! selects one, mostly by Pixel Representation (0028,0103): a data set is given the one it selects
+//! (REQ-PARSE-0019), so that -1 in Pixel Padding Value (0028,0120) reads as SS and -1. It is the
+//! data set reader that does so, as the element that selects may come later; the header of a
+//! [`Token`] says US.
+//!
 //! Reading is lenient about departures from the encoding rules that it can work around, such as
 //! odd value lengths (PS3.5 §7.1.1) or a deflated data set whose stream of odd length lacks its
 //! trailing NULL byte (PS3.5 Annex A.5): each is recorded as a
@@ -92,6 +98,7 @@ mod raw;
 mod source;
 mod token;
 mod transcode;
+mod us_or_ss;
 mod writer;
 
 #[doc(inline)]
@@ -931,8 +938,17 @@ impl Decoder {
         let read_past = self.recovering.then_some(&mut self.diagnostics);
         let mut walk = Walk::new(stream, read_past, self.strict, unread);
         let set = materialize::read_dataset(&mut tokens, None, &mut walk);
+        let refine = walk.read_us_or_ss();
         self.warnings.append(&mut tokens.take_warnings());
-        set
+        if !refine {
+            return set;
+        }
+        let refined = |mut set| {
+            us_or_ss::refine(&mut set, !transfer_syntax.is_explicit_vr());
+            set
+        };
+        // What a defect cut short is refined by what was read of it.
+        set.map(refined).map_err(|stopped| stopped.map(refined))
     }
 }
 

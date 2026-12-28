@@ -324,9 +324,9 @@ impl<'a> Dataset<'a> {
     /// Sets the element `tag`, of VR SS in the dictionary, to `values`; see
     /// [`set_u16s`](Self::set_u16s). On a `US or SS` element the VR is SS.
     ///
-    /// Implicit VR carries no VR: a reader takes a `US or SS` element in it as US whatever Pixel
-    /// Representation (0028,0103) says, so what this set reads back through
-    /// [`as_u16s`](DataElement::as_u16s) there, bit pattern kept: -1 is 65535. Cast `as i16`.
+    /// Implicit VR carries no VR: a reader gives a `US or SS` element in it the one the data set
+    /// selects, which is SS where Pixel Representation (0028,0103) is 1, a few attributes aside
+    /// ([`read_file`](crate::parser::read_file)). So set that too, or -1 reads back as US, 65535.
     ///
     /// # Errors
     /// As [`set_u16s`](Self::set_u16s).

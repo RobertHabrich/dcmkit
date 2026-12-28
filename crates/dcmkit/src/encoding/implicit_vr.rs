@@ -15,9 +15,11 @@ use crate::core::{Tag, Vr};
 ///      Overlay Data (60xx,3000), and Waveform Data (5400,1010) under Implicit VR Little Endian;
 ///      the same resolution is applied to the few remaining `OB or OW` entries, whose byte
 ///      encoding is identical either way.
-///    - otherwise the **first** VR the standard lists is used: `US` for `US or SS` (the sign is
-///      determined by Pixel Representation (0028,0103), which a raw decoder does not know) and for
-///      `US or OW` LUT Data (0028,3006), matching PS3.5 Annex A.1.
+///    - otherwise the **first** VR the standard lists is used: `US` for `US or SS` and for
+///      `US or OW` LUT Data (0028,3006), matching PS3.5 Annex A.1. Which of `US or SS` it is
+///      depends on other elements, mostly Pixel Representation (0028,0103), which the tag alone
+///      does not tell: the functions that read a whole data set, such as
+///      [`read_file`](crate::parser::read_file), refine the US this gives to SS by them.
 /// 5. Everything else — tags not in the dictionary, and dictionary entries without a VR (the
 ///    Item and delimitation tags, a few retired elements) — is `UN` (PS3.5 §6.2.2).
 ///

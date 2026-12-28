@@ -75,6 +75,7 @@ mod parser {
     mod transcode;
     mod typed_setters;
     mod unread_mark;
+    mod us_or_ss;
     mod value_under_sequence_tag;
 }
 

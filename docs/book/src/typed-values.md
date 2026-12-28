@@ -64,6 +64,10 @@ assert_eq!(element(tags::ROWS)?.as_u16s()?.as_ref(), [512]);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+An element the dictionary gives as `US or SS`, such as Pixel Padding Value (0028,0120), is read with
+`as_i16s` where its VR is SS and with `as_u16s` where it is US, as the data set
+[selects](reading.md#us-or-ss-under-implicit-vr).
+
 A getter fails with a `ValueError` rather than guess: `NotText` when a string getter (`strings`,
 `text` and their `_in` forms) meets a binary VR or a sequence, `VrMismatch` when a typed or
 binary getter meets another VR than its own, `Parse` for a value that does not parse (the text is

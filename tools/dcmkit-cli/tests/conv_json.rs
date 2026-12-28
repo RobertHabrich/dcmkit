@@ -94,7 +94,8 @@ fn dataset(pixel_data: DataElement<'static>) -> Dataset<'static> {
     ));
     set.insert(DataElement::bytes(
         tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
-        Vr::Us,
+        // As Pixel Representation selects, so that Implicit VR gives it back.
+        Vr::Ss,
         [4_u16, 0, 16].map(u16::to_le_bytes).concat(),
     ));
     set.insert(pixel_data);

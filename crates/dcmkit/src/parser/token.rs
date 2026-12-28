@@ -160,6 +160,11 @@ struct Frame {
 /// VR Little Endian the reader expects the already inflated bytes (see
 /// [`encoding::inflate`]); it does not inflate.
 ///
+/// Under Implicit VR, a header's VR is what [`encoding::implicit_vr`] gives for the tag alone. It
+/// is US for an element the dictionary gives as `US or SS`, also where the attributes that select
+/// one say SS: they may come later in the stream. [`read_file`](crate::parser::read_file) and the
+/// other functions that read a data set give the VR they select (REQ-PARSE-0019).
+///
 /// # Examples
 /// ```
 /// use dcmkit::encoding::TransferSyntax;
@@ -178,6 +183,7 @@ struct Frame {
 /// ```
 ///
 /// [`encoding::inflate`]: crate::encoding::inflate
+/// [`encoding::implicit_vr`]: crate::encoding::implicit_vr
 #[derive(Debug, Clone)]
 pub struct TokenReader<'a> {
     tokens: Tokens<SliceSource<'a>>,

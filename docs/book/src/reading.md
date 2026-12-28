@@ -93,6 +93,68 @@ assert_eq!(pixels.as_u16s()?.to_vec(), [1, 2]);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## US or SS under Implicit VR
+
+Implicit VR holds no VR, so the dictionary gives it. For some elements that is `US or SS`: Pixel
+Padding Value (0028,0120), Smallest Image Pixel Value (0028,0106), the LUT descriptors. The reader
+gives each the one PS3.3 selects, so that a signed value reads as signed:
+
+```rust
+# use dcmkit::dictionary::uids;
+# use dcmkit::object::{DatasetBuilder, DicomFile, FileMeta};
+# use dcmkit::parser::{WriteOptions, write_file};
+use dcmkit::core::Vr;
+use dcmkit::dictionary::tags;
+use dcmkit::encoding::TransferSyntax;
+use dcmkit::parser::read_file;
+
+# let mut dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .build()?;
+# dataset.set_u16s(tags::PIXEL_REPRESENTATION, &[1])?;
+# dataset.set_i16s(tags::PIXEL_PADDING_VALUE, &[-2000])?;
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let implicit = TransferSyntax::ImplicitVrLittleEndian;
+# let bytes = write_file(&file, implicit, WriteOptions::new())?.bytes;
+// In Implicit VR Little Endian, with a Pixel Representation of 1: signed pixels.
+let file = read_file(&bytes)?;
+let padding = file.dataset.get(tags::PIXEL_PADDING_VALUE).ok_or("no padding")?;
+assert_eq!(padding.vr, Vr::Ss);
+assert_eq!(padding.as_i16s()?.as_ref(), [-2000]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+It is SS where Pixel Representation (0028,0103) is 1, in the same data set or item, or else in the
+nearest one around it that has it, and US otherwise. PS3.3 has other rules for three attributes:
+
+- Real World Value First and Last Value Mapped (0040,9216) and (0040,9211) are SS where the pixel
+  data is floating point (§C.7.6.16.2.11.1.2).
+- The LUT Descriptor (0028,3002) of a Presentation LUT is US (§C.11.4.1).
+- The LUT Descriptor of a VOI LUT is US after a Modality LUT. After a Rescale Slope and Intercept it
+  is SS if the Rescale Type is `HU`, or if rescaling can give a value below 0, and US if not
+  (§C.11.2.1.1).
+
+What comes before a VOI LUT is the Modality LUT or rescaling of its own data set or item, or else of
+the nearest one around it that has one, and in two cases that of an item beside it:
+
+- In an enhanced image, the Pixel Value Transformation of the same frame, or else the one all frames
+  share (§C.7.6.16.2.9). A VOI LUT that all frames share, where each has its own transformation, is
+  SS if it is for any frame.
+- In a presentation state with a Variable Modality LUT Sequence (0028,3001), SS if any item of it
+  gives SS, and US if none does but one is a Modality LUT or a rescaling that can be evaluated
+  (§C.11.35), whatever rescaling the data set itself has. The images its items reference are not
+  matched with those of the VOI LUT.
+
+Where a rescaling cannot be evaluated, Pixel Representation decides as if there were none: where
+Rescale Slope and Intercept are not both there and valid, or where Bits Stored (0028,0101) is
+missing, as it mostly is in a presentation state, and the intercept is not below 0. With an
+intercept below 0 it is SS without Bits Stored too, as a stored 0 gives a value below 0.
+
+The first and third values of a LUT descriptor are unsigned whatever its VR (PS3.5 Annex A.1). The
+value's bytes do not change, and an element that was encoded with a VR keeps it. A read that
+[stops](#reading-the-headers-only) before Pixel Representation gives US.
+
 ## Lenient and strict
 
 Reading is lenient about departures from the encoding rules that it can work around, such as a
@@ -306,8 +368,9 @@ To index files by their metadata, reading their Pixel Data is wasted work. `read
 reads from any `Read + Seek` source, such as a `BufReader<File>`, and two options keep it to the
 headers: `with_defer_values_above(n)` leaves every value longer than `n` bytes, and all of
 encapsulated Pixel Data, unread, recording where it is (`Value::Deferred`, and
-`Value::DeferredEncapsulated` for encapsulated Pixel Data); `with_stop_before(tag)`
-ends the read before the first top-level element at or past `tag`.
+`Value::DeferredEncapsulated` for encapsulated Pixel Data), except a few short ones that the rest
+depends on, which the documentation of `ReadOptions::defer_values_above` lists; and
+`with_stop_before(tag)` ends the read before the first top-level element at or past `tag`.
 
 ```rust
 # use dcmkit::core::Vr;
