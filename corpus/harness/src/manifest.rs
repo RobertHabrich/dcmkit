@@ -182,17 +182,18 @@ pub struct DecodedExpect {
     pub ours: Option<PeerExpect>,
 }
 
-/// What one decoder does with an image where that is not agreement.
+/// What one decoder does with an image where that is not agreement within the tolerance, or is more.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PeerExpect {
-    /// `"refuses"` (it fails, or exits with an error) or `"differs"` (its frames are beyond the
-    /// tolerance, or not of the layout of ours at all).
+    /// `"refuses"` (it fails, or exits with an error), `"differs"` (its frames are beyond the
+    /// tolerance, or not of the layout of ours at all), or, for a lossy transfer syntax only,
+    /// `"exact"` (every sample is ours, which the tolerance does not ask for).
     pub outcome: PeerOutcome,
     /// Why, by what the decoder says or does, never identifying values.
     pub why: String,
     /// For `differs`, required: `"samples"` (decoded, beyond the tolerance) or `"layout"` (not
-    /// samples of the shape ours are). Absent for `refuses`.
+    /// samples of the shape ours are). Absent for the others.
     pub nature: Option<Nature>,
     /// For `differs` of `"samples"`, required: the largest absolute difference seen. A larger
     /// one fails the run, so that a difference does not grow unnoticed.
@@ -217,6 +218,10 @@ pub enum PeerOutcome {
     Refuses,
     /// The decoder decodes the image to other samples than the library's.
     Differs,
+    /// The decoder decodes the image of a lossy transfer syntax to the samples of the library, all
+    /// of them. A file of which that is not stated must have a difference, so that the exact ones
+    /// are known, and none is lost unnoticed.
+    Exact,
 }
 
 /// `expect.pixels`: the attributes of an image of the file describe no pixel data, or not all the
@@ -439,8 +444,20 @@ impl Manifest {
             if peers.iter().all(|(_, peer)| peer.is_none()) {
                 problems.push(format!("decoded.{id}: names no decoder"));
             }
+            let syntax = self.files.iter().find(|entry| entry.id == *id);
+            let syntax = syntax.and_then(|entry| entry.transfer_syntax.as_deref());
+            let lossy = crate::pixel_parity::SYNTAXES.iter().any(|row| {
+                let keyword = dcmkit::dictionary::uid(row.uid).map(|entry| entry.keyword);
+                !row.lossless && keyword == syntax
+            });
             for (name, peer) in peers {
                 let Some(peer) = peer else { continue };
+                if peer.outcome == PeerOutcome::Exact && !lossy {
+                    problems.push(format!(
+                        "decoded.{id}.{name}: `exact` is for a lossy transfer syntax; the frames \
+                         of any other must be"
+                    ));
+                }
                 if peer.why.trim().is_empty() {
                     problems.push(format!("decoded.{id}.{name}: say why"));
                 }
@@ -728,7 +745,7 @@ expect = {{ parse = {{ error = "MissingMagic" }} }}
         assert_eq!(manifest.files[0].read, ReadMode::Part10, "the default");
     }
 
-    // Covers: REQ-CODEC-0005
+    // Covers: REQ-CODEC-0005, REQ-CODEC-0006
     #[test]
     fn reads_the_tolerances_and_what_a_decoder_is_known_to_do() {
         let file = format!(
@@ -799,9 +816,30 @@ dcmtk = { outcome = "differs", nature = "samples", max_abs = 7, why = "other sam
                 "[decoded.\"s/rle.dcm\"]\ngdcm = { outcome = \"differs\", nature = \"layout\", max_abs = 1, why = \"x\" }",
                 "states its max_abs",
             ),
+            (
+                "[decoded.\"s/rle.dcm\"]\ngdcm = { outcome = \"exact\", why = \"x\" }",
+                "is for a lossy transfer syntax",
+            ),
         ] {
             let error = with(decoded).expect_err(decoded);
             assert!(error.contains(problem), "{decoded}: {error}");
+        }
+        // Of a lossy one, that the samples are exact is stated.
+        let lossy = file.replace("RLELossless", "JPEGBaseline8Bit");
+        let with = |decoded: &str| {
+            parse(&with_files(&format!(
+                "{lossy}[decoded.\"s/rle.dcm\"]\n{decoded}"
+            )))
+        };
+        let manifest = with("dcmtk = { outcome = \"exact\", why = \"flat\" }").expect("valid");
+        let dcmtk = manifest.decoded["s/rle.dcm"].dcmtk.as_ref();
+        assert_eq!(dcmtk.map(|peer| peer.outcome), Some(PeerOutcome::Exact));
+        for decoded in [
+            "dcmtk = { outcome = \"exact\", why = \"\" }",
+            "dcmtk = { outcome = \"exact\", max_abs = 0, why = \"x\" }",
+            "ours = { outcome = \"exact\", why = \"x\" }",
+        ] {
+            assert!(with(decoded).is_err(), "{decoded}");
         }
         // A lossless syntax has an exact tolerance, and only that.
         let loose = parse(&with_files(
@@ -814,6 +852,7 @@ dcmtk = { outcome = "differs", nature = "samples", max_abs = 7, why = "other sam
         ));
         assert!(loose.is_err());
         // Unknown keys and outcomes are errors, as everywhere in the manifest.
+        let with = |decoded: &str| parse(&with_files(&format!("{file}{decoded}")));
         assert!(
             with("[decoded.\"s/rle.dcm\"]\nzstd = { outcome = \"refuses\", why = \"x\" }").is_err()
         );
