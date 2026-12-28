@@ -661,7 +661,7 @@ fn allowed_bits(pixel_data: Tag) -> &'static str {
 }
 
 /// An attribute as messages name it: `Bits Stored (0028,0101)`.
-struct Named(Tag);
+pub(super) struct Named(pub(super) Tag);
 
 impl fmt::Display for Named {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

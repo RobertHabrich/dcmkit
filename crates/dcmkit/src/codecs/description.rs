@@ -638,7 +638,7 @@ fn attribute<'d, 'a>(
 
 /// Whether `element` has no value: its value field is empty, or, of a character string, only
 /// padding, NULs included ([`without_padding`]).
-fn is_empty(element: &DataElement<'_>) -> bool {
+pub(super) fn is_empty(element: &DataElement<'_>) -> bool {
     element.value_bytes().is_some_and(|bytes| {
         trim_padding(element.vr, bytes).unwrap_or(bytes).is_empty()
             || (element.vr.padding() == Some(b' ') && bytes.iter().all(|b| matches!(b, b' ' | 0)))

@@ -357,6 +357,19 @@ impl<'a> FrameSamples<'a> {
         Ok(())
     }
 
+    /// The samples from number `start` on, in the order they are stored in, into `out`, all of which
+    /// must be there: for those who go through a frame without a copy of it.
+    ///
+    /// Each is converted with `as`, whether `T` holds its values or not.
+    pub(in crate::codecs) fn read_stored<T: Sample>(&self, start: usize, out: &mut [T]) {
+        self.cells.read(start, out);
+    }
+
+    /// What the samples are, and how many bits they have.
+    pub(in crate::codecs) const fn kind(&self) -> (SampleType, u16) {
+        (self.cells.sample_type(), self.cells.bits_stored())
+    }
+
     fn check_type<T: Sample>(&self) -> Result<(), SampleError> {
         let (sample_type, bits_stored) = (self.cells.sample_type(), self.cells.bits_stored());
         if T::RANGE.holds(sample_type, bits_stored) {
