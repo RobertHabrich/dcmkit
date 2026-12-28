@@ -164,7 +164,8 @@ pub struct Expect {
     /// `pixels = { error = "Missing", why = "…" }`: an image of the file, a data set at any depth
     /// that holds pixel data, has no pixel description, or does not have all its frames, native
     /// or decoded by the library, and each such image fails with this variant of
-    /// `PixelDescriptionError`, `NativeFrameError` or `CodecError` (`pixels`). Absent: none fails.
+    /// `PixelDescriptionError`, `NativeFrameError`, `FrameError` or `CodecError` (`pixels`). Absent:
+    /// none fails.
     pub pixels: Option<PixelsExpect>,
 }
 

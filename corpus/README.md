@@ -457,7 +457,7 @@ decoder for the transfer syntax of the file, they are decoded, with `dcmkit::cod
 
 - Each must have a description, and each native or decoded one all its frames, unless the file's entry states
   the error, `expect.pixels = { error = "<variant>", why = "…" }`, a variant of
-  `PixelDescriptionError`, `NativeFrameError` or `CodecError`. A failure that is not stated fails
+  `PixelDescriptionError`, `NativeFrameError`, `FrameError` or `CodecError`. A failure that is not stated fails
   the run, and so does an entry whose file has no such failure any more, or no pixel data.
 - The key names one variant. Where several images of a file fail, each must fail with that one; one
   that fails otherwise fails the run, so that it is not hidden behind the other. A file whose images
@@ -491,7 +491,10 @@ decoder for the transfer syntax of the file, they are decoded, with `dcmkit::cod
   attributes included. What it contradicts is listed in the output and does not fail the run. The
   pixels are compared with DCMTK's and GDCM's under `--interop` ([Decoded
   frames](#decoded-frames)).
-- In the public corpus one file is stated `Malformed`: an RLE image that lacks its last pixel.
+- In the public corpus one file is stated `Malformed`: an RLE image that lacks its last pixel. One
+  is stated `OffsetTableCount`: a JPEG Lossless image of 4 frames whose Basic Offset Table has 5
+  entries. One is stated `Unsupported`: a JPEG Lossless image, itself decoded, whose icon in a private
+  sequence is an extended sequential JPEG codestream.
 - A run over the whole corpus fails that meets no image with a description, none that fails, no
   native one left unread, none of those in big-endian words, no frame that starts within a byte, no
   truncated one, no image with bytes after the last frame, or no decoded frame, so that none of these
@@ -657,7 +660,8 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   Lossless filling what a frame lacks (`RleLossless::with_missing_filled`): one corpus file lacks
   its last byte, and the library refuses it by default.
 - **The peers:** DCMTK with the decoder of the transfer syntax's row in `pixel_parity::SYNTAXES`
-  (`dcmdrle` for RLE Lossless, colour conversion off; `dcmdjpeg` and `dcmdjpls` later), beside
+  (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG Lossless, colour conversion off; `dcmdjpls`
+  later), beside
   `$DCMTK_DCMDUMP`, to an Explicit VR Little Endian file whose Pixel Data is read back; GDCM with
   [`harness/gdcm_decode.py`](harness/gdcm_decode.py), the `python-gdcm` wheel in the Python of
   `$PYTHON`, which changes the transfer syntax to Explicit VR Little Endian as `gdcmconv --raw`
@@ -677,7 +681,13 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   one more it aborts on (a 32-bit dose image of a single frame), and four colour images of 16 and
   32 bits allocated, whose samples GDCM returns with their bytes in the wrong places. The file
   that lacks its last byte is exact against both, with the library filling it.
-- **Needs:** DCMTK's `dcmdrle` beside `dcmdump`, and a Python that imports `gdcm`. Without them
+- Of the 44 **JPEG Lossless** files the library decodes 42, all exact against DCMTK and GDCM but
+  for two. In one, the encoder wrote 16 bits too many after the code for a difference of 32768:
+  GDCM refuses it, and DCMTK agrees with the library, given its option for such images
+  (`--workaround-cornell`). In the other, the codestream has 8 bits a sample and the data set 16 bits
+  allocated: both peers return cells of 8 bits, with the same values. The two the library does not
+  decode have a Basic Offset Table with an entry too many, and 12 bits allocated.
+- **Needs:** DCMTK's `dcmdrle` and `dcmdjpeg` beside `dcmdump`, and a Python that imports `gdcm`. Without them
   `--interop` runs the rest and prints that the comparison is skipped; where `CI` is set, as it is
   in GitHub Actions, that fails the run. The step is part of `corpus test --parity --interop`, run
   by the `corpus` job in every run.

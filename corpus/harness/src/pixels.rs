@@ -3,7 +3,7 @@
 //! of it, if it is native (REQ-CODEC-0002, [`compare_frames`]) or in a transfer syntax the library
 //! has a decoder for (REQ-CODEC-0005, [`decode_frames`]); or an error the file's entry states,
 //! `expect.pixels = { error = "Missing", why = "…" }`, by the variant of [`PixelDescriptionError`],
-//! [`NativeFrameError`] or [`CodecError`] ([`Failure`]).
+//! [`NativeFrameError`], [`FrameError`] or [`CodecError`] ([`Failure`]).
 //!
 //! The key names one variant, so every image of the file that fails must fail with that one. A
 //! file with images that fail in different ways cannot be stated, and fails the run with all of
@@ -21,7 +21,7 @@ use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::ByteOrder;
 use dcmkit::object::{
-    DataElement, Dataset, DicomFile, EncapsulatedPixelData, PathStep, TagPath, Value,
+    DataElement, Dataset, DicomFile, EncapsulatedPixelData, FrameError, PathStep, TagPath, Value,
 };
 use dcmkit::parser::{ReadOptions, read_file_from};
 
@@ -42,8 +42,8 @@ const SHOWN: usize = 5;
 const DEFER_ABOVE: u32 = 64;
 
 /// Why an image has no description or not all its frames: the variant of the
-/// [`PixelDescriptionError`], [`NativeFrameError`] or [`CodecError`], as a manifest entry's
-/// `expect.pixels.error` names it ([`Failure::name`]).
+/// [`PixelDescriptionError`], [`NativeFrameError`], [`FrameError`] or [`CodecError`], as a manifest
+/// entry's `expect.pixels.error` names it ([`Failure::name`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Failure {
     /// [`PixelDescriptionError::Missing`].
@@ -70,13 +70,17 @@ pub enum Failure {
     Sequence,
     /// [`NativeFrameError::Truncated`].
     Truncated,
+    /// [`FrameError::OffsetTableCount`], of compressed pixel data.
+    OffsetTableCount,
     /// [`CodecError::Malformed`], of a compressed frame.
     Malformed,
+    /// [`CodecError::Unsupported`], of a compressed frame.
+    Unsupported,
 }
 
 impl Failure {
     /// Every failure, each once.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::Missing,
         Self::Unread,
         Self::Value,
@@ -89,7 +93,9 @@ impl Failure {
         Self::NoNativeSize,
         Self::Sequence,
         Self::Truncated,
+        Self::OffsetTableCount,
         Self::Malformed,
+        Self::Unsupported,
     ];
 
     /// The name of the failure, as the manifest writes it: that of the variant.
@@ -107,7 +113,9 @@ impl Failure {
             Self::NoNativeSize => "NoNativeSize",
             Self::Sequence => "Sequence",
             Self::Truncated => "Truncated",
+            Self::OffsetTableCount => "OffsetTableCount",
             Self::Malformed => "Malformed",
+            Self::Unsupported => "Unsupported",
         }
     }
 
@@ -141,14 +149,23 @@ impl Failure {
         }
     }
 
-    /// The failure `error` is, of compressed pixel data: a codestream that is damaged. What else a
-    /// file can be the reason of has no name yet, as no file of the public corpus needs one.
+    /// The failure `error` is, of compressed pixel data: an offset table with another number of
+    /// entries than there are frames, or a codestream that is damaged or of a kind the codec does not
+    /// decode. What else a file can be the
+    /// reason of has no name yet, as no file of the public corpus needs one.
     pub fn of_decoding(error: &ImageFrameError) -> Option<Self> {
         match error {
             ImageFrameError::Codec {
                 source: CodecError::Malformed(_),
                 ..
             } => Some(Self::Malformed),
+            ImageFrameError::Codec {
+                source: CodecError::Unsupported(_),
+                ..
+            } => Some(Self::Unsupported),
+            ImageFrameError::Frames(FrameError::OffsetTableCount { .. }) => {
+                Some(Self::OffsetTableCount)
+            }
             _ => None,
         }
     }
@@ -937,7 +954,9 @@ mod tests {
     use dcmkit::core::Vr;
     use dcmkit::dictionary::{tags, uids};
     use dcmkit::encoding::TransferSyntax;
-    use dcmkit::object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta};
+    use dcmkit::object::{
+        DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, FrameError, OffsetTable,
+    };
     use dcmkit::parser::{WriteOptions, read_file, write_file};
 
     use super::{Failure, Findings, Tally, holds_frame};
@@ -1148,7 +1167,13 @@ mod tests {
                 columns: 2,
             },
         ];
-        let frames = [Failure::Sequence, Failure::Truncated, Failure::Malformed];
+        let frames = [
+            Failure::Sequence,
+            Failure::Truncated,
+            Failure::OffsetTableCount,
+            Failure::Malformed,
+            Failure::Unsupported,
+        ];
         assert_eq!(errors.len() + frames.len(), Failure::ALL.len());
         for (error, failure) in errors.iter().zip(Failure::ALL) {
             assert_eq!(Failure::of(error), Some(failure));
@@ -1178,9 +1203,23 @@ mod tests {
         assert!(format!("{source:?}").starts_with(Failure::Malformed.name()));
         let malformed = ImageFrameError::Codec { index, source };
         assert_eq!(Failure::of_decoding(&malformed), Some(Failure::Malformed));
+        let count = FrameError::OffsetTableCount {
+            table: OffsetTable::Basic,
+            entries: 5,
+            number_of_frames: 4,
+        };
+        assert!(format!("{count:?}").starts_with(Failure::OffsetTableCount.name()));
+        let count = ImageFrameError::Frames(count);
+        assert_eq!(
+            Failure::of_decoding(&count),
+            Some(Failure::OffsetTableCount)
+        );
         let source = CodecError::unsupported("x");
         let unsupported = ImageFrameError::Codec { index, source };
-        assert_eq!(Failure::of_decoding(&unsupported), None);
+        assert_eq!(
+            Failure::of_decoding(&unsupported),
+            Some(Failure::Unsupported)
+        );
         let malformed = Failure::try_from("Malformed".to_owned());
         assert_eq!(malformed, Ok(Failure::Malformed));
         let err = Failure::try_from("Deferred".to_owned()).unwrap_err();

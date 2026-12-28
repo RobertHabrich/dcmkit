@@ -16,8 +16,8 @@
 //!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on every run; this gate whenever
 //!   the tools are there;
 //! - comparing the frames the library decodes with DCMTK's and GDCM's (`--interop`, #687) needs,
-//!   besides that, DCMTK's `dcmdrle` (and the decoders later codecs add) beside `dcmdump`, and the same
-//!   Python importing `gdcm`, the `python-gdcm` wheel of `corpus/interop-requirements.txt`;
+//!   besides that, DCMTK's `dcmdrle` and `dcmdjpeg` (and the decoders later codecs add) beside
+//!   `dcmdump`, and the same Python importing `gdcm`, the `python-gdcm` wheel of `corpus/interop-requirements.txt`;
 //!   without them the rest of `--interop` runs and the comparison is skipped, named, where CI
 //!   (`CI` set) fails it;
 //! - C-ECHO between `dcmkit echo` and `dcmkit listen` and other toolkits, and `dcmkit probe`
@@ -241,8 +241,8 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
         if interop && !machine.has(Need::DecodedPeers) {
             gate.skip(
                 "the frames the library decodes against DCMTK's and GDCM's: needs DCMTK's dcmdrle \
-                 beside dcmdump, and a Python that imports gdcm (PYTHON, else python3 or python; \
-                 corpus/interop-requirements.txt)",
+                 and dcmdjpeg beside dcmdump, and a Python that imports gdcm (PYTHON, else \
+                 python3 or python; corpus/interop-requirements.txt)",
             );
         }
         if !dciodvfy {
@@ -399,8 +399,8 @@ enum Need {
     /// DCMTK's `dcmftest`, named in `DCMTK_DCMFTEST` or beside `dcmdump`, and a Python that
     /// imports pydicom.
     Interop,
-    /// What the comparison of decoded frames adds to `Interop`: DCMTK's `dcmdrle` beside
-    /// `dcmdump` (and the decoders later codecs add), and a Python that imports `gdcm`.
+    /// What the comparison of decoded frames adds to `Interop`: DCMTK's `dcmdrle` and `dcmdjpeg`
+    /// (and the decoders later codecs add) beside `dcmdump`, and a Python that imports `gdcm`.
     DecodedPeers,
     /// dicom3tools' `dciodvfy`, named in `DCIODVFY` or on the PATH.
     Dciodvfy,
@@ -454,7 +454,9 @@ impl Machine for Local<'_> {
             Need::Dcmtk => std::env::var_os("DCMTK_DCMDUMP").is_some() && has_dcm2json(),
             Need::Interop => has_dcmftest() && imports("pydicom"),
             Need::DecodedPeers => {
-                beside_dcmdump("dcmdrle").is_some_and(|dcmdrle| dcmdrle.is_file())
+                ["dcmdrle", "dcmdjpeg"]
+                    .into_iter()
+                    .all(|decoder| beside_dcmdump(decoder).is_some_and(|path| path.is_file()))
                     && imports("gdcm")
             }
             Need::Dciodvfy => has_dciodvfy(),
