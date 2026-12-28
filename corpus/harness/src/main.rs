@@ -37,6 +37,8 @@
 //!   Every data set of a file that parses, items included, that holds pixel data is described by its
 //!   attributes, and gives every frame of it, if it is native, the same from memory and from the
 //!   file, or fails as its `expect.pixels` lists (REQ-CODEC-0001, REQ-CODEC-0002; see `pixels`).
+//!   Every grayscale image among them whose frames the library decodes is rendered for display, its
+//!   first, middle and last frame, without an error (REQ-CODEC-0012; see `render`).
 //!   Every multi-frame image in a transfer syntax whose codestreams the library knows by their start
 //!   is cut into several fragments per frame without an offset table, and must give its compressed
 //!   frames back (REQ-CODEC-0004; see `refragment`), from which DCMTK's `dcmdjpeg` and `dcmdjpls`
@@ -102,6 +104,7 @@ mod pixels;
 mod raw_dump;
 mod recover;
 mod refragment;
+mod render;
 mod roundtrip;
 mod transcode;
 mod validate;
@@ -229,13 +232,14 @@ impl Cli {
 }
 
 /// The checks `--only` selects among.
-pub const CHECKS: [&str; 15] = [
+pub const CHECKS: [&str; 16] = [
     "parse",
     "recover",
     "edit",
     "deid",
     "fileset",
     "pixels",
+    "render",
     "decoded",
     "refragment",
     "json",
@@ -555,6 +559,7 @@ pub struct State {
     structured: deid::Run,
     validated: validate::Run,
     pixels: pixels::Tally,
+    rendered: render::Tally,
     decoded_frames: pixel_parity::Tally,
     refragmented: refragment::Tally,
     decoded: DecodedTally,
@@ -597,6 +602,7 @@ impl Default for State {
             structured: deid::Run::clean_structured_content(),
             validated: validate::Run::default(),
             pixels: pixels::Tally::default(),
+            rendered: render::Tally::default(),
             decoded_frames: pixel_parity::Tally::default(),
             refragmented: refragment::Tally::default(),
             decoded: DecodedTally::default(),
@@ -738,6 +744,20 @@ pub fn check_entry(
             problems.extend(found);
         }
         state.step("pixel data", &problems, &mut mark, || {
+            Some(findings.describe())
+        });
+    }
+    if let Outcome::Parsed(file) = &outcome
+        && checks.has("render")
+    {
+        let findings = render::run(file);
+        state.rendered.count(&findings);
+        if options.report {
+            lines.push(format!("RENDER\t{}\t{}", entry.id, findings.describe()));
+        } else {
+            problems.extend(findings.problems.iter().cloned());
+        }
+        state.step("rendered frames", &problems, &mut mark, || {
             Some(findings.describe())
         });
     }
@@ -1021,6 +1041,9 @@ fn test(
         if checks.has("pixels") {
             state.pixels.print();
         }
+        if checks.has("render") {
+            state.rendered.print();
+        }
         if matches!(&options.interop, Some(Interop { peers: Ok(_), .. })) && compares_decoded {
             state.decoded_frames.print();
         }
@@ -1060,6 +1083,10 @@ fn test(
         let vacuous = state.pixels.vacuous();
         if !vacuous.is_empty() {
             failures.push(("pixel data".into(), vacuous));
+        }
+        let vacuous = state.rendered.vacuous();
+        if !vacuous.is_empty() {
+            failures.push(("rendered frames".into(), vacuous));
         }
         let peers = matches!(
             &options.interop,
