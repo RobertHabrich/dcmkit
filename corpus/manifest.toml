@@ -35,6 +35,18 @@ url = "http://www.dclunie.com/images/charset/{path}"
 archive = { path = "charsettests.20070405.tar.bz2", sha256 = "45b75ac57c4e77ae6ee52dd0ad1970e335990ee7ade2974f846f79284b4d94f2" }
 terms = "Character-set test images published by David Clunie; no explicit terms found."
 
+# How far the frames our decoders give may be from DCMTK's and GDCM's, per transfer syntax by
+# keyword: the largest absolute difference of a sample, and the mean of the squares of the
+# differences (`pixel_parity`, REQ-CODEC-0005). Exact for a lossless syntax; a lossy one states
+# what its codec's rounding allows, each a codec issue's decision.
+[decoded_tolerance.RLELossless]
+max_abs = 0
+mse = 0.0
+
+[decoded_tolerance.EncapsulatedUncompressedExplicitVRLittleEndian]
+max_abs = 0
+mse = 0.0
+
 
 # --- pydicom ---------------------------------------------------------------------------------
 
@@ -4464,3 +4476,29 @@ class = "good"
 transfer_syntax = "ExplicitVRLittleEndian"
 features = ["charset"]
 expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Study Date (0008,0020) absent or empty: a Type 1 key of the STUDY record (PS3.3 §F.5.2)" } }
+
+
+# --- Decoded frames (`pixel_parity`, `--interop`): where DCMTK or GDCM does not decode as we do ---
+
+[decoded."pydicom/SC_rgb_rle_16bit.dcm"]
+gdcm = { outcome = "differs", nature = "samples", max_abs = 65535, why = "GDCM 3.2.6 returns other samples for a colour image of 16 or 32 bits allocated, its bytes in the wrong places (65535 comes out as 255 or 65280, seen on a 16-bit one); the 8-bit colour images agree, and DCMTK's decoder and ours agree on this one" }
+
+[decoded."pydicom/SC_rgb_rle_16bit_2frame.dcm"]
+gdcm = { outcome = "differs", nature = "samples", max_abs = 65535, why = "GDCM 3.2.6 returns other samples for a colour image of 16 or 32 bits allocated, its bytes in the wrong places (65535 comes out as 255 or 65280, seen on a 16-bit one); the 8-bit colour images agree, and DCMTK's decoder and ours agree on this one" }
+
+[decoded."pydicom/SC_rgb_rle_32bit.dcm"]
+gdcm = { outcome = "differs", nature = "samples", max_abs = 4294967295, why = "GDCM 3.2.6 returns other samples for a colour image of 16 or 32 bits allocated, its bytes in the wrong places (65535 comes out as 255 or 65280, seen on a 16-bit one); the 8-bit colour images agree, and DCMTK's decoder and ours agree on this one" }
+
+[decoded."pydicom/SC_rgb_rle_32bit_2frame.dcm"]
+gdcm = { outcome = "differs", nature = "samples", max_abs = 4294967295, why = "GDCM 3.2.6 returns other samples for a colour image of 16 or 32 bits allocated, its bytes in the wrong places (65535 comes out as 255 or 65280, seen on a 16-bit one); the 8-bit colour images agree, and DCMTK's decoder and ours agree on this one" }
+
+[decoded."pydicom/rtdose_rle_1frame.dcm"]
+gdcm = { outcome = "refuses", why = "GDCM 3.2.6 aborts on it, an uncaught gdcm::Exception from gdcmAttribute.h, a failed assertion while it reads the data set (its 15-frame sibling decodes)" }
+
+[decoded."pydicom-data/liver_nonbyte_aligned_rle.dcm"]
+dcmtk = { outcome = "refuses", why = "dcmdrle decodes only images whose Bits Allocated is a multiple of 8 ('The RLE decoder only supports images where BitsAllocated is a multiple of 8'); this one has 1" }
+gdcm = { outcome = "refuses", why = "GDCM 3.2.6 aborts on it, an uncaught gdcm::Exception from gdcmRLECodec.cxx that asserts Bits Allocated is 8, 16 or 32; this one has 1" }
+
+[decoded."pydicom-data/liver_rle.dcm"]
+dcmtk = { outcome = "refuses", why = "dcmdrle decodes only images whose Bits Allocated is a multiple of 8 ('The RLE decoder only supports images where BitsAllocated is a multiple of 8'); this one has 1" }
+gdcm = { outcome = "refuses", why = "GDCM 3.2.6 aborts on it, an uncaught gdcm::Exception from gdcmRLECodec.cxx that asserts Bits Allocated is 8, 16 or 32; this one has 1" }

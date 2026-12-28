@@ -42,7 +42,13 @@
 //!   `target/interop`), and has DCMTK
 //!   (`dcmftest`, `dcmdump`) and pydicom (`interop.py`, with `$PYTHON`) read each at the end of
 //!   the run; a rejection fails the run unless the output's original gets it too, or a tracked
-//!   exemption covers it (see `interop`).
+//!   exemption covers it (see `interop`). It also decodes every frame of each encapsulated image
+//!   the library has a decoder for, and compares the samples with DCMTK's and GDCM's decoders
+//!   (`dcmdrle` beside `$DCMTK_DCMDUMP`, and `gdcm_decode.py` with `python-gdcm` in `$PYTHON`),
+//!   within the tolerance of the manifest's `decoded_tolerance` for the transfer syntax, exact for a
+//!   lossless one, a difference or a refusal stated by the file's `[decoded]` table (REQ-CODEC-0004,
+//!   REQ-CODEC-0005; see `pixel_parity`); without the peers it says so and is skipped, but fails
+//!   where `CI` is set.
 //!   `--dciodvfy` also compares the value-format and enumerated-value findings of the validator
 //!   with those of dicom3tools' dciodvfy (`$DCIODVFY`, else `dciodvfy` on the PATH; skipped with
 //!   a message where it does not start), element by element, every disagreement explained by an
@@ -87,6 +93,7 @@ mod local;
 mod manifest;
 mod net;
 mod parity;
+mod pixel_parity;
 mod pixels;
 mod raw_dump;
 mod recover;
@@ -217,13 +224,14 @@ impl Cli {
 }
 
 /// The checks `--only` selects among.
-pub const CHECKS: [&str; 13] = [
+pub const CHECKS: [&str; 14] = [
     "parse",
     "recover",
     "edit",
     "deid",
     "fileset",
     "pixels",
+    "decoded",
     "json",
     "roundtrip",
     "transcode",
@@ -388,13 +396,19 @@ fn main() -> ExitCode {
             }
         },
         Some("test") => {
-            let interop = cli.flag("--interop").then(|| Interop {
-                // Absolute: the readers run in it, and in the corpus cache.
-                dir: interop::absolute(
-                    &std::env::var_os("INTEROP_DIR")
-                        .map_or_else(|| root.join("target").join("interop"), PathBuf::from),
-                ),
-                tools: interop::Tools::from_env(&root),
+            let interop = cli.flag("--interop").then(|| {
+                let tools = interop::Tools::from_env(&root);
+                Interop {
+                    // Absolute: the readers run in it, and in the corpus cache.
+                    dir: interop::absolute(
+                        &std::env::var_os("INTEROP_DIR")
+                            .map_or_else(|| root.join("target").join("interop"), PathBuf::from),
+                    ),
+                    peers: pixel_parity::Peers::find(&tools, &root),
+                    tolerances: manifest.decoded_tolerance.clone(),
+                    expected: manifest.decoded.clone(),
+                    tools,
+                }
             });
             let options = TestOptions { interop, ..options };
             test(
@@ -514,6 +528,12 @@ impl TestOptions {
 struct Interop {
     dir: PathBuf,
     tools: interop::Tools,
+    /// The decoders the decoded frames are compared with (`pixel_parity`), or what is missing.
+    peers: Result<pixel_parity::Peers, String>,
+    /// `[decoded_tolerance]` of the manifest.
+    tolerances: std::collections::BTreeMap<String, manifest::Tolerance>,
+    /// `[decoded."<file id>"]` of the manifest.
+    expected: std::collections::BTreeMap<String, manifest::DecodedExpect>,
 }
 
 /// Everything the checks count over the files of a run.
@@ -526,6 +546,7 @@ pub struct State {
     structured: deid::Run,
     validated: validate::Run,
     pixels: pixels::Tally,
+    decoded_frames: pixel_parity::Tally,
     decoded: DecodedTally,
     dcm2json: Dcm2jsonTally,
     dciodvfy: dciodvfy::Tally,
@@ -566,6 +587,7 @@ impl Default for State {
             structured: deid::Run::clean_structured_content(),
             validated: validate::Run::default(),
             pixels: pixels::Tally::default(),
+            decoded_frames: pixel_parity::Tally::default(),
             decoded: DecodedTally::default(),
             dcm2json: Dcm2jsonTally::default(),
             dciodvfy: dciodvfy::Tally::default(),
@@ -705,6 +727,32 @@ pub fn check_entry(
             problems.extend(found);
         }
         state.step("pixel data", &problems, &mut mark, || {
+            Some(findings.describe())
+        });
+    }
+    if let Outcome::Parsed(file) = &outcome
+        && checks.has("decoded")
+        && let Some(Interop {
+            peers: Ok(peers),
+            tolerances,
+            expected,
+            ..
+        }) = &options.interop
+        && let Some(findings) = pixel_parity::run(
+            entry,
+            file,
+            path,
+            peers,
+            (tolerances, expected.get(&entry.id)),
+        )
+    {
+        state.decoded_frames.count(&findings);
+        if options.report {
+            lines.push(format!("DECODED\t{}\t{}", entry.id, findings.describe()));
+        } else {
+            problems.extend(findings.problems.iter().cloned());
+        }
+        state.step("decoded frames", &problems, &mut mark, || {
             Some(findings.describe())
         });
     }
@@ -850,6 +898,26 @@ fn test(
         },
         None => None,
     };
+    // The decoders of the comparison of decoded frames: a run that lacks them says so, and fails
+    // only where they are required (CI sets `CI`), as the gate skips the step without them.
+    let compares_decoded = checks.has("decoded");
+    if compares_decoded
+        && let Some(Interop {
+            peers: Err(missing),
+            ..
+        }) = &options.interop
+    {
+        if std::env::var_os("CI").is_some() {
+            failures.push((
+                "decoded frames".into(),
+                vec![format!(
+                    "the reference decoders are required here: {missing}"
+                )],
+            ));
+        } else {
+            println!("decoded frames: skipped, as {missing}");
+        }
+    }
     for entry in &entries {
         let path = fetch::cached(dir, &entry.sha256);
         let bytes = match std::fs::read(&path) {
@@ -902,6 +970,9 @@ fn test(
         if checks.has("pixels") {
             state.pixels.print();
         }
+        if matches!(&options.interop, Some(Interop { peers: Ok(_), .. })) && compares_decoded {
+            state.decoded_frames.print();
+        }
         if checks.has("dump") {
             state.raw.print();
         }
@@ -939,6 +1010,12 @@ fn test(
         let vacuous = state.raw.vacuous();
         if !vacuous.is_empty() {
             failures.push(("dcmkit dump --raw".into(), vacuous));
+        }
+        if matches!(&options.interop, Some(Interop { peers: Ok(_), .. })) && compares_decoded {
+            let vacuous = state.decoded_frames.vacuous();
+            if !vacuous.is_empty() {
+                failures.push(("decoded frames".into(), vacuous));
+            }
         }
         let stale = state.decoded.stale();
         if options.parity && !stale.is_empty() {

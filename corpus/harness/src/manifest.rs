@@ -21,6 +21,30 @@ pub struct Manifest {
     pub sources: BTreeMap<String, Source>,
     #[serde(rename = "file", default)]
     pub files: Vec<Entry>,
+    /// `[decoded_tolerance.RLELossless]` with `max_abs = 0` and `mse = 0.0`: how far the frames
+    /// the library decodes may be from those of DCMTK and GDCM, per transfer syntax, named by its
+    /// keyword (REQ-CODEC-0005; see `pixel_parity`). Exact for a lossless one. Absent: none,
+    /// and a run with `--interop` that compares an image of a syntax without one fails.
+    #[serde(default)]
+    pub decoded_tolerance: BTreeMap<String, Tolerance>,
+    /// `[decoded."pydicom/x.dcm"]` with `gdcm = { outcome = "refuses", why = "…" }`: where
+    /// comparing the decoded frames of the file's encapsulated image with those of DCMTK and GDCM
+    /// is known to find other than agreement within the transfer syntax's tolerance, by file id
+    /// (`pixel_parity`). Absent: both agree. A table of its own, not a key of `expect`, so that it
+    /// adds to no struct that the other checks build.
+    #[serde(default)]
+    pub decoded: BTreeMap<String, DecodedExpect>,
+}
+
+/// What `decoded_tolerance` allows for a transfer syntax: both bounds hold, over every frame of
+/// an image, with samples taken as the integers they are.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tolerance {
+    /// The largest absolute difference of a sample from the reference's.
+    pub max_abs: u64,
+    /// The mean of the squares of those differences.
+    pub mse: f64,
 }
 
 /// Where a set of files comes from, pinned to an immutable revision.
@@ -142,6 +166,56 @@ pub struct Expect {
     /// or decoded by the library, and each such image fails with this variant of
     /// `PixelDescriptionError`, `NativeFrameError` or `CodecError` (`pixels`). Absent: none fails.
     pub pixels: Option<PixelsExpect>,
+}
+
+/// `[decoded."<file id>"]`: where the decoded frames of an image are known not to agree with a
+/// peer's, or the peer or the library cannot decode it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecodedExpect {
+    /// DCMTK's decoder (`dcmdrle`, `dcmdjpeg`, `dcmdjpls`).
+    pub dcmtk: Option<PeerExpect>,
+    /// GDCM's decoder (`gdcmconv --raw`).
+    pub gdcm: Option<PeerExpect>,
+    /// The library's own decoder, where it cannot decode the image: no comparison is made.
+    pub ours: Option<PeerExpect>,
+}
+
+/// What one decoder does with an image where that is not agreement.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PeerExpect {
+    /// `"refuses"` (it fails, or exits with an error) or `"differs"` (its frames are beyond the
+    /// tolerance, or not of the layout of ours at all).
+    pub outcome: PeerOutcome,
+    /// Why, by what the decoder says or does, never identifying values.
+    pub why: String,
+    /// For `differs`, required: `"samples"` (decoded, beyond the tolerance) or `"layout"` (not
+    /// samples of the shape ours are). Absent for `refuses`.
+    pub nature: Option<Nature>,
+    /// For `differs` of `"samples"`, required: the largest absolute difference seen. A larger
+    /// one fails the run, so that a difference does not grow unnoticed.
+    pub max_abs: Option<u64>,
+}
+
+/// `nature` of a decoder that `differs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Nature {
+    /// It decodes samples of our shape, beyond the tolerance.
+    Samples,
+    /// Its output is not samples of the shape ours are.
+    Layout,
+}
+
+/// `outcome` of a `[decoded."<file id>"]` decoder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PeerOutcome {
+    /// The decoder fails on the image.
+    Refuses,
+    /// The decoder decodes the image to other samples than the library's.
+    Differs,
 }
 
 /// `expect.pixels`: the attributes of an image of the file describe no pixel data, or not all the
@@ -336,8 +410,58 @@ impl Manifest {
                 ));
             }
         }
+        // A lossless syntax decodes exactly, whatever a manifest would allow.
+        for syntax in crate::pixel_parity::SYNTAXES.iter().filter(|s| s.lossless) {
+            let keyword = dcmkit::dictionary::uid(syntax.uid).map(|entry| entry.keyword);
+            let allowed = keyword.and_then(|keyword| self.decoded_tolerance.get(keyword));
+            if let Some(allowed) = allowed
+                && (allowed.max_abs, allowed.mse) != (0, 0.0)
+            {
+                problems.push(format!(
+                    "decoded_tolerance.{}: a lossless transfer syntax is exact, max_abs = 0 and \
+                     mse = 0.0",
+                    keyword.unwrap_or_default()
+                ));
+            }
+        }
         let mut ids = BTreeSet::new();
         let mut hashes = BTreeMap::new();
+        for (id, expect) in &self.decoded {
+            if !self.files.iter().any(|entry| entry.id == *id) {
+                problems.push(format!("decoded.{id}: no such file"));
+            }
+            let peers = [
+                ("dcmtk", &expect.dcmtk),
+                ("gdcm", &expect.gdcm),
+                ("ours", &expect.ours),
+            ];
+            if peers.iter().all(|(_, peer)| peer.is_none()) {
+                problems.push(format!("decoded.{id}: names no decoder"));
+            }
+            for (name, peer) in peers {
+                let Some(peer) = peer else { continue };
+                if peer.why.trim().is_empty() {
+                    problems.push(format!("decoded.{id}.{name}: say why"));
+                }
+                let differs = peer.outcome == PeerOutcome::Differs;
+                if differs != peer.nature.is_some() {
+                    problems.push(format!(
+                        "decoded.{id}.{name}: `differs`, and only it, states its nature"
+                    ));
+                }
+                if (peer.nature == Some(Nature::Samples)) != peer.max_abs.is_some() {
+                    problems.push(format!(
+                        "decoded.{id}.{name}: a difference of samples, and only it, states \
+                         its max_abs"
+                    ));
+                }
+                if name == "ours" && peer.outcome != PeerOutcome::Refuses {
+                    problems.push(format!(
+                        "decoded.{id}.ours: the library's own decoder can only refuse"
+                    ));
+                }
+            }
+        }
         for entry in &self.files {
             let id = &entry.id;
             if !ids.insert(id.as_str()) {
@@ -528,8 +652,8 @@ pub fn is_sha256(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        Dcm2jsonExpect, DeidExpect, DumpExpect, FilesetExpect, JsonExpect, Manifest, ParseExpect,
-        PixelsExpect, ReadMode, RoundTripExpect, ValidateFalse,
+        Dcm2jsonExpect, DeidExpect, DumpExpect, FilesetExpect, JsonExpect, Manifest, Nature,
+        ParseExpect, PeerOutcome, PixelsExpect, ReadMode, RoundTripExpect, ValidateFalse,
     };
     use crate::deid::Refused;
     use crate::fileset;
@@ -601,6 +725,100 @@ expect = {{ parse = {{ error = "MissingMagic" }} }}
             }
         );
         assert_eq!(manifest.files[0].read, ReadMode::Part10, "the default");
+    }
+
+    // Covers: REQ-CODEC-0005
+    #[test]
+    fn reads_the_tolerances_and_what_a_decoder_is_known_to_do() {
+        let file = format!(
+            r#"
+[decoded_tolerance.RLELossless]
+max_abs = 0
+mse = 0.0
+
+[[file]]
+id = "s/rle.dcm"
+source = "s"
+path = "rle.dcm"
+sha256 = "{HASH_A}"
+class = "good"
+transfer_syntax = "RLELossless"
+expect = {{ parse = "ok" }}
+"#
+        );
+        let with = |decoded: &str| parse(&with_files(&format!("{file}{decoded}")));
+        let manifest = with(
+            r#"
+[decoded."s/rle.dcm"]
+gdcm = { outcome = "refuses", why = "aborts" }
+dcmtk = { outcome = "differs", nature = "samples", max_abs = 7, why = "other samples" }
+"#,
+        )
+        .expect("valid");
+        assert_eq!(manifest.decoded_tolerance["RLELossless"].max_abs, 0);
+        let expect = &manifest.decoded["s/rle.dcm"];
+        assert_eq!(
+            expect.gdcm.as_ref().map(|peer| peer.outcome),
+            Some(PeerOutcome::Refuses)
+        );
+        let dcmtk = expect.dcmtk.as_ref().expect("stated");
+        assert_eq!(
+            (dcmtk.nature, dcmtk.max_abs),
+            (Some(Nature::Samples), Some(7))
+        );
+        assert!(expect.ours.is_none());
+
+        for (decoded, problem) in [
+            (
+                "[decoded.\"s/other.dcm\"]\ngdcm = { outcome = \"refuses\", why = \"x\" }",
+                "no such file",
+            ),
+            ("[decoded.\"s/rle.dcm\"]", "names no decoder"),
+            (
+                "[decoded.\"s/rle.dcm\"]\ngdcm = { outcome = \"refuses\", why = \" \" }",
+                "say why",
+            ),
+            (
+                "[decoded.\"s/rle.dcm\"]\nours = { outcome = \"differs\", nature = \"layout\", why = \"x\" }",
+                "can only refuse",
+            ),
+            (
+                "[decoded.\"s/rle.dcm\"]\ngdcm = { outcome = \"differs\", why = \"x\" }",
+                "states its nature",
+            ),
+            (
+                "[decoded.\"s/rle.dcm\"]\ngdcm = { outcome = \"refuses\", nature = \"layout\", why = \"x\" }",
+                "states its nature",
+            ),
+            (
+                "[decoded.\"s/rle.dcm\"]\ngdcm = { outcome = \"differs\", nature = \"samples\", why = \"x\" }",
+                "states its max_abs",
+            ),
+            (
+                "[decoded.\"s/rle.dcm\"]\ngdcm = { outcome = \"differs\", nature = \"layout\", max_abs = 1, why = \"x\" }",
+                "states its max_abs",
+            ),
+        ] {
+            let error = with(decoded).expect_err(decoded);
+            assert!(error.contains(problem), "{decoded}: {error}");
+        }
+        // A lossless syntax has an exact tolerance, and only that.
+        let loose = parse(&with_files(
+            "[decoded_tolerance.RLELossless]\nmax_abs = 1\nmse = 0.0\n",
+        ))
+        .expect_err("RLE Lossless is lossless");
+        assert!(loose.contains("is exact"), "{loose}");
+        let loose = parse(&with_files(
+            "[decoded_tolerance.RLELossless]\nmax_abs = 0\nmse = 0.5\n",
+        ));
+        assert!(loose.is_err());
+        // Unknown keys and outcomes are errors, as everywhere in the manifest.
+        assert!(
+            with("[decoded.\"s/rle.dcm\"]\nzstd = { outcome = \"refuses\", why = \"x\" }").is_err()
+        );
+        assert!(
+            with("[decoded.\"s/rle.dcm\"]\ngdcm = { outcome = \"fails\", why = \"x\" }").is_err()
+        );
     }
 
     #[test]
