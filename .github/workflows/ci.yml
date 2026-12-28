@@ -200,7 +200,7 @@ jobs:
         with:
           path: ~/.cache/pip
           key: pip-interop-${{ hashFiles('corpus/interop-requirements.txt') }}
-      - name: Install pydicom and pynetdicom (pinned by hash)
+      - name: Install pydicom, pynetdicom and python-gdcm (pinned by hash)
         run: |
           python3 -m venv "$RUNNER_TEMP/interop-venv"
           "$RUNNER_TEMP/interop-venv/bin/python" -m pip install --require-hashes --only-binary :all: \
@@ -208,7 +208,10 @@ jobs:
           echo "PYTHON=$RUNNER_TEMP/interop-venv/bin/python" >> "$GITHUB_ENV"
       - run: cargo xtask corpus fetch
       # --parity compares `dcmkit dump`'s listing with dcmdump's, text as stored, and decoded
-      # with `dcmdump +U8`, and its DICOM JSON with dcm2json's (corpus/README.md).
+      # with `dcmdump +U8`, and its DICOM JSON with dcm2json's (corpus/README.md). --interop also
+      # compares the frames our codecs decode with those of DCMTK (dcmdrle, dcmdjpeg, dcmdjpls,
+      # from the build above) and GDCM (python-gdcm, in the venv above), which `CI` makes required
+      # here (#687).
       - run: cargo xtask corpus test --parity --interop
       # C-ECHO in both directions, with a rejection and an abort, against DCMTK and pynetdicom,
       # each side its own process under a timeout, whatever the corpus run did. Then C-STORE,

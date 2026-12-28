@@ -75,9 +75,23 @@ an immutable revision and records the publisher's terms. Each file has:
 | `expect.fileset` | public corpus only: absent — the file is filed in its source's File-set, or taken out as the same instance as a file before it; `{ refused = "MissingKey", why = "…" }` — the File-set builder refuses it with this `InstanceError` variant (`NoFileMeta`, `NoRecordType`, `MissingKey`, `Unread`, `Conflict`, `Directory`, `Read`), for the reason given, which describes the file's structure, never its values; only on a file that parses as a Part-10 file (see [File-sets](#file-sets)) |
 | `expect.pixels` | absent — every data set of the file that holds pixel data, at any depth, has a pixel description and, if native or in a transfer syntax the library has a decoder for, all its frames; `{ error = "Missing", why = "…" }` — one or more do not, each for this variant of `PixelDescriptionError` (`Missing`, `Unread`, `Value`, `SeveralPixelData`, `BitsAllocated`, `BitsStored`, `HighBit`, `SamplesPerPixel`, `TooLarge`, `NoNativeSize`), `NativeFrameError` (`Sequence`, `Truncated`) or `CodecError` (`Malformed`), for the reason given, which names the attributes at fault or the lengths; only on a file that parses (see [Pixel data](#pixel-data)) |
 
-`schema` at the top of the manifest is the version of these keys, 9 since `expect.pixels`; the
-harness reads that one only. A local collection's manifest written before needs the number changed,
-and the key on the files the check then names.
+Two top-level tables beside the entries state what the comparison of decoded frames with DCMTK's
+and GDCM's takes (under `--interop`, see [Decoded frames](#decoded-frames)):
+`[decoded_tolerance.<transfer syntax keyword>]`, each with `max_abs` and `mse`, how far the decoded
+samples may be from the reference decoders' for that transfer syntax; and
+`[decoded."<file id>"]`, with a key `dcmtk`, `gdcm` or `ours`, for a file whose image a decoder is
+known not to decode as the library does. Its value is `{ outcome = "refuses", why = "…" }` (the
+decoder fails; `ours` is the library's own decoder, for which nothing is compared), or
+`{ outcome = "differs", nature = "samples", max_abs = N, why = "…" }` (it decodes other samples,
+whose largest absolute difference seen is N, which may not grow), or
+`{ outcome = "differs", nature = "layout", why = "…" }` (its output is not samples of our shape).
+Absent: they agree within the tolerance. The tolerance of a lossless transfer syntax must be
+`max_abs = 0` and `mse = 0.0`; the manifest is refused otherwise.
+
+`schema` at the top of the manifest is the version of the `expect` keys, 9 since `expect.pixels`;
+the harness reads that one only. The two tables are optional additions that leave a manifest of
+schema 9 valid, so they did not bump it. A local collection's manifest written before
+`expect.pixels` needs the number changed, and the key on the files the check then names.
 
 Rules the harness enforces on the manifest itself: unknown keys are errors; a `good` file that fails
 to parse must reference the issue tracking it; every skip says why; a `read = "raw"` file has no
@@ -112,7 +126,8 @@ good file's Pixel Data must read as fragments.
 `--only parse,json` runs only the named checks, in both modes, for example to repeat the one a fault
 was found by. The checks are `parse` (the parse expectation, the transfer syntax, the fragments),
 `recover` (recovering reads of damaged copies), `edit`, `deid`, `fileset`, `pixels` (the pixel
-descriptions, the native frames and the decoded ones), `json` (the DICOM JSON Model trip and its `expect.json`),
+descriptions, the native frames and the decoded ones), `decoded` (with `--interop`, the decoded
+frames against DCMTK's and GDCM's), `json` (the DICOM JSON Model trip and its `expect.json`),
 `roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump --raw`, and with `--parity` the listing
 against `dcmdump`), `dcm2json` (with `--parity`) and `dciodvfy` (with `--dciodvfy`). A run of fewer
 than all of them reports only those, and does not make the findings about the corpus as a whole (a
@@ -471,7 +486,8 @@ decoder for the transfer syntax of the file, they are decoded, with `dcmkit::cod
 - Every frame of an encapsulated image with a decoder is decoded from both reads, with the codecs of
   `CodecRegistry::new()`, and must be equal, its description and what it contradicts in the
   attributes included. What it contradicts is listed in the output and does not fail the run. The
-  pixels are not compared with another toolkit's here.
+  pixels are compared with DCMTK's and GDCM's under `--interop` ([Decoded
+  frames](#decoded-frames)).
 - In the public corpus one file is stated `Malformed`: an RLE image that lacks its last pixel.
 - A run over the whole corpus fails that meets no image with a description, none that fails, no
   native one left unread, none of those in big-endian words, no frame that starts within a byte, no
@@ -578,10 +594,53 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   and those with warnings. `--report` lists each as an `INTEROP` line and never fails.
 - **Tools:** DCMTK as for `--parity` — `$DCMTK_DCMDUMP`, else `dcmdump` on the PATH — and
   `dcmftest` from `$DCMTK_DCMFTEST`, else beside `$DCMTK_DCMDUMP`, else on the PATH. Python from
-  `$PYTHON`, else `python3` or `python`, with pydicom 3.0.2 as CI pins it:
+  `$PYTHON`, else `python3` or `python`, with pydicom 3.0.2 as CI pins it, and python-gdcm 3.2.6
+  for the [decoded frames](#decoded-frames):
   `pip install --require-hashes --only-binary :all: -r corpus/interop-requirements.txt`, in a
-  virtual environment. `cargo xtask check` passes `--interop` when it finds both.
+  virtual environment. `cargo xtask check` passes `--interop` when it finds DCMTK's `dcmftest` and
+  pydicom; the decoded frames also need DCMTK's decoders beside `dcmdump` and GDCM, and are skipped,
+  named, without them.
 - **CI** runs it in every run of the `corpus` job (`.github/workflows/ci.yml`).
+
+### Decoded frames
+
+`--interop` also compares the frames the library decodes with those of DCMTK's and GDCM's decoders
+(#687; REQ-CODEC-0004, REQ-CODEC-0005, ADR 0008 decision 6), `harness/src/pixel_parity.rs`:
+
+- **What:** every encapsulated image of the corpus, the file's own Pixel Data (not an icon in a
+  sequence), that the library has a decoder for, every frame of it. The samples are compared as
+  integers, whatever the layout of the colour planes: the largest absolute difference and the mean
+  of the squares of the differences, over all frames, must be within the tolerance
+  `[decoded_tolerance.<keyword>]` of the manifest states for the transfer syntax, which is exact
+  (0, 0) for a lossless one.
+- **The library's side** decodes with `pixel_parity::registry()`, the codecs of the library but RLE
+  Lossless filling what a frame lacks (`RleLossless::with_missing_filled`): one corpus file lacks
+  its last byte, and the library refuses it by default.
+- **The peers:** DCMTK with the decoder of the transfer syntax's row in `pixel_parity::SYNTAXES`
+  (`dcmdrle` for RLE Lossless, colour conversion off; `dcmdjpeg` and `dcmdjpls` later), beside
+  `$DCMTK_DCMDUMP`, to an Explicit VR Little Endian file whose Pixel Data is read back; GDCM with
+  [`harness/gdcm_decode.py`](harness/gdcm_decode.py), the `python-gdcm` wheel in the Python of
+  `$PYTHON`, which changes the transfer syntax to Explicit VR Little Endian as `gdcmconv --raw`
+  does and writes the bytes. Adding a codec adds its row, its tolerance, and, where the
+  comparison needs it, its settings in `registry()`.
+- **Outcome:** an image whose samples are beyond the tolerance, a peer that refuses it, or an
+  image the library cannot decode fails the run, unless the file's `[decoded."<file id>"]` table
+  states exactly that (`outcome = "differs"`, `"refuses"`) with its reason. A difference is stated
+  with its nature (`samples` or `layout`) and, for samples, the largest difference seen: another
+  nature or a larger difference fails. A statement that no longer holds fails the run until it is
+  removed, so that a fix of the library or of a peer is noticed. An image one peer cannot decode
+  is compared with the other; one that neither decodes states both. A transfer syntax with a
+  decoder and no row in `SYNTAXES` or no tolerance fails the run. A run over the whole corpus
+  that compares no image fails it.
+- **In the public corpus** the 44 RLE Lossless files are exact against DCMTK but for two 1-bit
+  images, which `dcmdrle` refuses, and exact against GDCM but for those two, which it aborts on,
+  one more it aborts on (a 32-bit dose image of a single frame), and four colour images of 16 and
+  32 bits allocated, whose samples GDCM returns with their bytes in the wrong places. The file
+  that lacks its last byte is exact against both, with the library filling it.
+- **Needs:** DCMTK's `dcmdrle` beside `dcmdump`, and a Python that imports `gdcm`. Without them
+  `--interop` runs the rest and prints that the comparison is skipped; where `CI` is set, as it is
+  in GitHub Actions, that fails the run. The step is part of `corpus test --parity --interop`, run
+  by the `corpus` job in every run.
 
 ## Network interoperability
 
