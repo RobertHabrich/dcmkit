@@ -15,6 +15,11 @@
 //!   that `dcmdump`, DCMTK's `dcmftest` beside it (or `DCMTK_DCMFTEST`), and a Python that imports
 //!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on every run; this gate whenever
 //!   the tools are there;
+//! - comparing the frames the library decodes with DCMTK's and GDCM's (`--interop`, #687) needs,
+//!   besides that, DCMTK's `dcmdrle` (and the decoders later codecs add) beside `dcmdump`, and the same
+//!   Python importing `gdcm`, the `python-gdcm` wheel of `corpus/interop-requirements.txt`;
+//!   without them the rest of `--interop` runs and the comparison is skipped, named, where CI
+//!   (`CI` set) fails it;
 //! - C-ECHO between `dcmkit echo` and `dcmkit listen` and other toolkits, and `dcmkit probe`
 //!   against their SCPs (`cargo xtask corpus net`, which needs no corpus file for these) needs
 //!   DCMTK's `echoscu`, `storescp` and `dcmrecv`
@@ -233,6 +238,13 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
                  (PYTHON, else python3 or python)",
             );
         }
+        if interop && !machine.has(Need::DecodedPeers) {
+            gate.skip(
+                "the frames the library decodes against DCMTK's and GDCM's: needs DCMTK's dcmdrle \
+                 beside dcmdump, and a Python that imports gdcm (PYTHON, else python3 or python; \
+                 corpus/interop-requirements.txt)",
+            );
+        }
         if !dciodvfy {
             gate.skip(
                 "the validator's findings against dicom3tools' dciodvfy: needs DCIODVFY, or \
@@ -387,6 +399,9 @@ enum Need {
     /// DCMTK's `dcmftest`, named in `DCMTK_DCMFTEST` or beside `dcmdump`, and a Python that
     /// imports pydicom.
     Interop,
+    /// What the comparison of decoded frames adds to `Interop`: DCMTK's `dcmdrle` beside
+    /// `dcmdump` (and the decoders later codecs add), and a Python that imports `gdcm`.
+    DecodedPeers,
     /// dicom3tools' `dciodvfy`, named in `DCIODVFY` or on the PATH.
     Dciodvfy,
     /// DCMTK's `echoscu`, `storescp` and `dcmrecv`: named in `DCMTK_ECHOSCU`, `DCMTK_STORESCP`
@@ -438,6 +453,10 @@ impl Machine for Local<'_> {
             Need::CorpusCache => corpus_dir(self.root).is_dir(),
             Need::Dcmtk => std::env::var_os("DCMTK_DCMDUMP").is_some() && has_dcm2json(),
             Need::Interop => has_dcmftest() && imports("pydicom"),
+            Need::DecodedPeers => {
+                beside_dcmdump("dcmdrle").is_some_and(|dcmdrle| dcmdrle.is_file())
+                    && imports("gdcm")
+            }
             Need::Dciodvfy => has_dciodvfy(),
             Need::NetDcmtk => {
                 has_net_tool("DCMTK_ECHOSCU", "echoscu")
@@ -768,6 +787,7 @@ mod tests {
             Need::CorpusCache,
             Need::Dcmtk,
             Need::Interop,
+            Need::DecodedPeers,
             Need::Dciodvfy,
             Need::NetDcmtk,
             Need::NetPynetdicom,
@@ -851,6 +871,18 @@ mod tests {
         );
         assert!(
             gate.skipped.iter().any(|s| s.contains("DCIODVFY")),
+            "{:?}",
+            gate.skipped
+        );
+
+        // The readers without the decoders of the frame comparison: read, and the comparison named.
+        let mut machine = Fake::with(&[Need::CorpusCache, Need::Dcmtk, Need::Interop]);
+        let mut gate = Gate::default();
+        steps(&root, &mut machine, &mut gate).expect("every step passes");
+        let both = Task::Corpus(vec!["test".into(), "--parity".into(), "--interop".into()]);
+        assert_eq!(machine.ran.last(), Some(&both));
+        assert!(
+            gate.skipped.iter().any(|s| s.contains("gdcm")),
             "{:?}",
             gate.skipped
         );
