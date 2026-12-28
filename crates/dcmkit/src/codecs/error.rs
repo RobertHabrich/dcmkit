@@ -459,9 +459,17 @@ pub enum ImageFrameError {
     },
 
     /// The pixel data was left unread, and [`ImageFrames::get`](crate::codecs::ImageFrames::get)
-    /// does not read it: [`ImageFrames::load`](crate::codecs::ImageFrames::load) does.
-    #[error("the pixel data was left unread; use `load`")]
+    /// and [`compressed`](crate::codecs::ImageFrames::compressed) do not read it:
+    /// [`load`](crate::codecs::ImageFrames::load) and
+    /// [`load_compressed`](crate::codecs::ImageFrames::load_compressed) do.
+    #[error("the pixel data was left unread; use `load`, or `load_compressed`")]
     Deferred,
+
+    /// The pixel data is native, so no frame of it is there compressed. For
+    /// [`ImageFrames::compressed`](crate::codecs::ImageFrames::compressed) and
+    /// [`load_compressed`](crate::codecs::ImageFrames::load_compressed) alone.
+    #[error("the pixel data is native, not compressed; `get` and `load` give its frames")]
+    NotCompressed,
 
     /// There is no frame of this index.
     #[error("there is no frame {index}, counted from 0, among {number_of_frames}")]
@@ -477,8 +485,9 @@ pub enum ImageFrameError {
     #[error("the pixel data cannot be read from its source: {0}")]
     Read(#[source] io::Error),
 
-    /// The compressed frame was not decoded.
-    #[error("frame {index}, counted from 0, cannot be decoded: {source}")]
+    /// The compressed frame was not decoded, or is over the limit for compressed ones, which holds
+    /// where it is given as stored too.
+    #[error("frame {index}, counted from 0, cannot be given: {source}")]
     Codec {
         /// The index of the frame, counted from 0.
         index: usize,
