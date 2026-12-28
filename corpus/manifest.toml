@@ -2626,7 +2626,7 @@ path = "ALOKA_SSD-8-MONO2-RLE-SQ.dcm"
 sha256 = "f1bb7f705d7446054cd82b01392bc36792b3e0e743da78722381ee63b324543b"
 class = "good"
 transfer_syntax = "RLELossless"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", pixels = { error = "Malformed", why = "The RLE codestream ends one byte early: its one segment decodes to 255359 bytes, not the 255360 of Rows by Columns, so the last pixel is missing (PS3.5 Annex G.3.2)" } }
 
 [[file]]
 id = "gdcm/AMIInvalidPrivateDefinedLengthSQasUN.dcm"
