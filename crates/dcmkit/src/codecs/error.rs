@@ -602,6 +602,44 @@ pub enum SampleError {
     },
 }
 
+/// Why [`to_rgb`](crate::codecs::to_rgb) gives no RGB for a frame.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ColorError {
+    /// The samples of the frame cannot be read by its description, as when it has the wrong length.
+    #[error(transparent)]
+    Samples(#[from] SampleError),
+
+    /// The frame is not `RGB`, `YBR_FULL` or `YBR_FULL_422`. For a `PALETTE COLOR` one, the lookup
+    /// tables of the data set would be needed, a grayscale one has no color, and of the others, some
+    /// are never native (PS3.5 §8.2) and some are retired or not defined.
+    #[error(
+        "{} {photometric_interpretation} is not converted to RGB",
+        Named(tags::PHOTOMETRIC_INTERPRETATION)
+    )]
+    PhotometricInterpretation {
+        /// Photometric Interpretation.
+        photometric_interpretation: PhotometricInterpretation,
+    },
+
+    /// The samples of a frame in YCbCr are not unsigned integers of up to 16 bits in cells of whole
+    /// bytes. PS3.3 §C.7.6.3.1.2 defines the conversion for unsigned samples only, of 8 bits; for
+    /// others up to 16 bits the value without color, half the range, is clear by analogy.
+    #[error(
+        "YCbCr is converted to RGB for unsigned integers of up to 16 bits in cells of whole bytes; \
+         here, a cell of {bits_allocated} bits has one {}",
+        sample_kind(*sample_type, *bits_stored)
+    )]
+    Cell {
+        /// What the samples are.
+        sample_type: SampleType,
+        /// Bits Allocated (0028,0100).
+        bits_allocated: u16,
+        /// Bits Stored (0028,0101).
+        bits_stored: u16,
+    },
+}
+
 /// A kind of sample, for a message.
 fn sample_kind(sample_type: SampleType, bits_stored: u16) -> String {
     match sample_type {

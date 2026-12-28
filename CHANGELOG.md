@@ -112,6 +112,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   is one. Images of encoders that write 16 bits too many after the code for a difference of 32768
   are decoded where the fault shows, and it is reported as a `Contradiction`. For an image whose codestream ends too early, register
   `JpegDecoder::new().with_missing_filled(true)` (#689).
+- **codecs:** `to_rgb` converts the bytes of a `YBR_FULL` or `YBR_FULL_422` frame, native or decoded,
+  to RGB, color-by-pixel, by the equations of PS3.3 §C.7.6.3.1.2, for up to 16 bits a sample. It
+  returns the `PixelDescription` of the result with it, and an `RGB` frame as it is, without a copy.
+  For any other Photometric Interpretation it is a `ColorError` (#690).
 - **deid:** `PixelDataDeclaration::of` tells which images to look at, since the library does not look
   at pixel data: whether a data set holds any, and what it declares of burned-in annotation
   (0028,0301) and of recognizable visual features (0028,0302): `Some(true)` for `YES`,
