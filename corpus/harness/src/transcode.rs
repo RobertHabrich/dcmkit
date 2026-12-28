@@ -222,7 +222,7 @@ fn trip(
 
     right_group_lengths(source, &back).map_err(|why| format!("back: {why}"))?;
     let read_back = read_file(&back).map_err(|e| format!("reading back: {e}"))?;
-    // Back out of Implicit VR, where the VRs were lost, a transcode refines them again.
+    // Back out of Implicit VR, where the VRs were lost, a transcode refines those of long values.
     same_values(&file.dataset, &read_back.dataset, Vrs::FromImplicit, "")
         .map_err(|why| format!("back: {why}"))?;
     let there_again = transcode(&read_back, target, options)
@@ -526,29 +526,30 @@ fn declared(value: &[u8]) -> u32 {
 enum Vrs {
     /// No VR changes.
     Same,
-    /// A VR may become what a reader assigns without one: [`implicit_vr`].
+    /// A VR may become what a reader assigns without one: [`implicit_vr`], or SS for a dictionary
+    /// `US or SS` ([`may_select_ss`]).
     LostToImplicit,
-    /// That, or one of the refinements of a transcode out of Implicit VR: SS by the nearest
-    /// enclosing Pixel Representation for a dictionary `US or SS`, and, for a value over 65534
-    /// bytes, the VR a multi-VR entry lists with a long length form, or UN where the entry lists
+    /// That, or one of the refinements of a transcode out of Implicit VR for a value over 65534
+    /// bytes: the VR a multi-VR entry lists with a long length form, or UN where the entry lists
     /// none (PS3.5 §6.2.2).
     FromImplicit,
 }
 
 impl Vrs {
-    /// Whether a value of `length` bytes under `tag` may go from VR `from` to VR `to`, `signed`
-    /// saying whether the nearest enclosing Pixel Representation is 1.
-    fn allow(self, tag: Tag, from: Vr, to: Vr, length: usize, signed: bool) -> bool {
+    /// Whether a value of `length` bytes under `tag` may go from VR `from` to VR `to`, in a data
+    /// set `around` says this of.
+    fn allow(self, tag: Tag, from: Vr, to: Vr, length: usize, around: Around) -> bool {
         if from == to {
             return true;
         }
         match self {
             Vrs::Same => false,
-            Vrs::LostToImplicit => to == implicit_vr(tag),
+            Vrs::LostToImplicit => {
+                to == implicit_vr(tag) || (to == Vr::Ss && may_select_ss(tag, around))
+            }
             Vrs::FromImplicit => {
-                to == implicit_vr(tag)
+                Vrs::LostToImplicit.allow(tag, from, to, length, around)
                     || match dcmkit::dictionary::get(tag).map(|entry| entry.vrs) {
-                        Some([Vr::Us, Vr::Ss]) if to == Vr::Ss => signed,
                         Some(_) if length <= 65534 => false,
                         Some(vrs) => {
                             if vrs.iter().any(|&vr| uses_long_length_form(vr)) {
@@ -564,6 +565,31 @@ impl Vrs {
     }
 }
 
+/// What selects US or SS in a data set or item.
+#[derive(Debug, Clone, Copy, Default)]
+struct Around {
+    /// Whether the nearest Pixel Representation, its own or that of one around it, is 1.
+    signed: bool,
+    /// The sequence it is an item of.
+    sequence: Option<Tag>,
+}
+
+/// Whether the reader may give the element `tag` SS without a VR to read (REQ-PARSE-0019): its
+/// dictionary entry is `US or SS`, and the nearest Pixel Representation is 1, or PS3.3 has other
+/// rules for it as well, which are not checked here: the LUT Descriptor of a VOI LUT
+/// (§C.11.2.1.1), and Real World Value First and Last Value Mapped (§C.7.6.16.2.11.1.2).
+fn may_select_ss(tag: Tag, around: Around) -> bool {
+    let otherwise = match tag {
+        tags::LUT_DESCRIPTOR => around.sequence == Some(tags::VOILUT_SEQUENCE),
+        tags::REAL_WORLD_VALUE_FIRST_VALUE_MAPPED | tags::REAL_WORLD_VALUE_LAST_VALUE_MAPPED => {
+            true
+        }
+        _ => false,
+    };
+    dcmkit::dictionary::get(tag).is_some_and(|entry| entry.vrs == [Vr::Us, Vr::Ss])
+        && (around.signed || otherwise)
+}
+
 /// Checks that `theirs` and `ours` hold the same tags in the same order, and the same value bytes
 /// at every depth, a Group Length's value not counted: it describes the encoding; and that a VR
 /// changed only as `vrs` allows.
@@ -573,24 +599,23 @@ fn same_values(
     vrs: Vrs,
     path: &str,
 ) -> Result<(), String> {
-    same_values_under(theirs, ours, vrs, path, false)
+    same_values_under(theirs, ours, vrs, path, Around::default())
 }
 
-/// [`same_values`], `signed` saying whether a data set around these says Pixel Representation 1.
+/// [`same_values`], `around` saying what the data sets around these select.
 fn same_values_under(
     theirs: &Dataset<'_>,
     ours: &Dataset<'_>,
     vrs: Vrs,
     path: &str,
-    signed: bool,
+    mut around: Around,
 ) -> Result<(), String> {
     let representation = ours
         .get(tags::PIXEL_REPRESENTATION)
         .and_then(DataElement::value_bytes);
-    let signed = match representation {
-        Some([low, high, ..]) => u16::from_le_bytes([*low, *high]) == 1,
-        _ => signed,
-    };
+    if let Some([low, high, ..]) = representation {
+        around.signed = u16::from_le_bytes([*low, *high]) == 1;
+    }
     let mut mine = ours.iter();
     for element in theirs {
         let path = format!("{path}{}", element.tag);
@@ -601,14 +626,14 @@ fn same_values_under(
             return Err(format!("{path} became {}", other.tag));
         }
         let length = other.value_bytes().map_or(0, <[u8]>::len);
-        if !vrs.allow(element.tag, element.vr, other.vr, length, signed) {
+        if !vrs.allow(element.tag, element.vr, other.vr, length, around) {
             return Err(format!(
                 "{path}: VR {} became {}, which {vrs:?} does not allow",
                 element.vr.code(),
                 other.vr.code()
             ));
         }
-        same_value(element, other, vrs, &path, signed)?;
+        same_value(element, other, vrs, &path, around)?;
     }
     match mine.next() {
         Some(extra) => Err(format!("{path}{} was added", extra.tag)),
@@ -621,8 +646,9 @@ fn same_value(
     ours: &DataElement<'_>,
     vrs: Vrs,
     path: &str,
-    signed: bool,
+    mut around: Around,
 ) -> Result<(), String> {
+    around.sequence = Some(theirs.tag);
     match (&theirs.value, &ours.value) {
         (Value::Bytes(a), Value::Bytes(b)) if a == b || theirs.tag.is_group_length() => Ok(()),
         (Value::Bytes(a), Value::Bytes(b)) => Err(format!(
@@ -635,7 +661,7 @@ fn same_value(
         }
         (Value::Sequence(a), Value::Sequence(b)) => {
             a.iter().zip(b).enumerate().try_for_each(|(i, (a, b))| {
-                same_values_under(a, b, vrs, &format!("{path}[{i}]"), signed)
+                same_values_under(a, b, vrs, &format!("{path}[{i}]"), around)
             })
         }
         _ => Err(format!("{path}: the kind of value changed")),
@@ -982,6 +1008,30 @@ mod tests {
         let us = set_of(vec![smallest(Vr::Us)]);
         assert!(same_values(&ss, &us, lost, "").is_ok());
         assert!(same_values(&us, &ss, lost, "").is_err(), "not a reader's");
+        // But by a Pixel Representation of 1, or for an attribute PS3.3 has other rules for.
+        let signed_set = |vr| set_of(vec![smallest(vr), signed()]);
+        assert!(same_values(&signed_set(Vr::Us), &signed_set(Vr::Ss), lost, "").is_ok());
+        let lut_of = |sequence, vr| {
+            let descriptor = DataElement::bytes(tags::LUT_DESCRIPTOR, vr, vec![0; 6]);
+            let item = set_of(vec![descriptor]);
+            set_of(vec![DataElement::sequence(sequence, vec![item])])
+        };
+        let lut = |vr| lut_of(tags::VOILUT_SEQUENCE, vr);
+        for vrs in [lost, refined] {
+            assert!(same_values(&lut(Vr::Us), &lut(Vr::Ss), vrs, "").is_ok());
+            assert!(same_values(&lut(Vr::Us), &lut(Vr::Sl), vrs, "").is_err());
+        }
+        assert!(same_values(&lut(Vr::Us), &lut(Vr::Ss), Vrs::Same, "").is_err());
+        for sequence in [tags::MODALITY_LUT_SEQUENCE, tags::PRESENTATION_LUT_SEQUENCE] {
+            let (us, ss) = (lut_of(sequence, Vr::Us), lut_of(sequence, Vr::Ss));
+            assert!(same_values(&us, &ss, refined, "").is_err(), "{sequence}");
+        }
+        let gray = |vr| {
+            let value = vec![1, 2];
+            let gray = DataElement::bytes(tags::GRAY_LOOKUP_TABLE_DATA, vr, value);
+            set_of(vec![gray, signed()])
+        };
+        assert!(same_values(&gray(Vr::Us), &gray(Vr::Ss), refined, "").is_err());
 
         // SS: only by a Pixel Representation of 1, the nearest first.
         let with = |representation: Option<u16>, vr| {

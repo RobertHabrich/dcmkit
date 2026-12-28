@@ -20,7 +20,7 @@ use dcmkit::object::json::Json;
 use dcmkit::object::{DataElement, Dataset, DicomFile, Origin, Value};
 use serde_json::{Map, Number, Value as JsonValue};
 
-use crate::parity::Corrections;
+use crate::parity::{Corrections, both_go_by_pixel_representation};
 use crate::{interop, recover};
 
 /// DCMTK's `dcm2json`: `$DCMTK_DCM2JSON`, else the one beside `$DCMTK_DCMDUMP` where there is
@@ -558,6 +558,11 @@ fn same_attribute(
     let listed = dcmkit::dictionary::get(tag)
         .is_some_and(|entry| entry.vrs.contains(&our_vr) && entry.vrs.contains(&their_vr));
     if !rules.implicit_vr || !listed {
+        return Ok(false);
+    }
+    // Rule: "US or SS" may differ one way only. dcm2json writes one it has not decided as US, so its
+    // US tells nothing, but its SS is by Pixel Representation, as ours is to be.
+    if their_vr == Vr::Ss && both_go_by_pixel_representation(tag) {
         return Ok(false);
     }
     Ok(match (value_field(our_vr, &a), value_field(their_vr, &b)) {
@@ -1227,12 +1232,21 @@ mod tests {
 
     #[test]
     fn an_element_of_several_dictionary_vrs_is_compared_by_its_bytes() {
-        // (0028,0106) is "US or SS".
+        // (0028,0106) is "US or SS": SS to us, and not decided by dcm2json.
         implicit_rule(
-            r#"{"00280106":{"vr":"US","Value":[65535]}}"#,
             r#"{"00280106":{"vr":"SS","Value":[-1]}}"#,
-            r#"{"00280106":{"vr":"SS","Value":[-2]}}"#,
+            r#"{"00280106":{"vr":"US","Value":[65535]}}"#,
+            r#"{"00280106":{"vr":"US","Value":[65534]}}"#,
         );
+        // The other way round, it is decided, and we are wrong; but for a rule of PS3.3's own, as
+        // for LUT Descriptor.
+        for (tag, same) in [("00280106", false), ("00283002", true)] {
+            let compared = cmp_implicit(
+                &format!(r#"{{"{tag}":{{"vr":"US","Value":[65535]}}}}"#),
+                &format!(r#"{{"{tag}":{{"vr":"SS","Value":[-1]}}}}"#),
+            );
+            assert_eq!(compared.is_ok(), same, "{tag}");
+        }
         // (0028,3006) LUT Data is "US or OW": numbers against InlineBinary.
         implicit_rule(
             r#"{"00283010":{"vr":"SQ","Value":[{"00283006":{"vr":"US","Value":[1,258]}}]}}"#,
