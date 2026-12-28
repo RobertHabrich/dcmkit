@@ -1,9 +1,26 @@
-# pydicom for `cargo xtask corpus test --interop`, and pynetdicom for `cargo xtask corpus net`
-# (corpus/README.md, "Interoperability" and "Network interoperability"), each pinned with the
+# pydicom for `cargo xtask corpus test --interop`, pynetdicom for `cargo xtask corpus net`
+# (corpus/README.md, "Interoperability" and "Network interoperability"), and python-gdcm, GDCM's
+# decoders for the comparison of decoded frames (`gdcm_decode.py`, #687), each pinned with the
 # SHA-256 of its wheel from PyPI. pydicom has no required dependencies; pynetdicom needs pydicom
-# only (>=3, <4).
+# only (>=3, <4). python-gdcm has a wheel for each Python and platform, so it lists those of
+# CPython 3.12 (ubuntu-latest's python3), 3.13 and 3.14 on Linux x86-64, Windows x86-64 and macOS,
+# from which pip takes the one that fits; none for another Python is installed, as it installs
+# wheels only.
 # pip install --require-hashes --only-binary :all: -r corpus/interop-requirements.txt
 pydicom==3.0.2 \
     --hash=sha256:abf971a5440f84dbaf42c4b6758e30e62480902584f8b270b9a5d146e278a07b
 pynetdicom==3.0.4 \
     --hash=sha256:bc3f8869db4c90634336dfb02d7b6c249771e8b167e841254997a315d8e16f72
+python-gdcm==3.2.6 \
+    --hash=sha256:cd32d810ff1500fde0554ef06a2f46c6bcfcbf05fdb673c62dfd40eaf611fef4 \
+    --hash=sha256:ec91dd1a7bab0c235d3dcdfe0c7a4703a684a1e16cd8b092e609c4269565c76a \
+    --hash=sha256:512d0d903e12c5ad389939a257817bf182ce288431b3d474d62cb0c0833b8b56 \
+    --hash=sha256:3ad86fffde082e068a9ebef940be21079c5d80dae30787eaaccf822ecaac964d \
+    --hash=sha256:43517d1a7615319e5140c73b412ee903a612d90e91f9ead379b0ede15dc69a31 \
+    --hash=sha256:ec2912f4cf10e2a415141351d16c96a288a227450d4bc92fa89aef1c633c998e \
+    --hash=sha256:69c987d3f1b3a2a9936288f312f1ea2192e39fa6c0be28159b06a1906b8d56ed \
+    --hash=sha256:b2025a8a06a4363f25e4a8ebec8741d8ddf0376dc78f87b7b88b83f625a5f22f \
+    --hash=sha256:c0525c26c5ab59d4e93119d097ea44cb045af339bbd4ef4ee4a5edee260bf424 \
+    --hash=sha256:d514d840028c30786e729ba0946470612eee3854e1faf2ae767f6ee83c19aa6e \
+    --hash=sha256:aea109691afe754ae317909b9776a7547859bdb4340e512e5733eec16bf8b0ba \
+    --hash=sha256:9ea4e0d723137ae1af1d5283301b609c00087844906ef75efcfacaafe98f90e7
