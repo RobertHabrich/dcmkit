@@ -61,9 +61,27 @@ pub(super) fn check_native(frame: &[u8], description: &PixelDescription) -> Resu
     Ok(())
 }
 
-/// The length of `bytes`: `usize` is at most 64 bits on every target Rust supports.
+/// The length of `bytes`, as [`count`] gives it.
 pub(super) fn len(bytes: &[u8]) -> u64 {
-    u64::try_from(bytes.len()).unwrap_or(u64::MAX)
+    count(bytes.len())
+}
+
+/// `len` as errors and contradictions state it: `usize` is at most 64 bits on every target Rust
+/// supports.
+pub(super) fn count(len: usize) -> u64 {
+    u64::try_from(len).unwrap_or(u64::MAX)
+}
+
+/// `needed` bytes, if a value can have that many: at most `most`, which is `isize::MAX` on any
+/// target. A vector of more panics.
+pub(super) fn allocatable(needed: u64, most: usize) -> Result<usize, CodecError> {
+    usize::try_from(needed)
+        .ok()
+        .filter(|needed| *needed <= most)
+        .ok_or(CodecError::FrameTooLarge {
+            needed,
+            limit: count(most),
+        })
 }
 
 /// The bytes of the frame that decoding a codestream with this header gives, taking what the header

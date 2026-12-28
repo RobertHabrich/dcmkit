@@ -103,6 +103,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
   stored, and floating-point samples. What cannot be given is a `SampleError`, such as a type that is
   too narrow, or `YBR_FULL_422` with Planar Configuration 1, whose layout the standard does not
   define (#682).
+- **codecs:** JPEG Lossless is decoded, 1.2.840.10008.1.2.4.70 (first-order prediction, the usual
+  one) and 1.2.840.10008.1.2.4.57 (any predictor), by the codec `JpegDecoder` that every
+  `CodecRegistry` has: 2 to 16 bits a sample, one component or several, with restart intervals. A
+  frame is color-by-pixel. A codestream that is damaged is a `CodecError::Malformed`, and one of a
+  kind that is not decoded, such as another JPEG process or subsampled components, a
+  `CodecError::Unsupported`, both with a `JpegError` that says what, and at which byte where there
+  is one. Images of encoders that write 16 bits too many after the code for a difference of 32768
+  are decoded where the fault shows, and it is reported as a `Contradiction`. For an image whose codestream ends too early, register
+  `JpegDecoder::new().with_missing_filled(true)` (#689).
 - **deid:** `PixelDataDeclaration::of` tells which images to look at, since the library does not look
   at pixel data: whether a data set holds any, and what it declares of burned-in annotation
   (0028,0301) and of recognizable visual features (0028,0302): `Some(true)` for `YES`,
