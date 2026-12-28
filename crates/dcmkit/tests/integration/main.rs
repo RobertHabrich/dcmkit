@@ -11,6 +11,7 @@
 mod common;
 
 mod codecs {
+    mod color;
     mod description;
     mod frame_len;
     mod frame_starts;

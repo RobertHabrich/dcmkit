@@ -20,6 +20,8 @@
 //! [`ImageFrame::samples`], or [`FrameSamples::of`] for the bytes of any native frame, gives the
 //! samples of a frame as numbers, whatever the cells they are in, color by pixel or color by plane.
 //!
+//! [`to_rgb`] converts the bytes of a color frame in YCbCr, native or decoded, to RGB.
+//!
 //! # Examples
 //! ```
 //! use dcmkit::codecs::{PhotometricInterpretation, PixelDescription, PlanarConfiguration};
@@ -185,6 +187,7 @@
 //! ```
 
 mod codec;
+mod color;
 mod contradiction;
 mod decode;
 mod description;
@@ -202,11 +205,12 @@ mod uncompressed;
 pub use codec::{
     CodestreamHeader, Compression, DecodeLimits, DecodeRequest, Decoded, Decoder, Encoded, Encoder,
 };
+pub use color::to_rgb;
 pub use contradiction::Contradiction;
 pub use description::{PixelDescription, PlanarConfiguration, SampleType};
 pub use error::{
-    AttributeError, CodecError, ImageFrameError, NativeFrameError, PixelDescriptionError,
-    SampleError,
+    AttributeError, CodecError, ColorError, ImageFrameError, NativeFrameError,
+    PixelDescriptionError, SampleError,
 };
 pub use image::{ImageFrame, ImageFrames};
 pub use jpeg::{JpegDecoder, JpegError};

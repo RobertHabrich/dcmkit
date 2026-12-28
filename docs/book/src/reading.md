@@ -615,6 +615,45 @@ is made, and no rescale or window applied.
 The numbers can take much more memory than the frame, 64 times as much for pixels of 1 bit in an
 `f64`, and nothing limits that. `sample_count` says how many there are before any is read.
 
+A JPEG Baseline image, such as of ultrasound, is nearly always in YCbCr, and decoded it still is:
+`YBR_FULL` by its description. `to_rgb` converts the bytes of such a frame, compressed or not, and
+returns the description of the result, which `FrameSamples::of` takes. An `RGB` frame comes back as
+it is, without a copy; a grayscale one is a `ColorError`.
+
+```rust
+# use dcmkit::core::Vr;
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::object::{DataElement, Dataset};
+# let mut dataset = Dataset::new();
+# for (tag, value) in [
+#     (tags::SAMPLES_PER_PIXEL, 3),
+#     (tags::PLANAR_CONFIGURATION, 0),
+#     (tags::ROWS, 1),
+#     (tags::COLUMNS, 2),
+#     (tags::BITS_ALLOCATED, 8),
+#     (tags::BITS_STORED, 8),
+#     (tags::HIGH_BIT, 7),
+#     (tags::PIXEL_REPRESENTATION, 0),
+# ] {
+#     dataset.set_u16s(tag, &[value])?;
+# }
+# dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, "YBR_FULL")?;
+# let pixels = vec![255, 128, 128, 76, 85, 255];
+# dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, pixels));
+# let syntax = uids::EXPLICIT_VR_LITTLE_ENDIAN;
+use dcmkit::codecs::{CodecRegistry, ImageFrames, to_rgb};
+
+let codecs = CodecRegistry::new();
+let frames = ImageFrames::of(&dataset, syntax, &codecs)?;
+let frame = frames.get(0)?;
+
+// A white pixel and a red one.
+let (rgb, description) = to_rgb(frame.data(), frame.description())?;
+assert_eq!(*rgb, [255, 255, 255, 254, 0, 0]);
+assert_eq!(description.photometric_interpretation().as_str(), "RGB");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 ## Bounds on hostile input
 
 Reading never panics on malformed input, and checks every length against the input that remains
