@@ -110,6 +110,8 @@ Each release names the edition of the DICOM standard its tables are generated fr
   in any transfer syntax, where their value has at most 64 bytes: Pixel Representation, Bits Stored,
   and Rescale Intercept, Slope and Type, which select US or SS under Implicit VR. With a threshold
   below their length they were left unread (#139).
+- **parser:** `edit_file` accepts a replacement of VR US or SS for a `US or SS` element in Implicit VR,
+  whose header holds neither; it refused SS (#139).
 - **parser:** `transcode` and `transcode_dataset` convert an Implicit VR data set with a value longer
   than 65534 bytes to explicit VR where they refused it: a value whose VR has a 16-bit length there,
   such as a long list of US or DS, is written with VR UN, its bytes unchanged, as PS3.5 §6.2.2 says.
