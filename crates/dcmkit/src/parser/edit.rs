@@ -25,6 +25,7 @@ use crate::object::{DataElement, Dataset, FileMeta, Value};
 use crate::parser::error::{EncodingPart, ParseError, TokenError};
 use crate::parser::source::{SliceSource, Source};
 use crate::parser::token::{self, Token, Tokens};
+use crate::parser::us_or_ss::is_us_or_ss;
 use crate::parser::writer::{
     IllegalReason, WriteWarning, WriteWarningKind, Written, append_deflated, encode_dataset_at,
 };
@@ -104,7 +105,7 @@ impl<'a> Edit<'a> {
     ///
     /// The element's header stays as it is — tag, VR and the width of its length field — and only
     /// its length and value are written anew, where `element.vr` is the VR the element was read
-    /// with (for Implicit VR, the one the reader assigns, [`implicit_vr`]). A value equal to the
+    /// with (for Implicit VR, the one the dictionary gives, [`implicit_vr`]). A value equal to the
     /// one read leaves the element's bytes as they are; any other is encoded as the writer
     /// encodes it, padded to even length (PS3.5 §6.2, §7.1). Under Explicit VR, a plain value
     /// may come with another VR: the element is then written anew whole, its header included,
@@ -114,6 +115,10 @@ impl<'a> Edit<'a> {
     /// replacement of VR SQ, whose value is items, not bytes. A sequence can be replaced by
     /// another (an empty one, say), and encapsulated Pixel Data by other fragments; the length
     /// form of the element is kept.
+    ///
+    /// Under Implicit VR, an element the dictionary gives as `US or SS` takes a replacement of
+    /// either VR: the bytes are the same, and the element reads back with the one that the edited
+    /// data set selects (REQ-PARSE-0019).
     ///
     /// [`implicit_vr`]: crate::encoding::implicit_vr
     #[must_use]
@@ -204,7 +209,8 @@ pub enum EditError {
     },
 
     /// The replacement's VR is not the one the element was read with, and the header cannot
-    /// take another: under Implicit VR, for a sequence or encapsulated Pixel Data, or for a
+    /// take another: under Implicit VR (US and SS aside, where the dictionary gives both), for a
+    /// sequence or encapsulated Pixel Data, or for a
     /// replacement of VR SQ holding bytes.
     #[error("{path} was read with VR {read}, the replacement has VR {given}")]
     VrMismatch {
@@ -1712,7 +1718,8 @@ fn group_length_field(
 
 /// The patch that replaces `node` of `set` with `element`, or `None` if `element` holds the value
 /// read. The header stays; its length field and the value are written anew. Under Explicit VR, a
-/// plain value of another VR is written as a new element whole, header included.
+/// plain value of another VR is written as a new element whole, header included. Under Implicit VR,
+/// US and SS are the same VR for an element that may have either: the header holds none.
 fn replacement(
     bytes: &[u8],
     set: &Set,
@@ -1721,7 +1728,13 @@ fn replacement(
     path: &TagPath,
     depth: usize,
 ) -> Result<Option<Patch>, EditError> {
-    if element.vr != node.vr {
+    let either = |vr| matches!(vr, Vr::Us | Vr::Ss);
+    let same_header = element.vr == node.vr
+        || (!set.transfer_syntax.is_explicit_vr()
+            && either(node.vr)
+            && either(element.vr)
+            && is_us_or_ss(node.tag));
+    if !same_header {
         return rewritten(set, node, element, path).map(Some);
     }
     let transfer_syntax = set.transfer_syntax;

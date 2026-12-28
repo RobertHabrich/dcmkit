@@ -11,8 +11,9 @@ use dcmkit::object::json::Json;
 use dcmkit::object::listing::Listing;
 use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta, Value, ValueError};
 use dcmkit::parser::{
-    ReadOptions, Token, TokenReader, WriteOptions, encode_dataset, read_file, read_file_from,
-    read_file_recovering, read_file_with, transcode, transcode_dataset, write_file,
+    Edit, EditError, ReadOptions, TagPath, Token, TokenReader, WriteOptions, edit_file,
+    encode_dataset, read_file, read_file_from, read_file_recovering, read_file_with, transcode,
+    transcode_dataset, write_file,
 };
 use dcmkit::validate::{Rule, ValidateOptions, validate_with};
 use proptest::prelude::*;
@@ -1014,6 +1015,89 @@ fn a_file_transcoded_to_explicit_vr_has_the_vrs_the_validator_expects() {
         let plain = file_in(EXPLICIT, &set);
         assert_eq!(not_selected(&read(&plain)) > 0, value == 1, "{value}");
     }
+}
+
+#[test]
+fn an_edit_in_implicit_vr_takes_either_vr() {
+    // Covers: REQ-PARSE-0019, REQ-PARSE-0014
+    let padding = tags::PIXEL_PADDING_VALUE;
+    let set = set_of([
+        representation(1),
+        minus_one(padding),
+        us(tags::BITS_STORED, 12),
+    ]);
+    let file = file_in(IMPLICIT, &set);
+    let options = ReadOptions::new();
+    let edit = |file: &[u8], element: DataElement<'static>| {
+        edit_file(
+            file,
+            &[Edit::replace(TagPath::element(element.tag), element)],
+            &options,
+        )
+        .map(|written| written.bytes)
+    };
+
+    // The value read, put back; and another.
+    let as_read = read(&file).get(padding).expect("present").clone();
+    assert_eq!(as_read.vr, Vr::Ss);
+    assert_eq!(edit(&file, as_read.into_owned()), Ok(file.clone()));
+    let minus_two = (-2_i16).to_le_bytes();
+    let edited = edit(&file, bytes(padding, Vr::Ss, minus_two)).expect("edits");
+    assert_eq!(
+        edit(&file, bytes(padding, Vr::Us, minus_two)),
+        Ok(edited.clone())
+    );
+    let element = read(&edited).get(padding).expect("present").clone();
+    assert_eq!(element.as_i16s().expect("SS").as_ref(), [-2]);
+
+    // Only of these two VRs, and only where the dictionary gives both.
+    assert_eq!(
+        edit(&file, bytes(padding, Vr::Sl, vec![0; 4])),
+        Err(EditError::VrMismatch {
+            path: TagPath::element(padding),
+            read: Vr::Us,
+            given: Vr::Sl
+        })
+    );
+    assert_eq!(
+        edit(&file, bytes(tags::BITS_STORED, Vr::Ss, vec![12, 0])),
+        Err(EditError::VrMismatch {
+            path: TagPath::element(tags::BITS_STORED),
+            read: Vr::Us,
+            given: Vr::Ss
+        })
+    );
+
+    // In the items of a UN too, whatever the file is in.
+    let item = set_of([representation(1), minus_one(padding)]);
+    let un = DataElement::new(PRIVATE_SEQUENCE, Vr::Un, Value::Sequence(vec![item]));
+    let path = TagPath::from_element_path(&[(PRIVATE_SEQUENCE, 0)], padding);
+    let within = file_in(EXPLICIT, &set_of([un]));
+    let replace = |vr| {
+        let element = bytes(padding, vr, minus_two);
+        edit_file(&within, &[Edit::replace(path.clone(), element)], &options)
+            .map(|written| written.bytes)
+    };
+    let edited = replace(Vr::Ss).expect("edits");
+    assert_eq!(replace(Vr::Us), Ok(edited.clone()));
+    assert_eq!(edited.len(), within.len());
+    let edited = read(&edited);
+    let items = edited.get(PRIVATE_SEQUENCE).and_then(DataElement::items);
+    let element = items.expect("items")[0].get(padding).expect("present");
+    assert_eq!(element.as_i16s().expect("SS").as_ref(), [-2]);
+    assert!(matches!(
+        replace(Vr::Ul),
+        Err(EditError::VrMismatch {
+            read: Vr::Us,
+            given: Vr::Ul,
+            ..
+        })
+    ));
+
+    // Under Explicit VR the header holds the VR, so another one is written.
+    let file = file_in(EXPLICIT, &set);
+    let edited = edit(&file, bytes(padding, Vr::Ss, minus_two)).expect("edits");
+    assert_eq!(read(&edited).get(padding).expect("present").vr, Vr::Ss);
 }
 
 // ---- Properties ----

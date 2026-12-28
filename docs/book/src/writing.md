@@ -249,8 +249,8 @@ assert_eq!(file.dataset.get(tags::PATIENT_NAME).ok_or("missing")?.strings()?, ["
 
 A replacement keeps the element's header when it has the VR the element was read with; under
 Explicit VR, a plain value of another VR rewrites the element whole, header included, and under
-Implicit VR, whose header holds no VR, another VR is refused. An insertion goes where its tag
-sorts. The empty path is the top-level data set, and
+Implicit VR, whose header holds no VR, another VR is refused, except that an element the dictionary
+gives as `US or SS` takes either. An insertion goes where its tag sorts. The empty path is the top-level data set, and
 `Edit::replace_meta` and its siblings edit the File Meta Information. A damaged file is edited up
 to its first defect and copied from there. What cannot be edited so is refused as a whole with an
 `EditError` naming the edit, and nothing is written. `edit_file` returns a `Written` as
