@@ -78,14 +78,16 @@ an immutable revision and records the publisher's terms. Each file has:
 Two top-level tables beside the entries state what the comparison of decoded frames with DCMTK's
 and GDCM's takes (under `--interop`, see [Decoded frames](#decoded-frames)):
 `[decoded_tolerance.<transfer syntax keyword>]`, each with `max_abs` and `mse`, how far the decoded
-samples may be from the reference decoders' for that transfer syntax; and
-`[decoded."<file id>"]`, with a key `dcmtk`, `gdcm` or `ours`, for a file whose image a decoder is
-known not to decode as the library does. Its value is `{ outcome = "refuses", why = "…" }` (the
-decoder fails; `ours` is the library's own decoder, for which nothing is compared), or
+samples may be from the reference decoders' for that transfer syntax; and `[decoded."<file id>"]`,
+with a key `dcmtk`, `gdcm` or `ours`, for a file whose image a decoder is known not to decode as
+the library does. Its value is `{ outcome = "refuses", why = "…" }` (the decoder fails; `ours` is
+the library's own decoder, for which nothing is compared), or
 `{ outcome = "differs", nature = "samples", max_abs = N, why = "…" }` (it decodes other samples,
 whose largest absolute difference seen is N, which may not grow), or
-`{ outcome = "differs", nature = "layout", why = "…" }` (its output is not samples of our shape).
-Absent: they agree within the tolerance. The tolerance of a lossless transfer syntax must be
+`{ outcome = "differs", nature = "layout", why = "…" }` (its output is not samples of our shape),
+or, only for a file in a lossy transfer syntax, `{ outcome = "exact", why = "…" }` (every sample is
+the library's, which the tolerance does not ask for). Absent: they agree within the tolerance, and
+for a lossy transfer syntax not exactly. The tolerance of a lossless transfer syntax must be
 `max_abs = 0` and `mse = 0.0`; the manifest is refused otherwise.
 
 `schema` at the top of the manifest is the version of the `expect` keys, 9 since `expect.pixels`;
@@ -493,8 +495,8 @@ decoder for the transfer syntax of the file, they are decoded, with `dcmkit::cod
   frames](#decoded-frames)).
 - In the public corpus one file is stated `Malformed`: an RLE image that lacks its last pixel. One
   is stated `OffsetTableCount`: a JPEG Lossless image of 4 frames whose Basic Offset Table has 5
-  entries. One is stated `Unsupported`: a JPEG Lossless image, itself decoded, whose icon in a private
-  sequence is an extended sequential JPEG codestream.
+  entries. One is stated `Unsupported`: a JPEG Baseline image of 3 components whose data set declares
+  one sample per pixel.
 - A run over the whole corpus fails that meets no image with a description, none that fails, no
   native one left unread, none of those in big-endian words, no frame that starts within a byte, no
   truncated one, no image with bytes after the last frame, or no decoded frame, so that none of these
@@ -660,22 +662,23 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   Lossless filling what a frame lacks (`RleLossless::with_missing_filled`): one corpus file lacks
   its last byte, and the library refuses it by default.
 - **The peers:** DCMTK with the decoder of the transfer syntax's row in `pixel_parity::SYNTAXES`
-  (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG Lossless, colour conversion off; `dcmdjpls`
-  later), beside
-  `$DCMTK_DCMDUMP`, to an Explicit VR Little Endian file whose Pixel Data is read back; GDCM with
-  [`harness/gdcm_decode.py`](harness/gdcm_decode.py), the `python-gdcm` wheel in the Python of
+  (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG, colour conversion off; `dcmdjpls` later),
+  beside `$DCMTK_DCMDUMP`, to an Explicit VR Little Endian file whose Pixel Data is read back; GDCM
+  with [`harness/gdcm_decode.py`](harness/gdcm_decode.py), the `python-gdcm` wheel in the Python of
   `$PYTHON`, which changes the transfer syntax to Explicit VR Little Endian as `gdcmconv --raw`
-  does and writes the bytes. Adding a codec adds its row, its tolerance, and, where the
-  comparison needs it, its settings in `registry()`.
-- **Outcome:** an image whose samples are beyond the tolerance, a peer that refuses it, or an
-  image the library cannot decode fails the run, unless the file's `[decoded."<file id>"]` table
-  states exactly that (`outcome = "differs"`, `"refuses"`) with its reason. A difference is stated
-  with its nature (`samples` or `layout`) and, for samples, the largest difference seen: another
-  nature or a larger difference fails. A statement that no longer holds fails the run until it is
-  removed, so that a fix of the library or of a peer is noticed. An image one peer cannot decode
-  is compared with the other; one that neither decodes states both. A transfer syntax with a
-  decoder and no row in `SYNTAXES` or no tolerance fails the run. A run over the whole corpus
-  that compares no image fails it.
+  does and writes the bytes. Adding a codec adds its row, its tolerance, and, where the comparison
+  needs it, its settings in `registry()`.
+- **Outcome:** an image whose samples are beyond the tolerance, a peer that refuses it, or an image
+  the library cannot decode fails the run, unless the file's `[decoded."<file id>"]` table states
+  exactly that (`outcome = "differs"`, `"refuses"`) with its reason. For a lossy transfer syntax,
+  one whose samples are all the same is stated too (`"exact"`), and a match that is lost, or is not
+  stated, fails: a change of the library's rounding, which the tolerance would hide, shows. A
+  difference is stated with its nature (`samples` or `layout`) and, for samples, the largest
+  difference seen: another nature or a larger difference fails. A statement that no longer holds
+  fails the run until it is removed, so that a fix of the library or of a peer is noticed. An image
+  one peer cannot decode is compared with the other; one that neither decodes states both. A
+  transfer syntax with a decoder and no row in `SYNTAXES` or no tolerance fails the run. A run over
+  the whole corpus that compares no image fails it.
 - **In the public corpus** the 44 RLE Lossless files are exact against DCMTK but for two 1-bit
   images, which `dcmdrle` refuses, and exact against GDCM but for those two, which it aborts on,
   one more it aborts on (a 32-bit dose image of a single frame), and four colour images of 16 and
@@ -687,10 +690,20 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   (`--workaround-cornell`). In the other, the codestream has 8 bits a sample and the data set 16 bits
   allocated: both peers return cells of 8 bits, with the same values. The two the library does not
   decode have a Basic Offset Table with an entry too many, and 12 bits allocated.
-- **Needs:** DCMTK's `dcmdrle` and `dcmdjpeg` beside `dcmdump`, and a Python that imports `gdcm`. Without them
-  `--interop` runs the rest and prints that the comparison is skipped; where `CI` is set, as it is
-  in GitHub Actions, that fails the run. The step is part of `corpus test --parity --interop`, run
-  by the `corpus` job in every run.
+- Of the 20 **JPEG Baseline** and 18 **JPEG Extended** files the library decodes 34. T.81 does not
+  say how the inverse transform is rounded, nor how fewer chrominance samples become as many as
+  there are pixels, so the tolerance is not 0: the samples of a Baseline image may be 2 from the
+  peers', with a mean squared error of 0.06, those of an Extended one 1, with 0.04 (#690). The
+  largest seen are 2 and 0.045 (a colour image of 4:2:2 chrominance, the only one with a difference
+  of 2), and 1 and 0.035. DCMTK and GDCM are equally far from the library in all but one: of 8
+  pixels that the loss carried to 1024, above the 10 Bits Stored, GDCM makes 0. GDCM refuses one
+  more, for a Huffman table it calls bogus. Two small images are exact against both. The four the
+  library does not decode declare one sample per pixel for three components, lack the attributes
+  that describe an image (two), and have 12 bits allocated.
+- **Needs:** DCMTK's `dcmdrle` and `dcmdjpeg` beside `dcmdump`, and a Python that imports `gdcm`.
+  Without them `--interop` runs the rest and prints that the comparison is skipped; where `CI` is
+  set, as it is in GitHub Actions, that fails the run. The step is part of
+  `corpus test --parity --interop`, run by the `corpus` job in every run.
 
 ## Network interoperability
 

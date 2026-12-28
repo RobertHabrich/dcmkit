@@ -55,6 +55,16 @@ mse = 0.0
 max_abs = 0
 mse = 0.0
 
+# T.81 leaves the rounding of the inverse transform, and the interpolation of the chrominance, to the
+# decoder (#690). The samples are at most 2 from each other where both are at work, for color.
+[decoded_tolerance.JPEGBaseline8Bit]
+max_abs = 2
+mse = 0.06
+
+[decoded_tolerance.JPEGExtended12Bit]
+max_abs = 1
+mse = 0.04
+
 
 # --- pydicom ---------------------------------------------------------------------------------
 
@@ -3155,7 +3165,7 @@ sha256 = "efe816d5d3a859f4e980d336aa21ff0ad7c85c5eec3e62f944d182115a2a368a"
 class = "bad"
 transfer_syntax = "JPEGBaseline8Bit"
 note = "Bogus JPEG stream note (per GDCM file name)."
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101", "V0103", "V0402"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" }, pixels = { error = "Unsupported", why = "The codestream has 3 components, and Samples per Pixel (0028,0002) is 1 with a Photometric Interpretation (0028,0004) of MONOCHROME1, so what its samples are is not said" } }
 
 [[file]]
 id = "gdcm/JPEGNote_empty.dcm"
@@ -3671,7 +3681,7 @@ path = "PET-GE-dicomwrite-PixelDataSQUNv3.dcm"
 sha256 = "0426ef218a9e7bbd47c7e7a352e321b5ed04208ade94415b88fba5a34bbe772b"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", dcm2json = { skip = "Encapsulated Pixel Data in a sequence item, which dcm2json writes no inline form of and which cutting the file before the top-level Pixel Data does not remove." }, validate = ["V0103", "V0304", "V0402"], pixels = { error = "Unsupported", why = "The icon in the private sequence (0009,1010) is an extended sequential JPEG codestream (SOF1), which is not of the transfer syntax JPEG Lossless SV1 of the file (PS3.5 Annex A.4.1); the image itself is decoded" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", dcm2json = { skip = "Encapsulated Pixel Data in a sequence item, which dcm2json writes no inline form of and which cutting the file before the top-level Pixel Data does not remove." }, validate = ["V0103", "V0304", "V0402"] }
 
 [[file]]
 id = "gdcm/PET-cardio-Multiframe-Papyrus.dcm"
@@ -4514,8 +4524,23 @@ gdcm = { outcome = "refuses", why = "GDCM 3.2.6 aborts on it, an uncaught gdcm::
 [decoded."gdcm/00191113.dcm"]
 ours = { outcome = "refuses", why = "The Basic Offset Table has 5 entries for 4 frames, wrong ones from the second on (see its expect.pixels), so the library does not tell the frames apart; DCMTK and GDCM take each fragment as a frame" }
 
+[decoded."gdcm/DCMTK_JPEGExt_12Bits.dcm"]
+ours = { outcome = "refuses", why = "Bits Allocated (0028,0100) is 12 (see its expect.pixels), so the image has no description" }
+
 [decoded."gdcm/JPEGLosslessSeNonZero.dcm"]
 ours = { outcome = "refuses", why = "Bits Allocated (0028,0100) is 12 (see its expect.pixels), so the image has no description; the codestream itself is read, its parameter Se of 63 reported" }
+
+[decoded."gdcm/JPEGNote_bogus.dcm"]
+ours = { outcome = "refuses", why = "The codestream has 3 components, and Samples per Pixel (0028,0002) is 1 (see its expect.pixels)" }
+
+[decoded."gdcm/JPEGNote_empty.dcm"]
+ours = { outcome = "refuses", why = "The attributes that describe the image are empty (see its expect.pixels)" }
+
+[decoded."gdcm/JPEGNote_missing.dcm"]
+ours = { outcome = "refuses", why = "The attributes that describe the image are missing (see its expect.pixels)" }
+
+[decoded."gdcm/PHILIPS_Gyroscan-12-Jpeg_Extended_Process_2_4.dcm"]
+gdcm = { outcome = "refuses", why = "GDCM 3.2.6 says 'Bogus Huffman table definition' of a table of the codestream, which has two, one with 255 codes, both as T.81 has them; DCMTK and the library agree" }
 
 [decoded."gdcm/MITRA_CORNELL.dcm"]
 gdcm = { outcome = "refuses", why = "The codestream has 16 bits after the code for a difference of 32768, where T.81 §H.1.2.2 has none, and GDCM 3.2.6 finds a bad Huffman code; DCMTK, with its option for such images, and the library agree" }
@@ -4523,3 +4548,14 @@ gdcm = { outcome = "refuses", why = "The codestream has 16 bits after the code f
 [decoded."gdcm/SC16BitsAllocated_8BitsStoredJPEG.dcm"]
 dcmtk = { outcome = "differs", nature = "layout", why = "The codestream has a precision of 8 and Bits Allocated (0028,0100) is 16: dcmdjpeg returns cells of 8 bits, the library those of the data set, which the samples fit; the values are the same" }
 gdcm = { outcome = "differs", nature = "layout", why = "The codestream has a precision of 8 and Bits Allocated (0028,0100) is 16: GDCM 3.2.6 returns cells of 8 bits, the library those of the data set, which the samples fit; the values are the same" }
+
+[decoded."pydicom/SC_rgb_dcmtk_+eb+cr.dcm"]
+dcmtk = { outcome = "exact", why = "Areas of one color each, with RGB as the components: no chrominance is interpolated, and the decoders round every sample alike" }
+gdcm = { outcome = "exact", why = "As DCMTK: areas of one color each, with RGB as the components" }
+
+[decoded."pydicom/SC_rgb_small_odd_jpeg.dcm"]
+dcmtk = { outcome = "exact", why = "3 by 3 pixels, one block a component, none of them subsampled: the decoders round every sample alike" }
+gdcm = { outcome = "exact", why = "As DCMTK: 3 by 3 pixels, one block a component" }
+
+[decoded."wg04/JPLY/RG3_JPLY"]
+gdcm = { outcome = "differs", nature = "samples", max_abs = 1024, why = "The loss carried 8 samples to 1024, above the 10 bits of Bits Stored (0028,0101): GDCM 3.2.6 cuts them to 10 bits, which makes 0. The library, as DCMTK, keeps them, and describes the frame with the 12 bits of the codestream" }

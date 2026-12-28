@@ -6,7 +6,7 @@
 //! peers decode the image of the instance). The library decodes every frame with [`registry`]; each
 //! peer decodes the file to native samples:
 //! - DCMTK with the decoder of the transfer syntax's [`Syntax`] row, to an Explicit VR Little
-//!   Endian file whose Pixel Data is read back (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG Lossless);
+//!   Endian file whose Pixel Data is read back (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG);
 //! - GDCM with `gdcm_decode.py` (the `python-gdcm` wheel, `$PYTHON`), to the bytes of the Pixel
 //!   Data, as `gdcmconv --raw` does.
 //!
@@ -19,6 +19,10 @@
 //! nothing else, as it is (a difference of samples with the largest one seen, which may not grow), so
 //! that a fix, in the library or the peer, fails the run until the record is removed. An image one
 //! peer cannot decode is compared with the other; one that neither decodes is recorded for both.
+//!
+//! Decoders of a lossy transfer syntax may round otherwise, so most images differ a little. One whose
+//! samples are all the same is recorded too, as `exact`: a record that no longer holds, and an image
+//! that is exact and not recorded, fail the run. A change of the rounding is noticed by these.
 //!
 //! To add a codec: register its decoder in [`registry`] with the settings the comparison needs,
 //! add the transfer syntax's row to [`SYNTAXES`], and its tolerance to the manifest.
@@ -94,7 +98,27 @@ pub const SYNTAXES: &[Syntax] = &[
         gdcm: true,
         lossless: true,
     },
+    // PS3.5 Annex A.4.1 too.
+    Syntax {
+        uid: uids::JPEG_BASELINE8_BIT,
+        dcmtk: Some(DCMDJPEG_DCT),
+        gdcm: true,
+        lossless: false,
+    },
+    Syntax {
+        uid: uids::JPEG_EXTENDED12_BIT,
+        dcmtk: Some(DCMDJPEG_DCT),
+        gdcm: true,
+        lossless: false,
+    },
 ];
+
+/// DCMTK's decoder of JPEG for the DCT processes: no colour conversion. Its default for the
+/// chrominance of fewer samples than there are pixels is interpolation, as the library does it.
+const DCMDJPEG_DCT: DcmtkTool = DcmtkTool {
+    program: "dcmdjpeg",
+    args: &["+cn"],
+};
 
 /// DCMTK's decoder of JPEG for the lossless process: `+cn`, no colour conversion, and `+wc`, which
 /// has it read the 16 bits that some encoders write after the code for a difference of 32768,
@@ -583,7 +607,7 @@ pub fn run(
         if let Some(found) = findings.found(peer) {
             findings
                 .problems
-                .extend(judge(peer, found, peer.expected(expect)));
+                .extend(judge(peer, found, peer.expected(expect), syntax.lossless));
         }
     }
     Some(findings)
@@ -612,11 +636,18 @@ fn judge_ours(failed: Option<&str>, expect: Option<&DecodedExpect>) -> Option<St
     }
 }
 
-/// What is wrong, if anything, with what `peer` found, against the entry's record of it.
-fn judge(peer: Peer, found: &Found, recorded: Option<&PeerExpect>) -> Option<String> {
+/// What is wrong, if anything, with what `peer` found, against the entry's record of it. For a
+/// transfer syntax that is not `lossless`, samples that are all the same are to be recorded.
+fn judge(
+    peer: Peer,
+    found: &Found,
+    recorded: Option<&PeerExpect>,
+    lossless: bool,
+) -> Option<String> {
     let name = peer.name();
     let key = peer.key();
     let kind = match found {
+        Found::Within(stats) if stats.exact() && !lossless => Some(PeerOutcome::Exact),
         Found::Within(_) => None,
         Found::Beyond(_) | Found::Layout(_) => Some(PeerOutcome::Differs),
         Found::Refused(_) => Some(PeerOutcome::Refuses),
@@ -628,6 +659,13 @@ fn judge(peer: Peer, found: &Found, recorded: Option<&PeerExpect>) -> Option<Str
     };
     match (kind, recorded) {
         (None, None) => None,
+        (None, Some(recorded)) if recorded.outcome == PeerOutcome::Exact => Some(format!(
+            "decoded frames: {name} is no longer exact, but {}: if the library's decoder was not \
+             meant to change, that is a fault; else remove `{key}` from the manifest's [decoded] \
+             table of this file ({:?})",
+            found.describe(),
+            recorded.why
+        )),
         (None, Some(recorded)) => Some(format!(
             "decoded frames: {name} agrees now, within the tolerance: remove \
              `{key}` from the manifest's [decoded] table of this file ({:?})",
@@ -671,6 +709,7 @@ fn outcome_name(outcome: PeerOutcome) -> &'static str {
     match outcome {
         PeerOutcome::Refuses => "refuses",
         PeerOutcome::Differs => "differs",
+        PeerOutcome::Exact => "exact",
     }
 }
 
@@ -1029,7 +1068,7 @@ mod tests {
             why: "reason".to_owned(),
             nature: match outcome {
                 PeerOutcome::Differs => Some(Nature::Samples),
-                PeerOutcome::Refuses => None,
+                PeerOutcome::Refuses | PeerOutcome::Exact => None,
             },
             max_abs: (outcome == PeerOutcome::Differs).then_some(1),
         }
@@ -1048,17 +1087,23 @@ mod tests {
         let differs = recorded(PeerOutcome::Differs);
         let refuses = recorded(PeerOutcome::Refuses);
 
-        assert!(judge(Peer::Gdcm, &exact, None).is_none());
-        assert!(judge(Peer::Gdcm, &beyond, None).is_some_and(|text| text.contains("GDCM")));
-        assert!(judge(Peer::Dcmtk, &refused, None).is_some_and(|text| text.contains("DCMTK")));
+        assert!(judge(Peer::Gdcm, &exact, None, true).is_none());
+        assert!(judge(Peer::Gdcm, &beyond, None, true).is_some_and(|text| text.contains("GDCM")));
+        assert!(
+            judge(Peer::Dcmtk, &refused, None, true).is_some_and(|text| text.contains("DCMTK"))
+        );
         // Recorded, as it is.
-        assert!(judge(Peer::Gdcm, &beyond, Some(&differs)).is_none());
-        assert!(judge(Peer::Gdcm, &refused, Some(&refuses)).is_none());
+        assert!(judge(Peer::Gdcm, &beyond, Some(&differs), true).is_none());
+        assert!(judge(Peer::Gdcm, &refused, Some(&refuses), true).is_none());
         // Recorded as what it no longer is: a fix fails the run until the record goes.
-        assert!(judge(Peer::Gdcm, &exact, Some(&refuses)).is_some_and(|t| t.contains("remove")));
-        assert!(judge(Peer::Gdcm, &exact, Some(&differs)).is_some_and(|t| t.contains("remove")));
-        assert!(judge(Peer::Gdcm, &refused, Some(&differs)).is_some());
-        assert!(judge(Peer::Gdcm, &beyond, Some(&refuses)).is_some());
+        assert!(
+            judge(Peer::Gdcm, &exact, Some(&refuses), true).is_some_and(|t| t.contains("remove"))
+        );
+        assert!(
+            judge(Peer::Gdcm, &exact, Some(&differs), true).is_some_and(|t| t.contains("remove"))
+        );
+        assert!(judge(Peer::Gdcm, &refused, Some(&differs), true).is_some());
+        assert!(judge(Peer::Gdcm, &beyond, Some(&refuses), true).is_some());
 
         // A recorded difference is that one: another nature, or a larger difference, fails.
         let bigger = Found::Beyond(Stats {
@@ -1066,17 +1111,48 @@ mod tests {
             max_abs: 2,
             sum_squares: 4,
         });
-        assert!(judge(Peer::Gdcm, &bigger, Some(&differs)).is_some_and(|t| t.contains("up to 2")));
-        assert!(judge(Peer::Gdcm, &beyond, Some(&differs)).is_none());
+        assert!(
+            judge(Peer::Gdcm, &bigger, Some(&differs), true).is_some_and(|t| t.contains("up to 2"))
+        );
+        assert!(judge(Peer::Gdcm, &beyond, Some(&differs), true).is_none());
         let layout = Found::Layout("other".to_owned());
         assert!(
-            judge(Peer::Gdcm, &layout, Some(&differs)).is_some_and(|t| t.contains("another way"))
+            judge(Peer::Gdcm, &layout, Some(&differs), true)
+                .is_some_and(|t| t.contains("another way"))
         );
         let mut recorded_layout = recorded(PeerOutcome::Differs);
         recorded_layout.nature = Some(Nature::Layout);
         recorded_layout.max_abs = None;
-        assert!(judge(Peer::Gdcm, &layout, Some(&recorded_layout)).is_none());
-        assert!(judge(Peer::Gdcm, &beyond, Some(&recorded_layout)).is_some());
+        assert!(judge(Peer::Gdcm, &layout, Some(&recorded_layout), true).is_none());
+        assert!(judge(Peer::Gdcm, &beyond, Some(&recorded_layout), true).is_some());
+    }
+
+    // Covers: REQ-CODEC-0006
+    #[test]
+    fn a_match_is_recorded_for_a_lossy_syntax() {
+        let same = Found::Within(Stats::default());
+        let near = Found::Within(Stats {
+            samples: 9,
+            max_abs: 1,
+            sum_squares: 1,
+        });
+        let beyond = Found::Beyond(Stats {
+            samples: 1,
+            max_abs: 9,
+            sum_squares: 81,
+        });
+        let exact = recorded(PeerOutcome::Exact);
+        let differs = recorded(PeerOutcome::Differs);
+        let of = |found, recorded| judge(Peer::Dcmtk, found, recorded, false);
+        // Each as it is recorded.
+        assert!(of(&same, Some(&exact)).is_none());
+        assert!(of(&near, None).is_none());
+        // A match that is new, or is lost, by a little or by more.
+        assert!(of(&same, None).is_some_and(|text| text.contains("outcome = \"exact\"")));
+        assert!(of(&near, Some(&exact)).is_some_and(|text| text.contains("no longer exact")));
+        assert!(of(&beyond, Some(&exact)).is_some());
+        assert!(of(&same, Some(&differs)).is_some());
+        assert!(of(&near, Some(&differs)).is_some_and(|text| text.contains("remove")));
     }
 
     // Covers: REQ-CODEC-0005
@@ -1190,7 +1266,7 @@ mod tests {
         };
         assert_eq!(stats.max_abs, 1);
         let found = Found::Beyond(stats);
-        assert!(judge(Peer::Dcmtk, &found, None).is_some());
+        assert!(judge(Peer::Dcmtk, &found, None, true).is_some());
     }
 
     #[test]
