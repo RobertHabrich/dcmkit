@@ -63,7 +63,10 @@ pub struct ReadOptions {
     /// Pixel Data, its Basic Offset Table and every fragment whatever the size, as
     /// [`Value::DeferredEncapsulated`](crate::object::Value::DeferredEncapsulated). The File Meta
     /// Information is always read, and so is Specific Character Set (0008,0005), at any depth,
-    /// since the data set's text and its items depend on it.
+    /// since the data set's text and its items depend on it. So are the attributes that select US or
+    /// SS under Implicit VR (REQ-PARSE-0019), whatever the transfer syntax and at any depth, where
+    /// their value has at most 64 bytes: Pixel Representation (0028,0103), Bits Stored (0028,0101),
+    /// and Rescale Intercept, Slope and Type (0028,1052) to (0028,1054).
     ///
     /// Headers are decoded either way, so errors, warnings and diagnostics stay what they are
     /// without a threshold, and a length beyond the end of the input fails as it does in an eager
@@ -95,6 +98,10 @@ pub struct ReadOptions {
     ///
     /// [`WarningKind::MissingDeflatePad`]: crate::encoding::WarningKind::MissingDeflatePad
     /// [`WarningKind::DataAfterDeflateStream`]: crate::encoding::WarningKind::DataAfterDeflateStream
+    ///
+    /// Under Implicit VR, what is not read cannot select US or SS either: before Pixel
+    /// Representation (0028,0103), every element the dictionary gives as `US or SS` reads as US,
+    /// but for the few that something else selects.
     ///
     /// The encoding of a bare data set ([`allow_raw`](Self::allow_raw)) is inferred first, from
     /// its first elements whatever this tag is, so a defect within them can still make it

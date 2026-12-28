@@ -427,8 +427,9 @@ fn assert_same_values(theirs: &Dataset<'_>, ours: &Dataset<'_>) {
 fn explicit_through_implicit_and_back_keeps_what_the_requirement_says() {
     // Covers: REQ-PARSE-0010
     // Every VR Implicit VR cannot recover (PS3.5 §7.1.3): a private any-VR to UN, a private
-    // sequence of defined length to UN items, OB to OW, SS to US, a UN of a known tag to the
-    // dictionary's VR, and a group length that changes with the header widths.
+    // sequence of defined length to UN items, OB to OW, an SS that no Pixel Representation selects
+    // to US, a UN of a known tag to the dictionary's VR, and a group length that changes with the
+    // header widths.
     let private_item = set_of([rows(), patient_name()]);
     let set = instance([
         bytes(PRIVATE_CREATOR, Vr::Lo, *b"ACME 1.0"),
@@ -705,14 +706,19 @@ fn refinements_are_for_implicit_sources_and_transcoding_only() {
         );
     }
 
-    // The read of Implicit VR, and writing it plainly, say what they always said.
-    let file = file_in(IMPLICIT, &set);
-    let read = read_file(&file).expect("reads");
-    assert_eq!(smallest_vr(&read.dataset), Vr::Us);
-    let plain = write_file(&read, EXPLICIT, PASS).expect("writes").bytes;
+    // Writing it plainly gives the VR the data set has: US here, and SS as read from Implicit VR.
+    let plain = file_in(EXPLICIT, &set);
     assert_eq!(
         smallest_vr(&read_file(&plain).expect("reads").dataset),
         Vr::Us
+    );
+    let file = file_in(IMPLICIT, &set);
+    let read = read_file(&file).expect("reads");
+    assert_eq!(smallest_vr(&read.dataset), Vr::Ss);
+    let plain = write_file(&read, EXPLICIT, PASS).expect("writes").bytes;
+    assert_eq!(
+        smallest_vr(&read_file(&plain).expect("reads").dataset),
+        Vr::Ss
     );
 
     // A VR someone set on purpose, in a data set declared Implicit VR, stays.

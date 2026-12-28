@@ -19,6 +19,7 @@ use crate::parser::dicomdir::{Holder, Links, Placement, is_media_storage_directo
 use crate::parser::error::WriteError;
 use crate::parser::implementation::Implementation;
 use crate::parser::token::check_implicit_items;
+use crate::parser::us_or_ss::Selectors;
 use crate::parser::{META_TRANSFER_SYNTAX, PREAMBLE_LEN};
 
 /// The width of the 4-byte length field an item or a long-form element header ends with.
@@ -645,7 +646,7 @@ fn add_write_warnings(
                     add_write_warnings(
                         item,
                         item_syntax(element.vr, transfer_syntax),
-                        encoder,
+                        encoder.within(element.tag),
                         within_illegal || illegal.is_some(),
                         path,
                         warnings,
@@ -1012,9 +1013,8 @@ fn check_value_under_sequence_tag(
 pub(in crate::parser) struct Transcoding {
     /// Whether the data set was read from Implicit VR Little Endian.
     implicit_source: bool,
-    /// Whether the nearest enclosing data set that has a Pixel Representation (0028,0103) says
-    /// its pixels are signed, 2's complement.
-    signed_pixels: bool,
+    /// What selects US or SS in the data set or item being encoded.
+    selectors: Selectors,
 }
 
 impl Transcoding {
@@ -1022,7 +1022,7 @@ impl Transcoding {
     pub(in crate::parser) fn new(source: TransferSyntax) -> Self {
         Self {
             implicit_source: !source.is_explicit_vr(),
-            signed_pixels: false,
+            selectors: Selectors::default(),
         }
     }
 }
@@ -1042,11 +1042,16 @@ impl Encoder {
     fn entering(mut self, dataset: &Dataset<'_>) -> Self {
         if let Some(transcoding) = &mut self.transcoding
             && transcoding.implicit_source
-            && let Some([low, high, ..]) = dataset
-                .get(tags::PIXEL_REPRESENTATION)
-                .and_then(DataElement::value_bytes)
         {
-            transcoding.signed_pixels = u16::from_le_bytes([*low, *high]) == 1;
+            transcoding.selectors = transcoding.selectors.entering(dataset);
+        }
+        self
+    }
+
+    /// This encoder for the items of the sequence `tag`, before [`entering`](Self::entering) one.
+    fn within(mut self, tag: Tag) -> Self {
+        if let Some(transcoding) = &mut self.transcoding {
+            transcoding.selectors = transcoding.selectors.within(tag);
         }
         self
     }
@@ -1055,8 +1060,8 @@ impl Encoder {
     /// transcode of an Implicit VR data set, and `vr` is what the read gave for want of anything
     /// to go on ([`implicit_vr`]), and the dictionary lists others.
     ///
-    /// - `US or SS` takes SS when the nearest enclosing Pixel Representation is 1 (PS3.5 Annex
-    ///   A.1), otherwise US.
+    /// - `US or SS` takes the one PS3.3 selects ([`Selectors::vr`]). The reader has done so
+    ///   already; this is for a data set that came from elsewhere, or was changed since.
     /// - Any other entry of several VRs, for a value too long for the short form of the one it was
     ///   read as, takes the first it lists with a long length form: LUT Data as OW (PS3.5 Annex
     ///   A.1, §7.1.2).
@@ -1070,7 +1075,7 @@ impl Encoder {
             return vr;
         }
         match crate::dictionary::get(tag).map(|entry| entry.vrs) {
-            Some([Vr::Us, Vr::Ss]) if transcoding.signed_pixels => Vr::Ss,
+            Some([Vr::Us, Vr::Ss]) => transcoding.selectors.vr(tag),
             Some(vrs) if vrs.len() > 1 && length > MAX_SHORT_FORM_VALUE => {
                 if uses_long_length_form(vr) {
                     vr
@@ -1315,6 +1320,7 @@ fn encode_sequence(
     mut records: Option<&mut Placement>,
 ) -> Result<(), EncodeError> {
     let options = encoder.options;
+    let encoder = encoder.within(tag);
     let item_syntax = item_syntax(vr, transfer_syntax);
     let length_form = match vr {
         Vr::Sq if encoder.closes_by_delimiter(tag, transfer_syntax) => SequenceLength::Undefined,

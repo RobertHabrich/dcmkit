@@ -76,7 +76,7 @@
 - status: implemented
 - milestone: 0.1
 - reference: PS3.5 §7.1, Annex A.4, Annex A.5; PS3.10 §7
-- statement: The reader shall offer to leave values longer than a caller-given threshold, and the fragments of encapsulated Pixel Data, unread, recording each one's byte offset and length in the source so the value can be read on demand, while decoding the rest of the data set as usual; it shall also offer to stop reading before a given tag (e.g. Pixel Data), marking a data set it stopped in with the tag from which on its content may be unread. A deflated data set (PS3.5 Annex A.5) has no byte offsets in the source, so its values are read whatever the threshold.
+- statement: The reader shall offer to leave values longer than a caller-given threshold, and the fragments of encapsulated Pixel Data, unread, except the short values that reading the rest of the data set depends on, recording each one's byte offset and length in the source so the value can be read on demand, while decoding the rest of the data set as usual; it shall also offer to stop reading before a given tag (e.g. Pixel Data), marking a data set it stopped in with the tag from which on its content may be unread. A deflated data set (PS3.5 Annex A.5) has no byte offsets in the source, so its values are read whatever the threshold.
 
 ## REQ-PARSE-0014 — Minimal-change value edit
 - status: implemented
@@ -107,3 +107,9 @@
 - milestone: 0.4
 - reference: PS3.3 §F.3.2.2; PS3.10 §7.1, §8.6
 - statement: The file writer and transcoding shall write a Media Storage Directory (DICOMDIR) only in Explicit VR Little Endian, and refuse any other transfer syntax with a typed error. Each record offset, (0004,1200) and (0004,1202) of the data set and (0004,1400) and (0004,1420) of each directory record, shall name in the written file the same directory record it named in what was read, at that record's new position counted from the first byte of the File Preamble; an offset of zero stays zero. An offset that names no directory record read, or that is not a single 4-byte UL value, shall be refused with a typed error naming the record and the attribute.
+
+## REQ-PARSE-0019 — US or SS under Implicit VR
+- status: implemented
+- milestone: 0.6
+- reference: PS3.5 §7.1.3, Annex A.1; PS3.3 §C.7.6.3.1.5, §C.7.6.16.2.11.1.2, §C.11.1.1.1, §C.11.2.1.1, §C.11.4.1
+- statement: When reading a data set, the library shall give an element encoded in Implicit VR, the items of a UN included, whose dictionary entry lists exactly US or SS, the VR that PS3.3 selects for it, and where PS3.3 states no other rule, SS if Pixel Representation (0028,0103) of the nearest enclosing data set that has it is 1, whether it comes before or after the element, and US otherwise or where it was not read. Value bytes and explicitly encoded VRs shall not change. Transcoding shall select by the same rule. The streaming reader (REQ-PARSE-0005) gives US.

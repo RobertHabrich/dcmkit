@@ -976,10 +976,9 @@ fn a_character_set_with_vr_sq_walks_no_items_when_read() {
 }
 
 #[test]
-fn signed_values_on_a_us_or_ss_element_read_back_as_us_under_implicit_vr() {
-    // Covers: REQ-OBJ-0011
-    // Implicit VR carries no VR, and the reader does not look at Pixel Representation: the bit
-    // pattern is what is kept.
+fn signed_values_on_a_us_or_ss_element_read_back_signed() {
+    // Covers: REQ-OBJ-0011, REQ-PARSE-0019
+    // Implicit VR carries no VR: the reader takes the one Pixel Representation selects.
     let mut set = Dataset::new();
     set.set_u16s(tags::PIXEL_REPRESENTATION, &[1])
         .expect("sets");
@@ -989,19 +988,20 @@ fn signed_values_on_a_us_or_ss_element_read_back_as_us_under_implicit_vr() {
         set.get(tags::SMALLEST_IMAGE_PIXEL_VALUE).expect("set").vr,
         Vr::Ss
     );
+    for syntax in [IMPLICIT, EXPLICIT] {
+        let read = through_the_wire(&set, syntax);
+        assert_eq!(read, set, "{syntax:?}");
+        let element = read
+            .get(tags::SMALLEST_IMAGE_PIXEL_VALUE)
+            .expect("read back");
+        assert_eq!(element.as_i16s().expect("SS").as_ref(), [-1], "{syntax:?}");
+    }
 
+    // Without one, it can only give US, the bit pattern kept.
+    set.remove(tags::PIXEL_REPRESENTATION);
     let read = through_the_wire(&set, IMPLICIT);
     let element = read
         .get(tags::SMALLEST_IMAGE_PIXEL_VALUE)
         .expect("read back");
-    assert_eq!(element.vr, Vr::Us);
     assert_eq!(element.as_u16s().expect("US").as_ref(), [65535]);
-    assert_eq!(element.value_bytes(), Some(&(-1_i16).to_le_bytes()[..]));
-
-    let read = through_the_wire(&set, EXPLICIT);
-    let element = read
-        .get(tags::SMALLEST_IMAGE_PIXEL_VALUE)
-        .expect("read back");
-    assert_eq!(element.vr, Vr::Ss);
-    assert_eq!(element.as_i16s().expect("SS").as_ref(), [-1]);
 }

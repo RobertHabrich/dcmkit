@@ -83,10 +83,17 @@ pub enum TranscodeError {
 ///   its byte order: the frame's, but a UN's is little endian in any target (PS3.5 §6.2.2). Under
 ///   another VR in an explicit frame, or of another length, it stays as it is.
 /// - **VRs from Implicit VR.** A data set read from Implicit VR Little Endian has the VRs the
-///   dictionary gives it (PS3.5 Annex A.1). For an explicit target, an element whose entry lists
-///   exactly `US or SS` takes SS when Pixel Representation (0028,0103), looked up in the nearest
-///   enclosing data set first, is 1; and an element whose entry lists several VRs and whose value
-///   exceeds 65534 bytes takes one with a long length form, as LUT Data does OW.
+///   dictionary gives it (PS3.5 Annex A.1), and of `US or SS` the one PS3.3 selects, as
+///   [`read_file`](crate::parser::read_file) gives it (REQ-PARSE-0019). For an explicit target, an
+///   element of such an entry that is US all the same, in a data set built or changed by the
+///   caller, takes SS by the same rule. For the descriptor of a VOI LUT that rule has limits:
+///   Pixel Representation (0028,0103) decides where the rescaling before it cannot be evaluated,
+///   as Rescale Slope and Intercept are not both there and valid, or as Bits Stored (0028,0101) is
+///   missing and the intercept is not below 0; and beside a Variable Modality LUT Sequence
+///   (0028,3001) it is SS if any item gives SS, whichever images the item references.
+///
+///   An element whose entry lists several VRs and whose value exceeds 65534 bytes takes one with a
+///   long length form, as LUT Data does OW.
 /// - **UN for a long value from Implicit VR.** Implicit VR has a 32-bit length for every value, and
 ///   Explicit VR a 16-bit one for many VRs. A value read from Implicit VR that is longer than 65534
 ///   bytes, and whose entry lists no VR with a long length form, is written with VR UN for an
@@ -122,8 +129,8 @@ pub enum TranscodeError {
 ///
 /// Implicit VR holds no VR, so an explicit-VR file taken through it and back keeps tags, order and
 /// value bytes at every depth, and may change only the VRs Implicit VR cannot recover (a private
-/// VR to UN, OB Pixel Data to OW, SS to US), the header width and sequence length form that follow
-/// from them; from the second trip on it is byte-identical.
+/// VR to UN, OB Pixel Data to OW, US or SS to the one PS3.3 selects), the header width and
+/// sequence length form that follow from them; from the second trip on it is byte-identical.
 ///
 /// # Errors
 /// - [`TranscodeError::NoSourceTransferSyntax`] if `file.meta` names no known transfer syntax.
@@ -220,11 +227,11 @@ pub fn transcode(
 /// The values do not change, and the data set is encoded as [`transcode`] encodes it: byte order
 /// follows `to`, a data-set Group Length is recomputed, a data set read from Implicit VR Little
 /// Endian has the VRs the dictionary gives it (UN for a private or unknown tag, as the read gave
-/// it), US or SS by the nearest Pixel Representation (0028,0103), and a value too long for the
-/// short form of the VR it was read as another its entry lists with a long length form, or else UN,
-/// reported in [`Written::warnings`] (PS3.5 §6.2.2); a sequence written into Implicit VR whose tag
-/// does not resolve to SQ takes an undefined length. What a
-/// trip there and back keeps is what it keeps for [`transcode`].
+/// it), US or SS as PS3.3 selects it (REQ-PARSE-0019), and a value too long for the short form of
+/// the VR it was read as another its entry lists with a long length form, or else UN, reported in
+/// [`Written::warnings`] (PS3.5 §6.2.2); a sequence written into Implicit VR whose tag does not
+/// resolve to SQ takes an undefined length. What a trip there and back keeps is what it keeps for
+/// [`transcode`].
 ///
 /// Of `options`, the encoding ([`WriteOptions::encoding`]), the elements a stored data set shall
 /// not hold ([`WriteOptions::illegal_elements`]: left out by default, and reported in
@@ -275,7 +282,7 @@ pub fn transcode(
 /// use dcmkit::object::{DataElement, Dataset};
 /// use dcmkit::parser::{WriteOptions, encode_dataset, transcode_dataset};
 ///
-/// // As read from Implicit VR: signed pixels, and a US or SS element read as US.
+/// // Signed pixels, and a US or SS element built as US: from Implicit VR, it is SS.
 /// let mut set = Dataset::new();
 /// set.insert(DataElement::bytes(tags::PIXEL_REPRESENTATION, Vr::Us, &[1, 0][..]));
 /// set.insert(DataElement::bytes(tags::SMALLEST_IMAGE_PIXEL_VALUE, Vr::Us, &[0xFF, 0xFF][..]));

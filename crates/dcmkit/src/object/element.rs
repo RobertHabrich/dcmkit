@@ -571,9 +571,10 @@ impl<'a> DataElement<'a> {
     /// the field as a `[u16]` when it is 2-byte aligned on a little-endian host and copies the
     /// values out otherwise — an even-length OW Pixel Data is normally borrowed.
     ///
-    /// A `US or SS` element that Implicit VR resolved to US (e.g. Smallest Image Pixel Value)
-    /// holds signed values when Pixel Representation (0028,0103) is 1; cast the `u16`s `as i16`
-    /// in that case, the bit pattern is the same.
+    /// An element the dictionary gives as `US or SS`, such as Smallest Image Pixel Value
+    /// (0028,0106), is SS where its values are signed, also when it was read from Implicit VR,
+    /// which holds no VR (REQ-PARSE-0019): look at its VR, and read it with
+    /// [`as_i16s`](Self::as_i16s) then.
     ///
     /// Fails with [`ValueError::VrMismatch`] for any other VR,
     /// [`ValueError::LengthNotMultiple`] for an odd-length field, and [`ValueError::Deferred`] for
@@ -595,6 +596,10 @@ impl<'a> DataElement<'a> {
     }
 
     /// The values of an SS element as `i16`s; see [`as_u16s`](Self::as_u16s) for the rules.
+    ///
+    /// Of the three values of a LUT Descriptor (0028,3002), or of a Palette Color Lookup Table
+    /// Descriptor such as (0028,1101), the first and the third are unsigned whatever the VR (PS3.5
+    /// Annex A.1): cast those `as u16`. A table of 40000 entries has -25536 there.
     pub fn as_i16s(&self) -> Result<Cow<'_, [i16]>, ValueError> {
         self.numeric(i16::VRS)
     }

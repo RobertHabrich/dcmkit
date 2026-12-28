@@ -13,7 +13,7 @@
 
 use crate::core::{Tag, Vr};
 use crate::dictionary::tags::{COMMAND_GROUP_LENGTH, ITEM, SPECIFIC_CHARACTER_SET};
-use crate::encoding::{ElementHeader, Length, SequenceLength};
+use crate::encoding::{ElementHeader, Length, SequenceLength, TransferSyntax};
 use crate::object::{
     ByteRange, DataElement, Dataset, DeferredPixelData, DeferredValue, EncapsulatedPixelData,
     SpecificCharacterSet, Value,
@@ -24,6 +24,7 @@ use crate::parser::diagnostic::{Diagnostic, Step, path_of};
 use crate::parser::error::{ParseError, TokenError};
 use crate::parser::source::Source;
 use crate::parser::token::{self, Token, Tokens};
+use crate::parser::us_or_ss;
 
 /// A byte stream reading met a defect in: what it is, for the diagnostic's wording, and where it
 /// ends, where a diagnostic of input that ends too soon is located.
@@ -293,6 +294,8 @@ pub(in crate::parser) struct Walk<'d> {
     conformance_defects: bool,
     /// What is left unread.
     unread: Unread,
+    /// Whether an element was read in an Implicit VR frame that the dictionary gives as US or SS.
+    us_or_ss: bool,
 }
 
 impl<'d> Walk<'d> {
@@ -312,16 +315,34 @@ impl<'d> Walk<'d> {
             read_past,
             conformance_defects,
             unread,
+            us_or_ss: false,
         }
+    }
+
+    /// Takes note of the element `header` announced in a frame of `transfer_syntax`, if its VR is
+    /// to be selected ([`read_us_or_ss`](Self::read_us_or_ss)).
+    fn note_us_or_ss(&mut self, header: &ElementHeader, transfer_syntax: TransferSyntax) {
+        self.us_or_ss |= header.vr == Vr::Us
+            && !transfer_syntax.is_explicit_vr()
+            && us_or_ss::is_us_or_ss(header.tag);
+    }
+
+    /// Whether what was read holds elements whose VR, US so far, is to be selected once all of it
+    /// is read ([`us_or_ss::refine`]).
+    pub(in crate::parser) fn read_us_or_ss(&self) -> bool {
+        self.us_or_ss
     }
 
     /// The length of the value of the element `header` announces, if it is to be left unread.
     /// Specific Character Set (0008,0005) never is: the data set's text is decoded by it, and an
-    /// item inherits it (PS3.3 §C.12.1.1.2).
+    /// item inherits it (PS3.3 §C.12.1.1.2). Nor are the short values that select US or SS
+    /// ([`us_or_ss::is_selector`]).
     fn deferred_length(&self, header: &ElementHeader) -> Option<u32> {
         match (self.unread.defer_above, header.length) {
             (Some(above), Length::Defined(length))
-                if length > above && header.tag != SPECIFIC_CHARACTER_SET =>
+                if length > above
+                    && header.tag != SPECIFIC_CHARACTER_SET
+                    && !us_or_ss::is_selector(header.tag, length) =>
             {
                 Some(length)
             }
@@ -508,25 +529,7 @@ pub(in crate::parser) fn read_dataset<'a, S: Source<'a>>(
             Token::Element { offset, header } => {
                 let here = Step::Tag(header.tag);
                 walk.take_warnings(tokens, here);
-                let value = match walk.deferred_length(&header) {
-                    Some(length) => {
-                        let range = ByteRange {
-                            offset: tokens.position(),
-                            length,
-                        };
-                        // Loading swaps by the element's VR. That agrees with the 16-bit words
-                        // of GE's private syntax's Pixel Data, as an Implicit VR read holds it
-                        // as OW, the dictionary's VR.
-                        let byte_order = tokens
-                            .current_transfer_syntax()
-                            .value_byte_order(header.tag);
-                        tokens
-                            .skip_value()
-                            .map(|()| Value::Deferred(DeferredValue { range, byte_order }))
-                    }
-                    None => tokens.read_value_le().map(Value::Bytes),
-                };
-                match value {
+                match read_value(tokens, &header, walk) {
                     Ok(value) => {
                         set.insert_as_read(DataElement::new(header.tag, header.vr, value));
                         order.read(header.tag);
@@ -549,6 +552,30 @@ pub(in crate::parser) fn read_dataset<'a, S: Source<'a>>(
             }
         }
     }
+}
+
+/// Reads the value of the element `header` that `tokens` just announced, or records where it is, if
+/// `walk` leaves it unread.
+fn read_value<'a, S: Source<'a>>(
+    tokens: &mut Tokens<S>,
+    header: &ElementHeader,
+    walk: &mut Walk<'_>,
+) -> Result<Value<'a>, TokenError> {
+    let transfer_syntax = tokens.current_transfer_syntax();
+    walk.note_us_or_ss(header, transfer_syntax);
+    let Some(length) = walk.deferred_length(header) else {
+        return tokens.read_value_le().map(Value::Bytes);
+    };
+    let range = ByteRange {
+        offset: tokens.position(),
+        length,
+    };
+    // Loading swaps by the element's VR. That agrees with the 16-bit words of GE's private syntax's
+    // Pixel Data, as an Implicit VR read holds it as OW, the dictionary's VR, and with US given SS
+    // once the data set is read.
+    let byte_order = transfer_syntax.value_byte_order(header.tag);
+    tokens.skip_value()?;
+    Ok(Value::Deferred(DeferredValue { range, byte_order }))
 }
 
 /// What encapsulated Pixel Data is read into: its offset table and fragments, or where they are.

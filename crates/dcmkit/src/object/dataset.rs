@@ -456,6 +456,12 @@ impl<'a> Dataset<'a> {
         self.elements.is_empty()
     }
 
+    /// The elements in ascending tag order, to change their VRs and what their items hold; not
+    /// their tags, which they are kept by, nor the value of Specific Character Set (0008,0005).
+    pub(crate) fn elements_mut(&mut self) -> impl Iterator<Item = &mut DataElement<'a>> {
+        self.elements.values_mut()
+    }
+
     /// Iterates the elements in ascending tag order.
     pub fn iter(&self) -> Values<'_, Tag, DataElement<'a>> {
         self.elements.values()

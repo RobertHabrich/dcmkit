@@ -29,6 +29,19 @@ Each release names the edition of the DICOM standard its tables are generated fr
   With `FrameLayout::of` there is also an error where there were frames before: for a damaged,
   incomplete or contradicting Extended Offset Table, which was ignored until now, and for a damaged
   Number of Frames beside a Basic Offset Table.
+- **parser:** an element that the dictionary gives as `US or SS`, such as Smallest Image Pixel Value
+  (0028,0106) or Pixel Padding Value (0028,0120), is read from Implicit VR with the VR that PS3.3
+  selects, where it was always US: SS if Pixel Representation (0028,0103) is 1, in the same data
+  set or the nearest one around it, with the standard's own rules for Real World Value First and Last
+  Value Mapped and for the LUT Descriptor of a Presentation or VOI LUT. The value's bytes are the
+  same, so -1 now reads as -1 and not as 65535, in JSON too; `dcmkit dump` lists the element as SS.
+  The items of a UN in an explicit VR file are read so as well; an element that was encoded with a VR
+  keeps it, and `TokenReader` still gives US (#139).
+
+  | Before | Now, where the element is SS |
+  |--------|-----|
+  | `element.as_u16s()?`, and a cast `as i16` | `element.as_i16s()?`; `as_u16s` is a `ValueError::VrMismatch` |
+  | the number of entries of a LUT descriptor, `as_u16s()?[0]` | `as_i16s()?[0] as u16`: its first and third values are unsigned whatever the VR |
 
 ### Added
 - **codecs:** a new module for pixel data. `PixelDescription::of` gives what the attributes of a
@@ -86,6 +99,17 @@ Each release names the edition of the DICOM standard its tables are generated fr
   one; so are tables that do not fit each other or the fragments (#683).
 
 ### Changed
+- **parser:** `transcode` and `transcode_dataset` write a `US or SS` element from Implicit VR with the
+  VR PS3.3 selects, where they went by Pixel Representation (0028,0103) alone. Three attributes can
+  get another VR in the explicit VR file: Real World Value First and Last Value Mapped are SS with
+  floating-point pixel data, the LUT Descriptor of a Presentation LUT is US, and that of a VOI LUT
+  follows the Modality LUT or rescaling before it, so that it is SS for an unsigned CT image whose
+  Rescale Intercept is -1024. In an enhanced image that is the Pixel Value Transformation of the
+  frame or of all frames, in a presentation state also the Variable Modality LUT Sequence (#139).
+- **parser:** a read with `with_defer_values_above` reads five more attributes whatever the threshold,
+  in any transfer syntax, where their value has at most 64 bytes: Pixel Representation, Bits Stored,
+  and Rescale Intercept, Slope and Type, which select US or SS under Implicit VR. With a threshold
+  below their length they were left unread (#139).
 - **parser:** `transcode` and `transcode_dataset` convert an Implicit VR data set with a value longer
   than 65534 bytes to explicit VR where they refused it: a value whose VR has a 16-bit length there,
   such as a long list of US or DS, is written with VR UN, its bytes unchanged, as PS3.5 §6.2.2 says.
