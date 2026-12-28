@@ -73,7 +73,7 @@ an immutable revision and records the publisher's terms. Each file has:
 | `expect.validate_false` | absent — no false finding; `{ rules = ["V0001"], issue = N, why = "…" }` — rules whose findings of those severities on the file are false, a fault of the validator the issue tracks; expected beside `expect.validate`'s |
 | `expect.deid` | absent — the de-identification takes the file, except that a local file known not to read is then not de-identified at all (see [A local collection](#a-local-collection)); `{ refused = "Directory", why = "…", issue = N }` — both runs refuse it with this `DeidError` variant (`Directory`, `Unreadable`, `Unrepresented`, `Edit(Read)`, `Edit`, `Mapping`, `Deferred`, `NotASequence`, `Set`), for the reason given; `issue` where the refusal is a fault of the library being tracked (see [De-identification](#de-identification)) |
 | `expect.fileset` | public corpus only: absent — the file is filed in its source's File-set, or taken out as the same instance as a file before it; `{ refused = "MissingKey", why = "…" }` — the File-set builder refuses it with this `InstanceError` variant (`NoFileMeta`, `NoRecordType`, `MissingKey`, `Unread`, `Conflict`, `Directory`, `Read`), for the reason given, which describes the file's structure, never its values; only on a file that parses as a Part-10 file (see [File-sets](#file-sets)) |
-| `expect.pixels` | absent — every data set of the file that holds pixel data, at any depth, has a pixel description and, if native, all its frames; `{ error = "Missing", why = "…" }` — one or more do not, each for this variant of `PixelDescriptionError` (`Missing`, `Unread`, `Value`, `SeveralPixelData`, `BitsAllocated`, `BitsStored`, `HighBit`, `SamplesPerPixel`, `TooLarge`, `NoNativeSize`) or `NativeFrameError` (`Sequence`, `Truncated`), for the reason given, which names the attributes at fault or the lengths; only on a file that parses (see [Pixel data](#pixel-data)) |
+| `expect.pixels` | absent — every data set of the file that holds pixel data, at any depth, has a pixel description and, if native or in a transfer syntax the library has a decoder for, all its frames; `{ error = "Missing", why = "…" }` — one or more do not, each for this variant of `PixelDescriptionError` (`Missing`, `Unread`, `Value`, `SeveralPixelData`, `BitsAllocated`, `BitsStored`, `HighBit`, `SamplesPerPixel`, `TooLarge`, `NoNativeSize`), `NativeFrameError` (`Sequence`, `Truncated`) or `CodecError` (`Malformed`), for the reason given, which names the attributes at fault or the lengths; only on a file that parses (see [Pixel data](#pixel-data)) |
 
 `schema` at the top of the manifest is the version of these keys, 9 since `expect.pixels`; the
 harness reads that one only. A local collection's manifest written before needs the number changed,
@@ -112,7 +112,7 @@ good file's Pixel Data must read as fragments.
 `--only parse,json` runs only the named checks, in both modes, for example to repeat the one a fault
 was found by. The checks are `parse` (the parse expectation, the transfer syntax, the fragments),
 `recover` (recovering reads of damaged copies), `edit`, `deid`, `fileset`, `pixels` (the pixel
-descriptions and the native frames), `json` (the DICOM JSON Model trip and its `expect.json`),
+descriptions, the native frames and the decoded ones), `json` (the DICOM JSON Model trip and its `expect.json`),
 `roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump --raw`, and with `--parity` the listing
 against `dcmdump`), `dcm2json` (with `--parity`) and `dciodvfy` (with `--dciodvfy`). A run of fewer
 than all of them reports only those, and does not make the findings about the corpus as a whole (a
@@ -433,12 +433,14 @@ Every data set of a file that parses, the items of its sequences at any depth in
 Pixel Data, Float Pixel Data or Double Float Pixel Data is given to
 `dcmkit::codecs::PixelDescription::of` (REQ-CODEC-0001), which describes it from its own
 attributes: an icon apart from the image it is of. If it was not read as fragments, its frames are
-read as well, with `dcmkit::codecs::NativeFrames` (REQ-CODEC-0002).
+read as well, with `dcmkit::codecs::NativeFrames` (REQ-CODEC-0002). If it was, and the library has a
+decoder for the transfer syntax of the file, they are decoded, with `dcmkit::codecs::ImageFrames`
+(REQ-CODEC-0005); an image without a decoder is skipped, and counted.
 
-- Each must have a description, and each native one all its frames, unless the file's entry states
+- Each must have a description, and each native or decoded one all its frames, unless the file's entry states
   the error, `expect.pixels = { error = "<variant>", why = "…" }`, a variant of
-  `PixelDescriptionError` or `NativeFrameError`. A failure that is not stated fails the run, and so
-  does an entry whose file has no such failure any more, or no pixel data.
+  `PixelDescriptionError`, `NativeFrameError` or `CodecError`. A failure that is not stated fails
+  the run, and so does an entry whose file has no such failure any more, or no pixel data.
 - The key names one variant. Where several images of a file fail, each must fail with that one; one
   that fails otherwise fails the run, so that it is not hidden behind the other. A file whose images
   fail in different ways therefore cannot be stated, and `scan` drafts the first. No file of the
@@ -447,7 +449,8 @@ read as well, with `dcmkit::codecs::NativeFrames` (REQ-CODEC-0002).
   failing with the stated variant, beside another that fails with it, is not noticed.
 - The output names each image that fails, `data set` or `item (0088,0200)[0]`, with the variant and
   the error's text; `--report` prints a line per file, `PIXELS <id>`, with how many images are
-  described, how many are native, their frames, and the bytes after the last frame.
+  described, how many are native, how many are encapsulated and decoded, the frames of both, how
+  many are skipped, and the bytes after the last frame.
 - In the public corpus the files stated are ACR-NEMA data sets and damaged files without Samples per
   Pixel and Photometric Interpretation; one file without Samples per Pixel alone, and one whose
   icon lacks it, the image itself being described; compressed images whose Bits Allocated is not a
@@ -465,10 +468,15 @@ read as well, with `dcmkit::codecs::NativeFrames` (REQ-CODEC-0002).
   that is a JPEG stream, although the transfer syntax is a native one. The third has encapsulated
   Pixel Data with a defined length, which is read as one value, and so taken as native. One image
   has bytes after its last frame.
+- Every frame of an encapsulated image with a decoder is decoded from both reads, with the codecs of
+  `CodecRegistry::new()`, and must be equal, its description and what it contradicts in the
+  attributes included. What it contradicts is listed in the output and does not fail the run. The
+  pixels are not compared with another toolkit's here.
+- In the public corpus one file is stated `Malformed`: an RLE image that lacks its last pixel.
 - A run over the whole corpus fails that meets no image with a description, none that fails, no
   native one left unread, none of those in big-endian words, no frame that starts within a byte, no
-  truncated one, or no image with bytes after the last frame, so that none of these is checked by
-  nothing.
+  truncated one, no image with bytes after the last frame, or no decoded frame, so that none of these
+  is checked by nothing.
 
 ## DICOM JSON Model
 

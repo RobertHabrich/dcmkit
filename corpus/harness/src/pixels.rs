@@ -1,8 +1,9 @@
 //! The pixel data of the corpus files: every data set of a file that holds pixel data, at any
 //! depth, gives a [`PixelDescription`], from its own attributes (REQ-CODEC-0001), and every frame
-//! of it, if it is native (REQ-CODEC-0002, [`compare_frames`]); or an error the file's entry
-//! states, `expect.pixels = { error = "Missing", why = "…" }`, by the variant of
-//! [`PixelDescriptionError`] or [`NativeFrameError`] ([`Failure`]).
+//! of it, if it is native (REQ-CODEC-0002, [`compare_frames`]) or in a transfer syntax the library
+//! has a decoder for (REQ-CODEC-0005, [`decode_frames`]); or an error the file's entry states,
+//! `expect.pixels = { error = "Missing", why = "…" }`, by the variant of [`PixelDescriptionError`],
+//! [`NativeFrameError`] or [`CodecError`] ([`Failure`]).
 //!
 //! The key names one variant, so every image of the file that fails must fail with that one. A
 //! file with images that fail in different ways cannot be stated, and fails the run with all of
@@ -12,11 +13,16 @@
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
-use dcmkit::codecs::{NativeFrameError, NativeFrames, PixelDescription, PixelDescriptionError};
+use dcmkit::codecs::{
+    CodecError, CodecRegistry, ImageFrameError, ImageFrames, NativeFrameError, NativeFrames,
+    PixelDescription, PixelDescriptionError,
+};
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::ByteOrder;
-use dcmkit::object::{DataElement, Dataset, DicomFile, PathStep, TagPath, Value};
+use dcmkit::object::{
+    DataElement, Dataset, DicomFile, EncapsulatedPixelData, PathStep, TagPath, Value,
+};
 use dcmkit::parser::{ReadOptions, read_file_from};
 
 use crate::manifest::{Entry, ParseExpect, ReadMode};
@@ -36,8 +42,8 @@ const SHOWN: usize = 5;
 const DEFER_ABOVE: u32 = 64;
 
 /// Why an image has no description or not all its frames: the variant of the
-/// [`PixelDescriptionError`] or [`NativeFrameError`], as a manifest entry's `expect.pixels.error`
-/// names it ([`Failure::name`]).
+/// [`PixelDescriptionError`], [`NativeFrameError`] or [`CodecError`], as a manifest entry's
+/// `expect.pixels.error` names it ([`Failure::name`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Failure {
     /// [`PixelDescriptionError::Missing`].
@@ -64,11 +70,13 @@ pub enum Failure {
     Sequence,
     /// [`NativeFrameError::Truncated`].
     Truncated,
+    /// [`CodecError::Malformed`], of a compressed frame.
+    Malformed,
 }
 
 impl Failure {
     /// Every failure, each once.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Missing,
         Self::Unread,
         Self::Value,
@@ -81,6 +89,7 @@ impl Failure {
         Self::NoNativeSize,
         Self::Sequence,
         Self::Truncated,
+        Self::Malformed,
     ];
 
     /// The name of the failure, as the manifest writes it: that of the variant.
@@ -98,6 +107,7 @@ impl Failure {
             Self::NoNativeSize => "NoNativeSize",
             Self::Sequence => "Sequence",
             Self::Truncated => "Truncated",
+            Self::Malformed => "Malformed",
         }
     }
 
@@ -130,6 +140,18 @@ impl Failure {
             _ => None,
         }
     }
+
+    /// The failure `error` is, of compressed pixel data: a codestream that is damaged. What else a
+    /// file can be the reason of has no name yet, as no file of the public corpus needs one.
+    pub fn of_decoding(error: &ImageFrameError) -> Option<Self> {
+        match error {
+            ImageFrameError::Codec {
+                source: CodecError::Malformed(_),
+                ..
+            } => Some(Self::Malformed),
+            _ => None,
+        }
+    }
 }
 
 impl TryFrom<String> for Failure {
@@ -141,7 +163,7 @@ impl TryFrom<String> for Failure {
             .find(|failure| failure.name() == name)
             .ok_or_else(|| {
                 format!(
-                    "{name:?} is no error of a pixel description or a native frame: one of {}",
+                    "{name:?} is no error of a pixel description or a frame: one of {}",
                     Self::ALL.map(Self::name).join(", ")
                 )
             })
@@ -205,6 +227,28 @@ impl std::ops::AddAssign for Native {
     }
 }
 
+/// What the frames of one or more encapsulated images came to.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Encapsulated {
+    /// Those in a transfer syntax the library has a decoder for.
+    images: usize,
+    /// The frames of these that were decoded, each to the same in both reads.
+    frames: usize,
+    /// Those of these frames that are not what the attributes say.
+    contradicting: usize,
+    /// The images without a decoder, whose frames are not looked at.
+    skipped: usize,
+}
+
+impl std::ops::AddAssign for Encapsulated {
+    fn add_assign(&mut self, other: Self) {
+        self.images += other.images;
+        self.frames += other.frames;
+        self.contradicting += other.contradicting;
+        self.skipped += other.skipped;
+    }
+}
+
 /// What the images of one file came to.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Findings {
@@ -212,6 +256,10 @@ pub struct Findings {
     described: usize,
     /// The native ones among them.
     native: Native,
+    /// The encapsulated ones.
+    encapsulated: Encapsulated,
+    /// What the encapsulated images contradict their attributes in, each once for an image.
+    contradictions: Vec<(TagPath, String)>,
     /// The images with bytes after their last frame, and how many.
     surplus: Vec<(TagPath, u64)>,
     /// The images that have no description, or not all their frames: the data set itself first,
@@ -223,8 +271,8 @@ pub struct Findings {
 
 /// Describes every image of `file`, at any depth, and compares the frames of the native ones with
 /// those of a second read of `bytes`, which the file was read from as `mode` says, that leaves
-/// their pixel data unread.
-pub fn run(file: &DicomFile<'_>, bytes: &[u8], mode: ReadMode) -> Findings {
+/// their pixel data unread. Those of the encapsulated ones are decoded from both reads and compared.
+pub fn run<'b>(file: &'b DicomFile<'_>, bytes: &'b [u8], mode: ReadMode) -> Findings {
     let mut findings = Findings::default();
     if !holds_pixel_data(&file.dataset) {
         return findings;
@@ -240,8 +288,13 @@ pub fn run(file: &DicomFile<'_>, bytes: &[u8], mode: ReadMode) -> Findings {
             return findings;
         }
     };
+    // A file read without a header is in a native transfer syntax.
+    let transfer_syntax = file.meta.transfer_syntax_uid().unwrap_or_default();
+    let codecs = CodecRegistry::new();
     let mut walk = Walk {
         source,
+        transfer_syntax,
+        codecs: has_decoder(&codecs, transfer_syntax).then_some(codecs),
         // No value of a deflated data set is left unread: it has no place in the file.
         deflated: file.meta.transfer_syntax_uid() == Some(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN),
         findings,
@@ -264,8 +317,41 @@ fn holds_pixel_data(dataset: &Dataset<'_>) -> bool {
         })
 }
 
+/// Whether `codecs` has a decoder for `transfer_syntax`: decoding a frame of nothing says so.
+fn has_decoder(codecs: &CodecRegistry, transfer_syntax: &str) -> bool {
+    let mut image = Dataset::new();
+    let attributes = [
+        (tags::SAMPLES_PER_PIXEL, 1),
+        (tags::ROWS, 1),
+        (tags::COLUMNS, 1),
+        (tags::BITS_ALLOCATED, 8),
+        (tags::BITS_STORED, 8),
+        (tags::HIGH_BIT, 7),
+        (tags::PIXEL_REPRESENTATION, 0),
+    ];
+    for (tag, value) in attributes {
+        image.set_u16s(tag, &[value]).expect("US");
+    }
+    image
+        .set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")
+        .expect("CS");
+    let pixels = EncapsulatedPixelData::new(vec![], vec![vec![0; 2]]);
+    image.insert(DataElement::encapsulated_pixel_data(pixels));
+    let frames = ImageFrames::of(&image, transfer_syntax, codecs).expect("one frame");
+    !matches!(
+        frames.get(0),
+        Err(ImageFrameError::Codec {
+            source: CodecError::NoDecoder { .. },
+            ..
+        })
+    )
+}
+
 struct Walk<'b> {
     source: Cursor<&'b [u8]>,
+    transfer_syntax: &'b str,
+    /// `None` if there is no decoder for the transfer syntax.
+    codecs: Option<CodecRegistry>,
     deflated: bool,
     findings: Findings,
 }
@@ -318,6 +404,7 @@ impl Walk<'_> {
             (Err(NativeFrameError::Encapsulated), Err(NativeFrameError::Encapsulated))
                 if encapsulated =>
             {
+                self.encapsulated(dataset, unread, path);
                 return;
             }
             (Ok(loaded), Ok(unread)) if !encapsulated => Ok((loaded, unread)),
@@ -363,6 +450,123 @@ impl Walk<'_> {
                 .push(format!("{}: {wrong}", image_name(path))),
         }
     }
+}
+
+impl Walk<'_> {
+    /// The image `dataset` itself holds, which is encapsulated and has a description.
+    // Covers: REQ-CODEC-0005
+    fn encapsulated(&mut self, dataset: &Dataset<'_>, unread: &Dataset<'_>, path: &TagPath) {
+        let findings = &mut self.findings;
+        let Some(codecs) = &self.codecs else {
+            findings.encapsulated.skipped += 1;
+            return;
+        };
+        findings.encapsulated.images += 1;
+        let source = &mut self.source;
+        match decode_frames(dataset, unread, self.transfer_syntax, codecs, source) {
+            Ok(decoded) => {
+                findings.encapsulated.frames += decoded.frames;
+                findings.encapsulated.contradicting += decoded.contradicting;
+                let contradictions = decoded.contradictions.into_iter();
+                findings
+                    .contradictions
+                    .extend(contradictions.map(|text| (path.clone(), text)));
+                // An image fails once in each way, with the first frame that does.
+                let mut failures = Vec::new();
+                for error in decoded.errors {
+                    let failure = Failure::of_decoding(&error);
+                    if !failures.contains(&failure) {
+                        failures.push(failure);
+                        findings.failed.push(Failed {
+                            path: path.clone(),
+                            failure,
+                            text: error.to_string(),
+                        });
+                    }
+                }
+            }
+            Err(wrong) => findings
+                .wrong
+                .push(format!("{}: {wrong}", image_name(path))),
+        }
+    }
+}
+
+/// What decoding the frames of an image gave.
+#[derive(Default)]
+struct Decoded {
+    frames: usize,
+    contradicting: usize,
+    /// What the frames contradict the attributes in, each once.
+    contradictions: Vec<String>,
+    /// The errors of the frames that cannot be decoded.
+    errors: Vec<ImageFrameError>,
+}
+
+/// Decodes every frame of the encapsulated image `image`, and of the same image in the deferred
+/// read, `unread`, which must be equal, their descriptions and contradictions included, or fail with
+/// the same error.
+///
+/// # Errors
+/// What is not as it must be.
+fn decode_frames(
+    image: &Dataset<'_>,
+    unread: &Dataset<'_>,
+    transfer_syntax: &str,
+    codecs: &CodecRegistry,
+    source: &mut Cursor<&[u8]>,
+) -> Result<Decoded, String> {
+    // Every encapsulated value is left unread, or the comparison would say nothing.
+    if !held(unread).is_some_and(|element| matches!(element.value, Value::DeferredEncapsulated(_)))
+    {
+        return Err("the fragments were not left unread".to_owned());
+    }
+    let mut decoded = Decoded::default();
+    let loaded = ImageFrames::of(image, transfer_syntax, codecs);
+    let deferred = ImageFrames::open(unread, transfer_syntax, codecs, source);
+    let (loaded, deferred) = match (loaded, deferred) {
+        (Ok(loaded), Ok(deferred)) => (loaded, deferred),
+        (Err(loaded), Err(deferred)) if loaded.to_string() == deferred.to_string() => {
+            decoded.errors.push(loaded);
+            return Ok(decoded);
+        }
+        (loaded, deferred) => {
+            return Err(format!(
+                "frames of the loaded data set: {}, of the deferred one: {}",
+                loaded.map_or_else(|error| error.to_string(), |_| "found".to_owned()),
+                deferred.map_or_else(|error| error.to_string(), |_| "found".to_owned()),
+            ));
+        }
+    };
+    if loaded.len() != deferred.len() {
+        return Err("the deferred data set has another number of frames".to_owned());
+    }
+    for index in 0..loaded.len() {
+        let frame = match (loaded.get(index), deferred.load(index, source)) {
+            (Ok(frame), Ok(read)) if frame == read => frame,
+            (Err(error), Err(read)) if error.to_string() == read.to_string() => {
+                decoded.errors.push(error);
+                continue;
+            }
+            (Ok(_), Ok(_)) => return Err(format!("frame {index} differs, loaded and deferred")),
+            (loaded, deferred) => {
+                let error = loaded.err().or(deferred.err());
+                return Err(format!(
+                    "frame {index} fails in one read only: {}",
+                    error.map_or_else(String::new, |error| error.to_string())
+                ));
+            }
+        };
+        decoded.frames += 1;
+        decoded.contradicting += usize::from(!frame.contradictions().is_empty());
+        for contradiction in frame.contradictions() {
+            let text = contradiction.to_string();
+            if !decoded.contradictions.contains(&text) {
+                decoded.contradictions.push(text);
+            }
+        }
+    }
+    Ok(decoded)
 }
 
 /// The bits of a frame by the attributes, worked out apart from the library: Rows by Columns by
@@ -506,6 +710,21 @@ impl Findings {
                 self.native.images, self.native.frames
             ));
         }
+        if self.encapsulated.images > 0 {
+            parts.push(format!(
+                "{} encapsulated with {} frame(s) decoded",
+                self.encapsulated.images, self.encapsulated.frames
+            ));
+        }
+        if self.encapsulated.skipped > 0 {
+            parts.push(format!(
+                "{} encapsulated without a decoder",
+                self.encapsulated.skipped
+            ));
+        }
+        for (path, text) in self.contradictions.iter().take(SHOWN) {
+            parts.push(format!("{}: {text}", image_name(path)));
+        }
         for (path, bytes) in self.surplus.iter().take(SHOWN) {
             parts.push(format!(
                 "{}: {bytes} byte(s) after the last frame",
@@ -567,6 +786,15 @@ impl Findings {
     }
 }
 
+/// The first few of `texts`, and how many more there are.
+fn shown(texts: &[String]) -> String {
+    let mut shown: Vec<String> = texts.iter().take(SHOWN).cloned().collect();
+    if texts.len() > SHOWN {
+        shown.push(format!("... {} more", texts.len() - SHOWN));
+    }
+    shown.join(", ")
+}
+
 /// The counts of a run, for its summary.
 #[derive(Default)]
 pub struct Tally {
@@ -574,6 +802,9 @@ pub struct Tally {
     files: usize,
     described: usize,
     native: Native,
+    encapsulated: Encapsulated,
+    /// What encapsulated images contradict their attributes in, by file.
+    contradictions: Vec<String>,
     /// The images with bytes after their last frame, by file.
     surplus: Vec<String>,
     /// The files each failure is found in.
@@ -588,6 +819,13 @@ impl Tally {
         }
         self.described += findings.described;
         self.native += findings.native;
+        self.encapsulated += findings.encapsulated;
+        self.contradictions.extend(
+            findings
+                .contradictions
+                .iter()
+                .map(|(path, text)| format!("{} ({}): {text}", entry.id, image_name(path))),
+        );
         self.surplus.extend(
             findings
                 .surplus
@@ -628,10 +866,6 @@ impl Tally {
                 failed.join(", ")
             }
         );
-        let mut surplus: Vec<String> = self.surplus.iter().take(SHOWN).cloned().collect();
-        if self.surplus.len() > SHOWN {
-            surplus.push(format!("... {} more", self.surplus.len() - SHOWN));
-        }
         println!(
             "native frames (REQ-CODEC-0002): {} frame(s) of {} image(s) equal, loaded and \
              deferred; {} image(s) left unread, {} of them in big-endian words, and {} frame(s) \
@@ -641,10 +875,24 @@ impl Tally {
             self.native.deferred,
             self.native.swapped,
             self.native.unaligned,
-            if surplus.is_empty() {
+            if self.surplus.is_empty() {
                 "none".to_owned()
             } else {
-                surplus.join(", ")
+                shown(&self.surplus)
+            }
+        );
+        println!(
+            "decoded frames (REQ-CODEC-0005): {} frame(s) of {} encapsulated image(s) equal, loaded \
+             and deferred; {} image(s) skipped, without a decoder; {} frame(s) that contradict \
+             their attributes{}",
+            self.encapsulated.frames,
+            self.encapsulated.images,
+            self.encapsulated.skipped,
+            self.encapsulated.contradicting,
+            if self.contradictions.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", shown(&self.contradictions))
             }
         );
     }
@@ -661,6 +909,7 @@ impl Tally {
             ("frame that starts within a byte", self.native.unaligned),
             ("truncated frame", truncated.copied().unwrap_or_default()),
             ("image with surplus bytes", self.surplus.len()),
+            ("decoded frame", self.encapsulated.frames),
         ]
         .into_iter()
         .filter(|(_, count)| *count == 0)
@@ -681,7 +930,10 @@ pub fn expectation_problem(entry: &Entry) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use dcmkit::codecs::{NativeFrameError, PhotometricInterpretation, PixelDescriptionError};
+    use dcmkit::codecs::{
+        CodecError, CodecRegistry, ImageFrameError, NativeFrameError, PhotometricInterpretation,
+        PixelDescriptionError,
+    };
     use dcmkit::core::Vr;
     use dcmkit::dictionary::{tags, uids};
     use dcmkit::encoding::TransferSyntax;
@@ -896,7 +1148,7 @@ mod tests {
                 columns: 2,
             },
         ];
-        let frames = [Failure::Sequence, Failure::Truncated];
+        let frames = [Failure::Sequence, Failure::Truncated, Failure::Malformed];
         assert_eq!(errors.len() + frames.len(), Failure::ALL.len());
         for (error, failure) in errors.iter().zip(Failure::ALL) {
             assert_eq!(Failure::of(error), Some(failure));
@@ -921,6 +1173,16 @@ mod tests {
             assert!(format!("{error:?}").starts_with(failure.name()));
         }
         assert_eq!(Failure::of_frames(&NativeFrameError::Deferred), None);
+        let index = 0;
+        let source = CodecError::malformed("x");
+        assert!(format!("{source:?}").starts_with(Failure::Malformed.name()));
+        let malformed = ImageFrameError::Codec { index, source };
+        assert_eq!(Failure::of_decoding(&malformed), Some(Failure::Malformed));
+        let source = CodecError::unsupported("x");
+        let unsupported = ImageFrameError::Codec { index, source };
+        assert_eq!(Failure::of_decoding(&unsupported), None);
+        let malformed = Failure::try_from("Malformed".to_owned());
+        assert_eq!(malformed, Ok(Failure::Malformed));
         let err = Failure::try_from("Deferred".to_owned()).unwrap_err();
         assert!(err.contains("one of Missing, Unread"), "{err}");
     }
@@ -964,17 +1226,73 @@ mod tests {
         assert!(problem(truncated, &run(&bits(5, 0))).is_some());
     }
 
-    #[test]
-    fn encapsulated_pixel_data_has_a_description_and_no_native_frames() {
+    /// `image()` with these fragments, a frame each, and what its file in `uid` comes to.
+    fn run_fragments(uid: &str, fragments: Vec<Vec<u8>>) -> Findings {
         let mut set = image();
-        let data = EncapsulatedPixelData::new(vec![], vec![vec![0; 100]]);
+        let frames = i32::try_from(fragments.len()).expect("few");
+        set.set_integers(tags::NUMBER_OF_FRAMES, &[frames])
+            .expect("IS");
+        let data = EncapsulatedPixelData::new(vec![], fragments);
         set.insert(DataElement::encapsulated_pixel_data(data));
-        let findings = run_in(
-            &set,
-            TransferSyntax::from_uid(uids::RLE_LOSSLESS).expect("known"),
+        run_in(&set, TransferSyntax::from_uid(uid).expect("known"))
+    }
+
+    #[test]
+    fn an_encapsulated_image_without_a_decoder_is_skipped() {
+        let codecs = CodecRegistry::new();
+        assert!(!super::has_decoder(&codecs, uids::JPEG_BASELINE8_BIT));
+        assert!(super::has_decoder(&codecs, uids::RLE_LOSSLESS));
+        let findings = run_fragments(uids::JPEG_BASELINE8_BIT, vec![vec![0; 100]]);
+        assert_eq!(
+            findings.describe(),
+            "1 described, 1 encapsulated without a decoder"
         );
-        assert_eq!(findings.describe(), "1 described");
         assert_eq!(problem("", &findings), None);
+    }
+
+    /// One segment of `runs`, which starts after the header.
+    fn rle(runs: &[u8]) -> Vec<u8> {
+        let mut codestream = vec![0; 64];
+        codestream[0] = 1;
+        codestream[4] = 64;
+        codestream.extend(runs);
+        codestream
+    }
+
+    // Covers: REQ-CODEC-0005
+    #[test]
+    fn every_encapsulated_frame_with_a_decoder_is_decoded() {
+        let whole = rle(&[0xFD, 1]);
+        let surplus = rle(&[0xFD, 1, 0, 0, 0, 0]);
+        let short = rle(&[0xFE, 1]);
+        let findings = run_fragments(uids::RLE_LOSSLESS, vec![whole.clone(), surplus]);
+        assert_eq!(
+            findings.describe(),
+            "1 described, 1 encapsulated with 2 frame(s) decoded, data set: 3 bytes too many \
+             follow the frame"
+        );
+        assert_eq!(findings.encapsulated.contradicting, 1);
+        assert_eq!(problem("", &findings), None);
+
+        // One failure of the image, and the frames beside it are decoded.
+        let fragments = vec![short.clone(), whole, short];
+        let findings = run_fragments(uids::RLE_LOSSLESS, fragments);
+        assert_eq!(findings.encapsulated.frames, 1);
+        assert_eq!(findings.failed.len(), 1);
+        let err = problem("", &findings).expect("not stated");
+        assert!(err.contains("data set: Malformed: frame 0"), "{err}");
+        let malformed = r#", pixels = { error = "Malformed", why = "x" }"#;
+        assert_eq!(problem(malformed, &findings), None);
+
+        // Fragments that do not tell the frames apart are no failure an entry can state.
+        let mut set = image();
+        set.set_integers(tags::NUMBER_OF_FRAMES, &[2]).expect("IS");
+        let data = EncapsulatedPixelData::new(vec![], vec![rle(&[0xFD, 1]); 3]);
+        set.insert(DataElement::encapsulated_pixel_data(data));
+        let syntax = TransferSyntax::from_uid(uids::RLE_LOSSLESS).expect("known");
+        let findings = run_in(&set, syntax);
+        assert!(problem("", &findings).is_some());
+        assert!(problem(malformed, &findings).is_some());
     }
 
     #[test]
@@ -1004,7 +1322,9 @@ mod tests {
     #[test]
     fn a_run_that_meets_none_of_a_kind_checks_nothing() {
         let mut tally = Tally::default();
-        assert_eq!(tally.vacuous().len(), 7);
+        assert_eq!(tally.vacuous().len(), 8);
+        let syntax = uids::RLE_LOSSLESS;
+        tally.check(&entry(""), &run_fragments(syntax, vec![rle(&[0xFD, 1])]));
         tally.check(&entry(""), &run(&image()));
         assert_eq!(tally.vacuous().len(), 6, "too small to be left unread");
         tally.check(&entry(MISSING), &run(&missing()));

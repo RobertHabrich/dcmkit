@@ -138,14 +138,14 @@ pub struct Expect {
     /// before it. Public corpus only.
     pub fileset: Option<FilesetExpect>,
     /// `pixels = { error = "Missing", why = "…" }`: an image of the file, a data set at any depth
-    /// that holds pixel data, has no pixel description, or is native and does not have all its
-    /// frames, and each such image fails with this variant of `PixelDescriptionError` or
-    /// `NativeFrameError` (`pixels`). Absent: none fails.
+    /// that holds pixel data, has no pixel description, or does not have all its frames, native
+    /// or decoded by the library, and each such image fails with this variant of
+    /// `PixelDescriptionError`, `NativeFrameError` or `CodecError` (`pixels`). Absent: none fails.
     pub pixels: Option<PixelsExpect>,
 }
 
 /// `expect.pixels`: the attributes of an image of the file describe no pixel data, or not all the
-/// frames they declare are there.
+/// frames they declare are there or can be decoded.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PixelsExpect {
