@@ -370,7 +370,7 @@ fn a_transfer_syntax_without_a_codec_is_an_error_of_the_frame() {
         assert_eq!(frames.len(), 1);
         assert_eq!(
             frames.load(0, &mut Untouched).unwrap_err().to_string(),
-            "frame 0, counted from 0, cannot be decoded: there is no decoder for the transfer \
+            "frame 0, counted from 0, cannot be given: there is no decoder for the transfer \
              syntax 1.2.840.10008.1.2.4.50"
         );
     }
@@ -1125,4 +1125,121 @@ fn the_interface_can_be_shared_between_threads() {
     shared::<CodecRegistry>();
     shared::<ImageFrames<'_>>();
     shared::<ImageFrameError>();
+}
+
+// Covers: REQ-CODEC-0004
+#[test]
+fn a_compressed_frame_is_borrowed_where_it_is_one_fragment() {
+    let codecs = CodecRegistry::new();
+    let fragments = [vec![1; 6], vec![2; 6], vec![3; 2]];
+    let set = image(GRAY, (1, 2), 8, 2);
+    let loaded = with_fragments(set.clone(), vec![0, 14], fragments.to_vec());
+    let table = [0_u32, 14].map(u32::to_le_bytes).concat();
+    let items: Vec<_> = [table].into_iter().chain(fragments.clone()).collect();
+    let (unread, mut source) = deferred(set, &items);
+    let frames = ImageFrames::of(&loaded, uids::JPEG_BASELINE8_BIT, &codecs).unwrap();
+    assert!(matches!(frames.compressed(0).unwrap(), Cow::Borrowed(_)));
+    assert!(matches!(frames.compressed(1).unwrap(), Cow::Owned(_)));
+    let unread =
+        ImageFrames::open(&unread, uids::JPEG_BASELINE8_BIT, &codecs, &mut source).unwrap();
+    assert!(matches!(
+        unread.compressed(0),
+        Err(ImageFrameError::Deferred)
+    ));
+    for (index, expected) in [fragments[0].clone(), fragments[1..].concat()]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(*frames.compressed(index).unwrap(), expected[..]);
+        assert_eq!(
+            *frames.load_compressed(index, &mut Untouched).unwrap(),
+            expected[..]
+        );
+        assert_eq!(
+            *unread.load_compressed(index, &mut source).unwrap(),
+            expected[..]
+        );
+    }
+    for frames in [&frames, &unread] {
+        for error in [
+            frames.compressed(2).unwrap_err(),
+            frames.load_compressed(2, &mut Untouched).unwrap_err(),
+        ] {
+            assert!(matches!(
+                error,
+                ImageFrameError::NoSuchFrame {
+                    index: 2,
+                    number_of_frames: 2
+                }
+            ));
+        }
+    }
+
+    // Its frame outlives what it was asked of.
+    let borrowed = ImageFrames::of(&loaded, uids::JPEG_BASELINE8_BIT, &codecs)
+        .unwrap()
+        .compressed(0);
+    assert_eq!(*borrowed.unwrap(), fragments[0]);
+}
+
+// Covers: REQ-CODEC-0004
+#[test]
+fn native_pixel_data_has_no_compressed_frame() {
+    let mut set = image(GRAY, (1, 2), 8, 1);
+    set.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, vec![1, 2]));
+    let syntax = uids::EXPLICIT_VR_LITTLE_ENDIAN;
+    let frames = ImageFrames::of(&set, syntax, &CodecRegistry::new()).unwrap();
+    for index in [0, 1] {
+        for error in [
+            frames.compressed(index).unwrap_err(),
+            frames.load_compressed(index, &mut Untouched).unwrap_err(),
+        ] {
+            assert!(matches!(error, ImageFrameError::NotCompressed));
+        }
+    }
+}
+
+/// The limit of decoding, before anything is read or joined.
+// Covers: REQ-CODEC-0004
+#[test]
+fn a_compressed_frame_over_the_limit_is_refused() {
+    let bound: u32 = 200 + 1024 * 1024;
+    let limits = DecodeLimits::new().with_max_frame_len(100);
+    let codecs = CodecRegistry::new();
+    let too_large = |error| {
+        let ImageFrameError::Codec { index: 0, source } = error else {
+            panic!("{error}")
+        };
+        let CodecError::FrameTooLarge { needed, limit } = source else {
+            panic!("{source}")
+        };
+        (needed, limit)
+    };
+
+    let mut unread = image(GRAY, (1, 2), 8, 1);
+    let ranges = [bound, 1].map(|length| ByteRange { offset: 0, length });
+    let pixels = DeferredPixelData::new(ByteRange::default(), ranges.to_vec());
+    let pixels = Value::DeferredEncapsulated(pixels);
+    unread.insert(DataElement::new(tags::PIXEL_DATA, Vr::Ob, pixels));
+    let frames = ImageFrames::of(&unread, uids::JPEG_BASELINE8_BIT, &codecs)
+        .unwrap()
+        .with_limits(limits);
+    let error = frames.load_compressed(0, &mut Untouched).unwrap_err();
+    assert_eq!(too_large(error), (u64::from(bound) + 1, bound.into()));
+
+    let bound = usize::try_from(bound).unwrap();
+    for (more, refused) in [(0, false), (1, true)] {
+        let fragments = vec![vec![0; bound - 2], vec![0; 2 + more]];
+        let loaded = with_fragments(image(GRAY, (1, 2), 8, 1), vec![], fragments);
+        let frames = ImageFrames::of(&loaded, uids::JPEG_BASELINE8_BIT, &codecs)
+            .unwrap()
+            .with_limits(limits);
+        match frames.compressed(0) {
+            Ok(frame) => assert_eq!((frame.len(), refused), (bound, false)),
+            Err(error) => {
+                too_large(error);
+                assert!(refused);
+            }
+        }
+    }
 }

@@ -14,7 +14,8 @@
 //! [`ImageFrames::of`] gives the frames of any pixel data in the same form, compressed ones decoded
 //! with the codec that a [`CodecRegistry`] has for the transfer syntax. [`CodecRegistry::encode`] is
 //! the way back: it compresses a native frame. The table there says for which transfer syntaxes the
-//! library has a codec; an application can add its own, or replace one.
+//! library has a codec; an application can add its own, or replace one. [`ImageFrames::compressed`]
+//! gives a frame as it is stored, which takes no codec.
 //!
 //! # Examples
 //! ```

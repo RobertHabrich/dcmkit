@@ -79,6 +79,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
   codestream is a `CodecError::Malformed` with an `RleLosslessError` that says what is wrong. For an
   image whose codestream ends too early, register `RleLossless::new().with_missing_filled(true)`: it
   fills what is missing with 0 and reports it as the new `Contradiction::Missing` (#686).
+- **codecs:** a compressed frame as it is stored, without decoding it or having a decoder:
+  `ImageFrames::compressed`, and `load_compressed` for pixel data left unread, give the fragments of
+  a frame joined. For native pixel data that is the new `ImageFrameError::NotCompressed` (#685).
 - **deid:** `PixelDataDeclaration::of` tells which images to look at, since the library does not look
   at pixel data: whether a data set holds any, and what it declares of burned-in annotation
   (0028,0301) and of recognizable visual features (0028,0302): `Some(true)` for `YES`,

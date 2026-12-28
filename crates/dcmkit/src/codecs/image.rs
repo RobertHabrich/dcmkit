@@ -105,6 +105,12 @@ impl Fragments<'_> {
     }
 }
 
+/// The fragments of one compressed frame: in memory, or where they are in a source.
+enum Stored<'d, 's, S> {
+    Loaded(&'d [Cow<'d, [u8]>]),
+    Unread(&'d [ByteRange], &'s mut S),
+}
+
 /// One frame of an image ([`ImageFrames`]): its native bytes, and the description that holds for
 /// them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,6 +222,7 @@ impl<'d> ImageFrames<'d> {
         codecs: &CodecRegistry,
         mut source: Option<&mut S>,
     ) -> Result<Self, ImageFrameError> {
+        let uid = unpadded(transfer_syntax_uid);
         let element = held_pixel_data(dataset)
             .map_err(ImageFrameError::Description)?
             .and_then(|tag| dataset.get(tag));
@@ -256,13 +263,15 @@ impl<'d> ImageFrames<'d> {
             held: Held::Compressed(Compressed {
                 description,
                 fragments,
-                transfer_syntax_uid: unpadded(transfer_syntax_uid).into(),
-                decoder: codecs.decoder(transfer_syntax_uid),
+                transfer_syntax_uid: uid.into(),
+                decoder: codecs.decoder(uid),
             }),
         })
     }
 
-    /// These frames, decoded within other limits than the default ones. They do not apply to native
+    /// These frames within other limits than the default ones: for decoding, and for the length of a
+    /// compressed frame, which [`compressed`](Self::compressed) and
+    /// [`load_compressed`](Self::load_compressed) are bound by as well. They do not apply to native
     /// pixel data.
     #[must_use]
     pub const fn with_limits(mut self, limits: DecodeLimits) -> Self {
@@ -304,17 +313,11 @@ impl<'d> ImageFrames<'d> {
     /// - [`ImageFrameError::Native`] if native pixel data ends before the frame does;
     /// - [`ImageFrameError::Codec`] if a compressed frame cannot be decoded.
     pub fn get(&self, index: usize) -> Result<ImageFrame<'d>, ImageFrameError> {
-        let compressed = match &self.held {
-            Held::Native(frames) => return Ok(native(frames, frames.get(index)?)),
-            Held::Compressed(compressed) => compressed,
-        };
-        match &compressed.fragments {
-            Fragments::Loaded(frames) => {
-                self.decode_loaded(compressed, index, fragments_of(frames, index)?)
-            }
-            Fragments::Deferred(frames) => {
-                fragments_of(frames, index)?;
-                Err(ImageFrameError::Deferred)
+        match &self.held {
+            Held::Native(frames) => Ok(native(frames, frames.get(index)?)),
+            Held::Compressed(compressed) => {
+                let stored = compressed.stored(index, None::<&mut io::Empty>)?;
+                self.decode(compressed, index, stored)
             }
         }
     }
@@ -331,31 +334,13 @@ impl<'d> ImageFrames<'d> {
         index: usize,
         source: &mut (impl Read + Seek),
     ) -> Result<ImageFrame<'d>, ImageFrameError> {
-        let compressed = match &self.held {
-            Held::Native(frames) => return Ok(native(frames, frames.load(index, source)?)),
-            Held::Compressed(compressed) => compressed,
-        };
-        let ranges = match &compressed.fragments {
-            Fragments::Loaded(frames) => {
-                return self.decode_loaded(compressed, index, fragments_of(frames, index)?);
-            }
-            Fragments::Deferred(frames) => fragments_of(frames, index)?,
-        };
-        let failed = |source| ImageFrameError::Codec { index, source };
-        let decoder = compressed.decoder().map_err(failed)?;
-        self.check_codestream(ranges.iter().map(|range| u64::from(range.length)))
-            .map_err(failed)?;
-        let mut codestream = Vec::new();
-        for range in ranges {
-            let fragment = range.read_from(source).map_err(ImageFrameError::Read)?;
-            if codestream.is_empty() {
-                codestream = fragment;
-            } else {
-                codestream.extend(fragment);
+        match &self.held {
+            Held::Native(frames) => Ok(native(frames, frames.load(index, source)?)),
+            Held::Compressed(compressed) => {
+                let stored = compressed.stored(index, Some(source))?;
+                self.decode(compressed, index, stored)
             }
         }
-        self.decode(compressed, decoder, &codestream)
-            .map_err(failed)
     }
 
     /// Each frame in order, as [`get`](Self::get) gives it: of pixel data left unread, each is an
@@ -364,33 +349,129 @@ impl<'d> ImageFrames<'d> {
         (0..self.len()).map(|index| self.get(index))
     }
 
-    /// Decodes frame `index`, whose `fragments` are in memory.
-    fn decode_loaded(
+    /// Frame `index`, counted from 0, of compressed pixel data in memory, as it is stored: its
+    /// fragments, joined. It is borrowed where it is a single one.
+    ///
+    /// This takes no decoder, and nothing is checked but the length. The last fragment can end with
+    /// a byte that pads it to an even length (PS3.5 Annex A.4), which is given with the rest: where
+    /// a codestream ends is for its decoder to say.
+    ///
+    /// # Errors
+    /// - [`ImageFrameError::NotCompressed`] if the pixel data is native;
+    /// - [`ImageFrameError::NoSuchFrame`] past the last frame;
+    /// - [`ImageFrameError::Deferred`] if the pixel data was left unread: use
+    ///   [`load_compressed`](Self::load_compressed);
+    /// - [`ImageFrameError::Codec`] with [`CodecError::FrameTooLarge`] if the frame is over the
+    ///   limit there is for compressed ones in decoding ([`with_limits`](Self::with_limits)).
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit::codecs::{CodecRegistry, ImageFrames};
+    /// use dcmkit::dictionary::{tags, uids};
+    /// use dcmkit::object::{DataElement, EncapsulatedPixelData};
+    /// # use dcmkit::object::Dataset;
+    /// # let mut image = Dataset::new();
+    /// # image.set_u16s(tags::SAMPLES_PER_PIXEL, &[1])?;
+    /// # image.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+    /// # image.set_u16s(tags::ROWS, &[1])?;
+    /// # image.set_u16s(tags::COLUMNS, &[3])?;
+    /// # image.set_u16s(tags::BITS_ALLOCATED, &[8])?;
+    /// # image.set_u16s(tags::BITS_STORED, &[8])?;
+    /// # image.set_u16s(tags::HIGH_BIT, &[7])?;
+    /// # image.set_u16s(tags::PIXEL_REPRESENTATION, &[0])?;
+    ///
+    /// // `image` is a data set with the attributes of an image. Its two frames are JPEG images, the
+    /// // first in two fragments, and the offset table says where each starts.
+    /// image.set_integers(tags::NUMBER_OF_FRAMES, &[2])?;
+    /// let first = [&[0xFF, 0xD8, 0xFF, 0xDB][..], &[0xFF, 0xD9]];
+    /// let second = &[0xFF, 0xD8, 0xFF, 0xC4, 0xFF, 0xD9][..];
+    /// let pixels = EncapsulatedPixelData::new(vec![0, 22], [first[0], first[1], second]);
+    /// image.insert(DataElement::encapsulated_pixel_data(pixels));
+    ///
+    /// let frames = ImageFrames::of(&image, uids::JPEG_BASELINE8_BIT, &CodecRegistry::new())?;
+    /// assert_eq!(frames.len(), 2);
+    /// assert_eq!(*frames.compressed(0)?, first.concat());
+    /// assert_eq!(*frames.compressed(1)?, *second);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn compressed(&self, index: usize) -> Result<Cow<'d, [u8]>, ImageFrameError> {
+        let compressed = self.held_compressed()?;
+        self.join(index, compressed.stored(index, None::<&mut io::Empty>)?)
+    }
+
+    /// Frame `index`, counted from 0, of compressed pixel data in memory or left unread, as
+    /// [`compressed`](Self::compressed) gives it. `source` is the one the data set was read from; it
+    /// is not touched for pixel data in memory. Of pixel data left unread, only that frame is read.
+    ///
+    /// # Errors
+    /// Those of [`compressed`](Self::compressed) but [`ImageFrameError::Deferred`], and
+    /// [`ImageFrameError::Read`] if `source` fails, or ends before the frame does.
+    pub fn load_compressed(
+        &self,
+        index: usize,
+        source: &mut (impl Read + Seek),
+    ) -> Result<Cow<'d, [u8]>, ImageFrameError> {
+        let compressed = self.held_compressed()?;
+        self.join(index, compressed.stored(index, Some(source))?)
+    }
+
+    fn held_compressed(&self) -> Result<&Compressed<'d>, ImageFrameError> {
+        match &self.held {
+            Held::Native(_) => Err(ImageFrameError::NotCompressed),
+            Held::Compressed(compressed) => Ok(compressed),
+        }
+    }
+
+    /// Decodes frame `index`, whose fragments are `stored`. Nothing is read without a decoder.
+    fn decode(
         &self,
         compressed: &Compressed<'d>,
         index: usize,
-        fragments: &[Cow<'_, [u8]>],
+        stored: Stored<'d, '_, impl Read + Seek>,
     ) -> Result<ImageFrame<'d>, ImageFrameError> {
-        let decode = || {
-            let decoder = compressed.decoder()?;
-            self.check_codestream(fragments.iter().map(|fragment| len(fragment)))?;
-            let codestream = match fragments {
-                [fragment] => Cow::Borrowed(&**fragment),
-                several => Cow::Owned(several.concat()),
-            };
-            self.decode(compressed, decoder, &codestream)
+        let failed = |source| ImageFrameError::Codec { index, source };
+        let decoder = compressed.decoder().map_err(failed)?;
+        let codestream = self.join(index, stored)?;
+        self.decode_codestream(compressed, decoder, &codestream)
+            .map_err(failed)
+    }
+
+    /// Puts frame `index` together from its fragments, `stored`, reading them if need be. Its length
+    /// is checked before.
+    fn join(
+        &self,
+        index: usize,
+        stored: Stored<'d, '_, impl Read + Seek>,
+    ) -> Result<Cow<'d, [u8]>, ImageFrameError> {
+        let check = |len| {
+            let checked = self.limits.check_codestream(len);
+            checked.map_err(|source| ImageFrameError::Codec { index, source })
         };
-        decode().map_err(|source| ImageFrameError::Codec { index, source })
+        match stored {
+            Stored::Loaded(fragments) => {
+                check(total(fragments.iter().map(|fragment| len(fragment))))?;
+                Ok(match fragments {
+                    [fragment] => Cow::Borrowed(&**fragment),
+                    several => Cow::Owned(several.concat()),
+                })
+            }
+            Stored::Unread(ranges, source) => {
+                check(total(ranges.iter().map(|range| u64::from(range.length))))?;
+                let mut codestream = Vec::new();
+                for range in ranges {
+                    let fragment = range.read_from(source).map_err(ImageFrameError::Read)?;
+                    if codestream.is_empty() {
+                        codestream = fragment;
+                    } else {
+                        codestream.extend(fragment);
+                    }
+                }
+                Ok(Cow::Owned(codestream))
+            }
+        }
     }
 
-    /// Checks the length of a compressed frame in fragments of these lengths, before they are read
-    /// or put together.
-    fn check_codestream(&self, lengths: impl Iterator<Item = u64>) -> Result<(), CodecError> {
-        self.limits
-            .check_codestream(lengths.fold(0, u64::saturating_add))
-    }
-
-    fn decode(
+    fn decode_codestream(
         &self,
         compressed: &Compressed<'d>,
         decoder: &dyn Decoder,
@@ -408,7 +489,23 @@ impl<'d> ImageFrames<'d> {
     }
 }
 
-impl Compressed<'_> {
+impl<'d> Compressed<'d> {
+    /// The fragments of frame `index`, with `source` to read them from if they were left unread.
+    fn stored<'s, S>(
+        &self,
+        index: usize,
+        source: Option<&'s mut S>,
+    ) -> Result<Stored<'d, 's, S>, ImageFrameError> {
+        match &self.fragments {
+            Fragments::Loaded(frames) => Ok(Stored::Loaded(fragments_of(frames, index)?)),
+            Fragments::Deferred(frames) => {
+                let ranges = fragments_of(frames, index)?;
+                let source = source.ok_or(ImageFrameError::Deferred)?;
+                Ok(Stored::Unread(ranges, source))
+            }
+        }
+    }
+
     fn decoder(&self) -> Result<&dyn Decoder, CodecError> {
         self.decoder
             .as_deref()
@@ -417,6 +514,11 @@ impl Compressed<'_> {
                 feature: None,
             })
     }
+}
+
+/// The length of a compressed frame in fragments of these lengths.
+fn total(lengths: impl Iterator<Item = u64>) -> u64 {
+    lengths.fold(0, u64::saturating_add)
 }
 
 /// The frame `data` of native pixel data.
