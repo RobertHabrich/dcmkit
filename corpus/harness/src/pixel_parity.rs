@@ -6,7 +6,7 @@
 //! peers decode the image of the instance). The library decodes every frame with [`registry`]; each
 //! peer decodes the file to native samples:
 //! - DCMTK with the decoder of the transfer syntax's [`Syntax`] row, to an Explicit VR Little
-//!   Endian file whose Pixel Data is read back (`dcmdrle` for RLE Lossless);
+//!   Endian file whose Pixel Data is read back (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG Lossless);
 //! - GDCM with `gdcm_decode.py` (the `python-gdcm` wheel, `$PYTHON`), to the bytes of the Pixel
 //!   Data, as `gdcmconv --raw` does.
 //!
@@ -81,7 +81,30 @@ pub const SYNTAXES: &[Syntax] = &[
         gdcm: true,
         lossless: true,
     },
+    // PS3.5 Annex A.4.1.
+    Syntax {
+        uid: uids::JPEG_LOSSLESS,
+        dcmtk: Some(DCMDJPEG_LOSSLESS),
+        gdcm: true,
+        lossless: true,
+    },
+    Syntax {
+        uid: uids::JPEG_LOSSLESS_SV1,
+        dcmtk: Some(DCMDJPEG_LOSSLESS),
+        gdcm: true,
+        lossless: true,
+    },
 ];
+
+/// DCMTK's decoder of JPEG for the lossless process: `+cn`, no colour conversion, and `+wc`, which
+/// has it read the 16 bits that some encoders write after the code for a difference of 32768,
+/// where T.81 §H.1.2.2 has none. The library finds that out by itself. Without the option DCMTK
+/// warns of a bad Huffman code in the two files that have the fault, and writes wrong samples for
+/// one of them, `gdcm/MITRA_CORNELL.dcm`; the others it decodes the same with and without.
+const DCMDJPEG_LOSSLESS: DcmtkTool = DcmtkTool {
+    program: "dcmdjpeg",
+    args: &["+cn", "+wc"],
+};
 
 /// The decoders of the library as the comparison uses them: the library's, but RLE Lossless fills
 /// what a frame lacks, as the corpus has a file whose last byte is cut off (decisions of #686): the

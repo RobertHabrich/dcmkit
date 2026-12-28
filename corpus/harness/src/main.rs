@@ -48,8 +48,8 @@
 //!   the run; a rejection fails the run unless the output's original gets it too, or a tracked
 //!   exemption covers it (see `interop`). It also decodes every frame of each encapsulated image
 //!   the library has a decoder for, and compares the samples with DCMTK's and GDCM's decoders
-//!   (`dcmdrle` beside `$DCMTK_DCMDUMP`, and `gdcm_decode.py` with `python-gdcm` in `$PYTHON`),
-//!   within the tolerance of the manifest's `decoded_tolerance` for the transfer syntax, exact for a
+//!   (`dcmdrle` and `dcmdjpeg` beside `$DCMTK_DCMDUMP`, and `gdcm_decode.py` with
+//!   `python-gdcm` in `$PYTHON`), within the tolerance of the manifest's `decoded_tolerance` for the transfer syntax, exact for a
 //!   lossless one, a difference or a refusal stated by the file's `[decoded]` table (REQ-CODEC-0004,
 //!   REQ-CODEC-0005; see `pixel_parity`); without the peers it says so and is skipped, but fails
 //!   where `CI` is set.

@@ -47,6 +47,14 @@ mse = 0.0
 max_abs = 0
 mse = 0.0
 
+[decoded_tolerance.JPEGLossless]
+max_abs = 0
+mse = 0.0
+
+[decoded_tolerance.JPEGLosslessSV1]
+max_abs = 0
+mse = 0.0
+
 
 # --- pydicom ---------------------------------------------------------------------------------
 
@@ -2575,7 +2583,7 @@ sha256 = "75bb1d54b5293ff3d9e2076999b08e3d1e5fed7ce1e7a6a29388e05e03f252c7"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "An odd-length Pixel Data fragment (PS3.5 Annex A.4 requires even lengths)."
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0103", "V0202", "V0302", "V0303", "V0304", "V0401"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Non-conformant (see note): written back conformantly, so not byte for byte." }, validate = ["V0101", "V0103", "V0202", "V0302", "V0303", "V0304", "V0401"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" }, pixels = { error = "OffsetTableCount", why = "The Basic Offset Table has 5 entries for the 4 frames of Number of Frames (0028,0008), where PS3.5 Annex A.4 has one for each frame: the last is where the fragments end, and those from the second on are 1 to 4 bytes too high" } }
 
 [[file]]
 id = "gdcm/012345.002.050.dcm"
@@ -3663,7 +3671,7 @@ path = "PET-GE-dicomwrite-PixelDataSQUNv3.dcm"
 sha256 = "0426ef218a9e7bbd47c7e7a352e321b5ed04208ade94415b88fba5a34bbe772b"
 class = "good"
 transfer_syntax = "JPEGLosslessSV1"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", dcm2json = { skip = "Encapsulated Pixel Data in a sequence item, which dcm2json writes no inline form of and which cutting the file before the top-level Pixel Data does not remove." }, validate = ["V0103", "V0304", "V0402"] }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", dcm2json = { skip = "Encapsulated Pixel Data in a sequence item, which dcm2json writes no inline form of and which cutting the file before the top-level Pixel Data does not remove." }, validate = ["V0103", "V0304", "V0402"], pixels = { error = "Unsupported", why = "The icon in the private sequence (0009,1010) is an extended sequential JPEG codestream (SOF1), which is not of the transfer syntax JPEG Lossless SV1 of the file (PS3.5 Annex A.4.1); the image itself is decoded" } }
 
 [[file]]
 id = "gdcm/PET-cardio-Multiframe-Papyrus.dcm"
@@ -4502,3 +4510,16 @@ gdcm = { outcome = "refuses", why = "GDCM 3.2.6 aborts on it, an uncaught gdcm::
 [decoded."pydicom-data/liver_rle.dcm"]
 dcmtk = { outcome = "refuses", why = "dcmdrle decodes only images whose Bits Allocated is a multiple of 8 ('The RLE decoder only supports images where BitsAllocated is a multiple of 8'); this one has 1" }
 gdcm = { outcome = "refuses", why = "GDCM 3.2.6 aborts on it, an uncaught gdcm::Exception from gdcmRLECodec.cxx that asserts Bits Allocated is 8, 16 or 32; this one has 1" }
+
+[decoded."gdcm/00191113.dcm"]
+ours = { outcome = "refuses", why = "The Basic Offset Table has 5 entries for 4 frames, wrong ones from the second on (see its expect.pixels), so the library does not tell the frames apart; DCMTK and GDCM take each fragment as a frame" }
+
+[decoded."gdcm/JPEGLosslessSeNonZero.dcm"]
+ours = { outcome = "refuses", why = "Bits Allocated (0028,0100) is 12 (see its expect.pixels), so the image has no description; the codestream itself is read, its parameter Se of 63 reported" }
+
+[decoded."gdcm/MITRA_CORNELL.dcm"]
+gdcm = { outcome = "refuses", why = "The codestream has 16 bits after the code for a difference of 32768, where T.81 §H.1.2.2 has none, and GDCM 3.2.6 finds a bad Huffman code; DCMTK, with its option for such images, and the library agree" }
+
+[decoded."gdcm/SC16BitsAllocated_8BitsStoredJPEG.dcm"]
+dcmtk = { outcome = "differs", nature = "layout", why = "The codestream has a precision of 8 and Bits Allocated (0028,0100) is 16: dcmdjpeg returns cells of 8 bits, the library those of the data set, which the samples fit; the values are the same" }
+gdcm = { outcome = "differs", nature = "layout", why = "The codestream has a precision of 8 and Bits Allocated (0028,0100) is 16: GDCM 3.2.6 returns cells of 8 bits, the library those of the data set, which the samples fit; the values are the same" }
