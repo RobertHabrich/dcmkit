@@ -1,6 +1,6 @@
 //! RLE Lossless (PS3.5 §8.2.2, Annex A.4.2, Annex G).
 
-use crate::codecs::decode::{check_native, len};
+use crate::codecs::decode::{allocatable, check_native, count, len};
 use crate::codecs::{
     CodecError, CodestreamHeader, Compression, Contradiction, DecodeRequest, Decoded, Decoder,
     Encoded, Encoder, PhotometricInterpretation, PixelDescription, PlanarConfiguration, SampleType,
@@ -520,24 +520,6 @@ impl Layout {
 /// `small`, a number of segments or something below it, as an index.
 fn index(small: u32) -> usize {
     small as usize
-}
-
-/// `len` as errors and contradictions state it: `usize` is at most 64 bits on every target Rust
-/// supports.
-fn count(len: usize) -> u64 {
-    u64::try_from(len).unwrap_or(u64::MAX)
-}
-
-/// `needed` bytes, if a value can have that many: at most `most`, which is `isize::MAX` on any
-/// target. A vector of more panics.
-fn allocatable(needed: u64, most: usize) -> Result<usize, CodecError> {
-    usize::try_from(needed)
-        .ok()
-        .filter(|needed| *needed <= most)
-        .ok_or(CodecError::FrameTooLarge {
-            needed,
-            limit: count(most),
-        })
 }
 
 /// Makes room for `more` bytes in `codestream`, or says that there is none: its length can come to

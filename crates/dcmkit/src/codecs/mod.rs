@@ -190,6 +190,7 @@ mod decode;
 mod description;
 mod error;
 mod image;
+mod jpeg;
 mod native;
 mod photometric;
 mod registry;
@@ -208,6 +209,7 @@ pub use error::{
     SampleError,
 };
 pub use image::{ImageFrame, ImageFrames};
+pub use jpeg::{JpegDecoder, JpegError};
 pub use native::NativeFrames;
 pub use photometric::PhotometricInterpretation;
 pub use registry::{CodecRegistry, EncodedFrame};

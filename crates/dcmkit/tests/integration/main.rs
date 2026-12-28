@@ -15,6 +15,8 @@ mod codecs {
     mod frame_len;
     mod frame_starts;
     mod image_frames;
+    mod jpeg;
+    mod jpeg_encoder;
     mod rle;
 }
 

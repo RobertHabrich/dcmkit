@@ -1,0 +1,263 @@
+//! What is wrong with a JPEG codestream.
+
+use crate::codecs::PhotometricInterpretation;
+
+/// What [`JpegDecoder`](crate::codecs::JpegDecoder) puts into a
+/// [`CodecError`](crate::codecs::CodecError). An `offset` is that of a byte of the codestream,
+/// counted from 0; of a marker, that of its byte `FF`.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum JpegError {
+    /// The codestream does not start with the marker SOI (T.81 §B.2.1): in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the codestream does not start with SOI (FFD8)")]
+    NoStart,
+
+    /// The codestream ends within its headers, before there is a frame header: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the codestream of {codestream_len} bytes ends before its frame header does")]
+    NoFrameHeader {
+        /// The bytes of the codestream.
+        codestream_len: u64,
+    },
+
+    /// The codestream ends within a marker segment, or where the next marker should be, before all
+    /// components were in a scan: in [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the codestream of {codestream_len} bytes ends before the scans of all components")]
+    Truncated {
+        /// The bytes of the codestream.
+        codestream_len: u64,
+    },
+
+    /// There is something else where a marker should be: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("there is no marker at byte {offset}")]
+    NoMarker {
+        /// Where it should be.
+        offset: u64,
+    },
+
+    /// A marker is where it cannot be, or is reserved: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the marker FF{marker:02X} at byte {offset} cannot be there")]
+    UnexpectedMarker {
+        /// The second byte of the marker.
+        marker: u8,
+        /// Where the marker is.
+        offset: u64,
+    },
+
+    /// A marker segment does not have the length its content takes: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the segment of the marker FF{marker:02X} at byte {offset} has a wrong length")]
+    SegmentLength {
+        /// The second byte of the marker.
+        marker: u8,
+        /// Where the marker is.
+        offset: u64,
+    },
+
+    /// A parameter of a marker segment has a value it cannot have: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("{parameter} at byte {offset} is {value}, which it cannot be")]
+    InvalidParameter {
+        /// The parameter, with its symbol in T.81.
+        parameter: &'static str,
+        /// Its value.
+        value: u16,
+        /// Where it is.
+        offset: u64,
+    },
+
+    /// The frame header does not state the number of lines, and no DNL segment (T.81 §B.2.5) after
+    /// the first scan does: in [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the codestream does not state its number of lines")]
+    NoNumberOfLines,
+
+    /// A Huffman table has more codes than there can be of their lengths (T.81 Annex C): in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the Huffman table at byte {offset} has more codes than there can be")]
+    HuffmanTable {
+        /// Where the table is.
+        offset: u64,
+    },
+
+    /// A scan uses a Huffman table that no DHT segment before it defines: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the scan at byte {offset} uses the Huffman table {destination}, which is not defined")]
+    NoHuffmanTable {
+        /// The destination of the table.
+        destination: u8,
+        /// Where the marker SOS of the scan is.
+        offset: u64,
+    },
+
+    /// The frame header gives two components the same identifier, or a component is in two scans or
+    /// twice in one: in [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the component {component} is there again at byte {offset}")]
+    RepeatedComponent {
+        /// The identifier of the component.
+        component: u8,
+        /// Where it is the second time.
+        offset: u64,
+    },
+
+    /// A scan has a component that the frame header does not name: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the scan has a component {component} at byte {offset}, which the frame has not")]
+    UnknownComponent {
+        /// The identifier of the component.
+        component: u8,
+        /// Where it is.
+        offset: u64,
+    },
+
+    /// The image ends, by its marker EOI, without a scan of this component: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the codestream ends at byte {offset} without a scan of the component {component}")]
+    MissingComponent {
+        /// The identifier of the component.
+        component: u8,
+        /// Where the marker EOI is.
+        offset: u64,
+    },
+
+    /// The restart interval of a lossless scan is no whole number of rows of MCUs, as it has to be
+    /// (T.81 §H.1.1), and is shorter than the scan: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error(
+        "the restart interval of the scan at byte {offset} is {interval}, no multiple of the {row} \
+         MCUs of a row"
+    )]
+    RestartInterval {
+        /// The restart interval, in MCUs.
+        interval: u16,
+        /// The MCUs of a row.
+        row: u32,
+        /// Where the marker SOS of the scan is.
+        offset: u64,
+    },
+
+    /// The restart markers are not in sequence, so that a part of the scan is missing: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the restart marker at byte {offset} is RST{found}, not RST{expected}")]
+    RestartOrder {
+        /// The number of the marker that should be there.
+        expected: u8,
+        /// That of the marker that is.
+        found: u8,
+        /// Where it is.
+        offset: u64,
+    },
+
+    /// The entropy-coded data has bits that are no code of the Huffman table: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("there is no Huffman code for the bits at byte {offset}")]
+    InvalidCode {
+        /// The byte in which the bits start.
+        offset: u64,
+    },
+
+    /// The codestream is too short for its image, whatever is in it, as a sample takes at least a
+    /// bit. Nothing was allocated for the image. In
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("the codestream of {codestream_len} bytes cannot hold the {samples} samples it states")]
+    CannotHold {
+        /// The samples of the image: rows by columns by components.
+        samples: u64,
+        /// The bytes of the codestream.
+        codestream_len: u64,
+    },
+
+    /// The entropy-coded data of a scan, or of a restart interval in it, ends too early: in
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error("a scan ends at byte {offset} with {actual} of its {needed} samples")]
+    TooShort {
+        /// Where the data ends: with a marker, or the codestream.
+        offset: u64,
+        /// The samples of the scan.
+        needed: u64,
+        /// The samples there are up to that byte.
+        actual: u64,
+    },
+
+    /// The codestream is of a process that is not decoded, such as a progressive one, or JPEG-LS:
+    /// in [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error("{}, by its marker FF{marker:02X} at byte {offset}, is not supported", process_name(*marker).unwrap_or("the process"))]
+    Process {
+        /// The second byte of the marker that shows it: of the frame header (SOF), or DAC, DHP or
+        /// EXP.
+        marker: u8,
+        /// Where the marker is.
+        offset: u64,
+    },
+
+    /// Components are sampled at different rates, which PS3.5 Table 8.2.1-2 does not permit for a
+    /// lossless process: in [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error("a component of a lossless codestream has other sampling factors, at byte {offset}")]
+    Subsampled {
+        /// Where the factors are, in the frame header, of the first component whose are not those of
+        /// the one before it.
+        offset: u64,
+    },
+
+    /// The frame header states a number of lines, and a DNL segment after the first scan another
+    /// one: in [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error(
+        "the number of lines is {lines} in the frame header, and redefined as {redefined} at byte \
+         {offset}"
+    )]
+    LinesRedefined {
+        /// The number of lines by the frame header.
+        lines: u16,
+        /// That by the DNL segment.
+        redefined: u16,
+        /// Where the marker DNL is.
+        offset: u64,
+    },
+
+    /// The codestream has another number of components than the data set declares, and does not say
+    /// what they mean (PS3.5 §8.2.1): in
+    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error(
+        "the codestream has {codestream} components, and Samples per Pixel (0028,0002) is {declared}"
+    )]
+    ComponentCount {
+        /// Samples per Pixel (0028,0002).
+        declared: u16,
+        /// The number of components by the frame header.
+        codestream: u16,
+    },
+
+    /// The frame is labelled with an interpretation in which pixels share samples, and which has no
+    /// counterpart where they do not, as in a lossless process: `YBR_PARTIAL_422`. In
+    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error("lossless JPEG cannot be {photometric_interpretation}, in which pixels share samples")]
+    SharedSamples {
+        /// Photometric Interpretation (0028,0004).
+        photometric_interpretation: PhotometricInterpretation,
+    },
+
+    /// The data set declares floating-point samples, which JPEG does not have: in
+    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error("the samples of JPEG are integers, and the data set declares floating-point ones")]
+    FloatingPoint,
+}
+
+/// The process that the marker with the second byte `marker` stands for, of those not decoded
+/// (T.81 Table B.1; of T.87, SOF55).
+pub(super) fn process_name(marker: u8) -> Option<&'static str> {
+    Some(match marker {
+        0xC0 => "JPEG Baseline",
+        0xC1 => "extended sequential JPEG",
+        0xC2 => "progressive JPEG",
+        0xC5..=0xC7 | 0xDE | 0xDF => "hierarchical JPEG",
+        0xC9 => "extended sequential JPEG with arithmetic coding",
+        0xCA => "progressive JPEG with arithmetic coding",
+        0xCB => "lossless JPEG with arithmetic coding",
+        0xCD..=0xCF => "hierarchical JPEG with arithmetic coding",
+        0xCC => "JPEG with arithmetic coding",
+        0xF7 => "JPEG-LS",
+        _ => return None,
+    })
+}
