@@ -36,8 +36,9 @@
 //!   pynetdicom, C-ECHO in both directions, the probe against their SCPs, skipping a peer that
 //!   is not installed unless `--require-peers` is given (`corpus/README.md`, "Network interoperability").
 //! - `fuzz-seeds` — regenerate the fuzzers' seed inputs (`fuzz/README.md`): those of the reader in
-//!   `fuzz/seeds/` with the example `fuzz_seeds` of `dcmkit`, and those of the network protocol in
-//!   `fuzz/seeds-net/` with its example `net_fuzz_seeds`: examples, for the same reason.
+//!   `fuzz/seeds/` with the example `fuzz_seeds` of `dcmkit`, those of the network protocol in
+//!   `fuzz/seeds-net/` with its example `net_fuzz_seeds`, and JPEG codestreams in
+//!   `fuzz/seeds-jpeg/` with its example `jpeg_fuzz_seeds`: examples, for the same reason.
 //! - `dist <target>` — build the `dcmkit` command for one target and pack it with the notices of
 //!   everything linked into it, as a release carries it (`dist.rs`), into `target/dist/`.
 //! - `lint-todo` — fail on a deferred-work marker that references no issue (`lint/todo.rs`).
@@ -137,11 +138,15 @@ fn run_corpus(args: &[String]) -> ExitCode {
     run_cargo(&command, "the corpus harness")
 }
 
-/// Regenerates `fuzz/seeds/` with the example `fuzz_seeds` of `dcmkit`, and `fuzz/seeds-net/` with
-/// its example `net_fuzz_seeds`.
+/// Regenerates `fuzz/seeds/` with the example `fuzz_seeds` of `dcmkit`, `fuzz/seeds-net/` with its
+/// example `net_fuzz_seeds`, and `fuzz/seeds-jpeg/` with its example `jpeg_fuzz_seeds`.
 fn run_fuzz_seeds() -> ExitCode {
     let fuzz = repo_root().join("fuzz");
-    for (example, dir) in [("fuzz_seeds", "seeds"), ("net_fuzz_seeds", "seeds-net")] {
+    for (example, dir) in [
+        ("fuzz_seeds", "seeds"),
+        ("net_fuzz_seeds", "seeds-net"),
+        ("jpeg_fuzz_seeds", "seeds-jpeg"),
+    ] {
         let dir = fuzz.join(dir);
         let dir = dir.to_string_lossy();
         let status = run_cargo(
