@@ -56,8 +56,16 @@ pub enum Contradiction {
         /// What the samples mean by the codestream.
         codestream: PhotometricInterpretation,
     },
-    /// Bytes follow the frame, more than the one that can pad it to an even length. They are
-    /// ignored.
+    /// The codestream ends before the frame does, or a part of it before its part of the frame. The
+    /// bytes that are missing are 0 in the frame. A codec gives this only if it was asked to, as
+    /// [`RleLossless::with_missing_filled`](crate::codecs::RleLossless::with_missing_filled) does;
+    /// otherwise such a codestream is an error.
+    Missing {
+        /// How many bytes of the frame, one of which only some pixels are missing included.
+        len: u64,
+    },
+    /// Bytes follow the frame, or a part of it that the codestream holds by itself, more than the
+    /// one that can pad it to an even length. They are ignored.
     Surplus {
         /// How many, without that one.
         len: u64,
@@ -192,6 +200,9 @@ impl fmt::Display for Contradiction {
                 "the codestream is {codestream}, and Photometric Interpretation (0028,0004) is \
                  {declared}"
             ),
+            Self::Missing { len } => {
+                write!(f, "{len} bytes of the frame are missing, and 0 in it")
+            }
             Self::Surplus { len } => write!(f, "{len} bytes too many follow the frame"),
             Self::Other(text) => f.write_str(text),
         }

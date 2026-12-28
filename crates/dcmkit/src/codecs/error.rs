@@ -323,7 +323,10 @@ pub enum CodecError {
 
     /// The frame is over the limit
     /// ([`DecodeLimits::max_frame_len`](crate::codecs::DecodeLimits::max_frame_len)): decoded, or
-    /// already compressed, for which the limit is a higher one that follows from it.
+    /// already compressed, for which the limit is a higher one that follows from it. Also where a
+    /// codec finds no room in memory for it, as for more than 2 GiB on a 32-bit target. If that is
+    /// an encoder, `needed` is what the codestream had come to, with what was to be added next, and
+    /// `limit` the room there was for it. Raising `max_frame_len` does not help then.
     #[error("the frame takes {needed} bytes, over the limit of {limit}")]
     FrameTooLarge {
         /// The bytes of the frame.
