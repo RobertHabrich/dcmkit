@@ -37,6 +37,10 @@
 //!   Every data set of a file that parses, items included, that holds pixel data is described by its
 //!   attributes, and gives every frame of it, if it is native, the same from memory and from the
 //!   file, or fails as its `expect.pixels` lists (REQ-CODEC-0001, REQ-CODEC-0002; see `pixels`).
+//!   Every multi-frame image in a transfer syntax whose codestreams the library knows by their start
+//!   is cut into several fragments per frame without an offset table, and must give its compressed
+//!   frames back (REQ-CODEC-0004; see `refragment`), from which DCMTK's `dcmdjpeg` and `dcmdjpls`
+//!   decode the same pixels, or pydicom finds the same frames, under `--interop`.
 //!   `--interop` keeps every file the round trip and the transcoding trips write, and a sample
 //!   written as `dcmkit conv` writes, and the DICOMDIRs of the File-sets, in `$INTEROP_DIR` (else
 //!   `target/interop`), and has DCMTK
@@ -97,6 +101,7 @@ mod pixel_parity;
 mod pixels;
 mod raw_dump;
 mod recover;
+mod refragment;
 mod roundtrip;
 mod transcode;
 mod validate;
@@ -224,7 +229,7 @@ impl Cli {
 }
 
 /// The checks `--only` selects among.
-pub const CHECKS: [&str; 14] = [
+pub const CHECKS: [&str; 15] = [
     "parse",
     "recover",
     "edit",
@@ -232,6 +237,7 @@ pub const CHECKS: [&str; 14] = [
     "fileset",
     "pixels",
     "decoded",
+    "refragment",
     "json",
     "roundtrip",
     "transcode",
@@ -405,6 +411,7 @@ fn main() -> ExitCode {
                             .map_or_else(|| root.join("target").join("interop"), PathBuf::from),
                     ),
                     peers: pixel_parity::Peers::find(&tools, &root),
+                    refragment_peers: refragment::Peers::find(&tools, &root),
                     tolerances: manifest.decoded_tolerance.clone(),
                     expected: manifest.decoded.clone(),
                     tools,
@@ -530,6 +537,8 @@ struct Interop {
     tools: interop::Tools,
     /// The decoders the decoded frames are compared with (`pixel_parity`), or what is missing.
     peers: Result<pixel_parity::Peers, String>,
+    /// What reads the images cut into more fragments (`refragment`), or what is missing.
+    refragment_peers: Result<refragment::Peers, String>,
     /// `[decoded_tolerance]` of the manifest.
     tolerances: std::collections::BTreeMap<String, manifest::Tolerance>,
     /// `[decoded."<file id>"]` of the manifest.
@@ -547,6 +556,7 @@ pub struct State {
     validated: validate::Run,
     pixels: pixels::Tally,
     decoded_frames: pixel_parity::Tally,
+    refragmented: refragment::Tally,
     decoded: DecodedTally,
     dcm2json: Dcm2jsonTally,
     dciodvfy: dciodvfy::Tally,
@@ -588,6 +598,7 @@ impl Default for State {
             validated: validate::Run::default(),
             pixels: pixels::Tally::default(),
             decoded_frames: pixel_parity::Tally::default(),
+            refragmented: refragment::Tally::default(),
             decoded: DecodedTally::default(),
             dcm2json: Dcm2jsonTally::default(),
             dciodvfy: dciodvfy::Tally::default(),
@@ -756,6 +767,31 @@ pub fn check_entry(
             Some(findings.describe())
         });
     }
+    // Of the public corpus alone: the frames of an image in a local collection that lack their start
+    // marker are no fault of the library, and no entry can state them.
+    if let Outcome::Parsed(file) = &outcome
+        && checks.has("refragment")
+        && !entry.source.is_empty()
+        && let Some(findings) = refragment::run(
+            entry,
+            file,
+            path,
+            options
+                .interop
+                .as_ref()
+                .and_then(|interop| interop.refragment_peers.as_ref().ok()),
+        )
+    {
+        state.refragmented.count(&findings);
+        if options.report {
+            lines.push(format!("REFRAGMENT\t{}\t{}", entry.id, findings.describe()));
+        } else {
+            problems.extend(findings.problems.iter().cloned());
+        }
+        state.step("frames without a table", &problems, &mut mark, || {
+            Some(findings.describe())
+        });
+    }
     let json_findings = match &outcome {
         Outcome::Parsed(file) if checks.has("json") => Some(json_trip::run(&file.dataset)),
         _ => None,
@@ -918,6 +954,21 @@ fn test(
             println!("decoded frames: skipped, as {missing}");
         }
     }
+    if checks.has("refragment")
+        && let Some(Interop {
+            refragment_peers: Err(missing),
+            ..
+        }) = &options.interop
+    {
+        if std::env::var_os("CI").is_some() {
+            failures.push((
+                "frames without a table".into(),
+                vec![format!("the peers are required here: {missing}")],
+            ));
+        } else {
+            println!("frames without a table: the peers are skipped, as {missing}");
+        }
+    }
     for entry in &entries {
         let path = fetch::cached(dir, &entry.sha256);
         let bytes = match std::fs::read(&path) {
@@ -973,6 +1024,9 @@ fn test(
         if matches!(&options.interop, Some(Interop { peers: Ok(_), .. })) && compares_decoded {
             state.decoded_frames.print();
         }
+        if checks.has("refragment") {
+            state.refragmented.print();
+        }
         if checks.has("dump") {
             state.raw.print();
         }
@@ -1006,6 +1060,17 @@ fn test(
         let vacuous = state.pixels.vacuous();
         if !vacuous.is_empty() {
             failures.push(("pixel data".into(), vacuous));
+        }
+        let peers = matches!(
+            &options.interop,
+            Some(Interop {
+                refragment_peers: Ok(_),
+                ..
+            })
+        );
+        let vacuous = state.refragmented.vacuous(peers);
+        if !vacuous.is_empty() {
+            failures.push(("frames without a table".into(), vacuous));
         }
         let vacuous = state.raw.vacuous();
         if !vacuous.is_empty() {

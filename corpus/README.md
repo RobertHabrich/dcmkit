@@ -127,8 +127,9 @@ good file's Pixel Data must read as fragments.
 was found by. The checks are `parse` (the parse expectation, the transfer syntax, the fragments),
 `recover` (recovering reads of damaged copies), `edit`, `deid`, `fileset`, `pixels` (the pixel
 descriptions, the native frames and the decoded ones), `decoded` (with `--interop`, the decoded
-frames against DCMTK's and GDCM's), `json` (the DICOM JSON Model trip and its `expect.json`),
-`roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump --raw`, and with `--parity` the listing
+frames against DCMTK's and GDCM's), `refragment` (the [frames without an offset
+table](#frames-without-an-offset-table), of the public corpus only), `json` (the DICOM JSON Model
+trip and its `expect.json`), `roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump --raw`, and with `--parity` the listing
 against `dcmdump`), `dcm2json` (with `--parity`) and `dciodvfy` (with `--dciodvfy`). A run of fewer
 than all of them reports only those, and does not make the findings about the corpus as a whole (a
 check that checked nothing, an exemption that excused no file), which only a run of every check on
@@ -495,6 +496,43 @@ decoder for the transfer syntax of the file, they are decoded, with `dcmkit::cod
   native one left unread, none of those in big-endian words, no frame that starts within a byte, no
   truncated one, no image with bytes after the last frame, or no decoded frame, so that none of these
   is checked by nothing.
+
+## Frames without an offset table
+
+Several frames in more fragments than frames and without an offset table are told apart by where the
+codestreams start (#685; REQ-CODEC-0004, PS3.5 Annex A.4). No file of the public corpus has this
+layout, so `harness/src/refragment.rs` makes it from those with several compressed frames:
+
+- **What:** every file whose own Pixel Data has several frames in a transfer syntax whose starts the
+  library knows (JPEG, JPEG-LS, JPEG 2000, HTJ2K), and whose frames are known, by an offset table or
+  as one fragment each. Each frame is cut into several fragments of even length, the Basic Offset
+  Table is emptied, and an Extended Offset Table removed. No file is changed, and no entry says
+  anything about it.
+- **The cuts:** an even one, two or three fragments of about the same length by turns, and an awkward
+  one, where frames have one, two, three and six fragments by turns, some of 2 bytes, the last
+  among them.
+- **What must hold:** `dcmkit::codecs::ImageFrames` gives the compressed frames of the original, byte
+  for byte, from memory and from the image written to a file and read with its fragments left unread;
+  and with one more in Number of Frames, the error that names how many starts there are
+  (`FrameError::CodestreamStarts`). A frame of odd length is compared with its padding.
+- **Peers,** under `--interop`, on the even cut: DCMTK's `dcmdjpeg` (JPEG) and `dcmdjpls` (JPEG-LS),
+  beside `$DCMTK_DCMDUMP`, must decode it to the pixels they decode the original to. For JPEG 2000,
+  which DCMTK has no decoder for, pydicom's `generate_frames`, given the Number of Frames, must
+  find the original's frames ([`harness/pydicom_frames.py`](harness/pydicom_frames.py), `$PYTHON`). A
+  decoder that refuses the original fails the run too, for whatever reason, as it then says nothing of
+  the cut; no exception is recorded, as none is needed. The awkward cut is not for them: `dcmdjpeg`
+  and `dcmdjpls` refuse some images with fragments of a few bytes, and pydicom goes by the end marker,
+  which a small last fragment splits or isolates. Without a peer the rest runs and the output says
+  what is missing; where `CI` is set, that fails the run.
+- **In the public corpus** these are 10 files with 448 frames: 2 JPEG Baseline, 4 JPEG Lossless SV1, 1
+  JPEG-LS Lossless and 3 JPEG 2000 Lossless. The output says how many per transfer syntax. The other
+  syntaxes have unit tests alone. A run over the whole corpus that meets no such file fails, and so
+  does one with the peers in which `dcmdjpeg`, `dcmdjpls` or pydicom read none as the original.
+- **What it cannot show:** the starts are compared with the Number of Frames by their number alone, so
+  a file in which two faults cancel each other out is read as if it were right: a frame without its
+  start, a fragment within a frame that begins with one by accident, a wrong Number of Frames. The
+  unit tests pin that.
+- `--report` prints a line per file, `REFRAGMENT <id>`.
 
 ## DICOM JSON Model
 
