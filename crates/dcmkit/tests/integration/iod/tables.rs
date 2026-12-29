@@ -715,7 +715,7 @@ fn attributes_have_the_value_lists_of_their_rows() {
 #[test]
 fn every_value_list_has_terms_and_a_position_from_one() {
     // Covers: REQ-VAL-0006
-    // Under Miri every 8th IOD: the walk takes 20 minutes there, and the modules are shared.
+    // Under Miri every 8th IOD: the walk takes 20 minutes there, and that reaches a third of the modules.
     let every = if cfg!(miri) { 8 } else { 1 };
     for module in iods()
         .iter()

@@ -502,8 +502,8 @@ fn dummies_fit_up_to_the_last_byte() {
     // `most` dummies of `width` bytes and `most - 1` delimiters fill the 65534 bytes of a value,
     // when `(width + 1) * most` is 65535: 13107 of 4 bytes. Under Miri, where a value takes about
     // a hundredth of a second (a letter of Latin-1 four times that), 3855 of 16 (the most an SH
-    // value has) with only one letter beyond ASCII,
-    // and two of the three cases.
+    // value has) with one letter beyond ASCII, and two of the
+    // three cases.
     let (width, most) = if cfg!(miri) { (16, 3_855) } else { (4, 13_107) };
     assert_eq!((width + 1) * most, 65_535);
     let plain = "D".repeat(width);
