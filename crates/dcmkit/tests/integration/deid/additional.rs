@@ -534,6 +534,23 @@ fn dummies_that_would_not_fit_the_value_are_one() {
     };
     let tag = tags::FRAME_LABEL_VECTOR;
     let count = |value: &[u8]| value.split(|&b| b == b'\\').count();
+    if cfg!(miri) {
+        // The dummies are of 16 bytes, so that fewer values do: 3000 of them fit (51000 bytes),
+        // and 4000 do not, though their labels of a byte each would.
+        let sixteen = "D".repeat(16);
+        let by_sixteen = |labels: usize| {
+            let mut set = Dataset::new();
+            let value = vec!["a"; labels].join("\\").into_bytes();
+            set.insert(DataElement::bytes(tag, Vr::Sh, value));
+            Deidentifier::with_mapping(Profile::BASIC, Same(&sixteen))
+                .deidentify(&mut set)
+                .unwrap();
+            set.get(tag).unwrap().value_bytes().unwrap().to_vec()
+        };
+        assert_eq!(count(&by_sixteen(3000)), 3000);
+        assert_eq!(count(&by_sixteen(4000)), 1);
+        return;
+    }
     let most = by(Profile::BASIC, tag, Vr::Sh, &labels(6000));
     assert_eq!(count(&most), 6000);
     let long = labels(9000);
