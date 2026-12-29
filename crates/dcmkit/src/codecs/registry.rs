@@ -220,6 +220,11 @@ impl CodecRegistry {
         self.codecs.decoders.get(unpadded(uid)).cloned()
     }
 
+    /// The encoder for the transfer syntax `uid`.
+    pub(super) fn encoder(&self, uid: &str) -> Option<Arc<dyn Encoder>> {
+        self.codecs.encoders.get(unpadded(uid)).cloned()
+    }
+
     /// Encodes `frame`, a native one as `description` says, for the transfer syntax `uid`, to what
     /// its fragments hold.
     ///

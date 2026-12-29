@@ -26,6 +26,9 @@
 //! LUT or rescale and the VOI LUT or window of the data set, or by a window of yours; of color, also of
 //! one in YCbCr or with a palette, in RGB.
 //!
+//! [`Transcoder`] converts a whole file, or a bare data set, to another transfer syntax, compressed or
+//! not, and rewrites the attributes that say how its pixel data is encoded.
+//!
 //! # Examples
 //! ```
 //! use dcmkit::codecs::{PhotometricInterpretation, PixelDescription, PlanarConfiguration};
@@ -205,6 +208,7 @@ mod render;
 mod rle;
 mod samples;
 mod start;
+mod transcode;
 mod uncompressed;
 
 pub use codec::{
@@ -228,4 +232,5 @@ pub use render::{
 };
 pub use rle::{RleLossless, RleLosslessError};
 pub use samples::{FrameSamples, Sample, SampleValues};
+pub use transcode::{ImageTranscodeError, LossyUid, TranscodeIssue, Transcoded, Transcoder};
 pub use uncompressed::{EncapsulatedUncompressed, EncapsulatedUncompressedError};

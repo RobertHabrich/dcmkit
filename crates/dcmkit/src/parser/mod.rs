@@ -7,7 +7,7 @@
 //! pull-based reader that yields element headers, sequence structure, and values, and lets the
 //! caller read or skip each value, so that data sets of any size can also be processed with
 //! bounded memory. Sequences are materialized as nested data sets (PS3.5 §7.5) and encapsulated
-//! Pixel Data as its offset table and fragments, never decoded (PS3.5 Annex A.4). The main data
+//! Pixel Data as its offset table and fragments, not decoded (PS3.5 Annex A.4). The main data
 //! set is decoded in the transfer syntax named by (0002,0010): Explicit and Implicit VR Little
 //! Endian, the retired Explicit VR Big Endian, whose binary values are normalized to little
 //! endian so the resulting [`Dataset`] is the same either way, Deflated Explicit VR Little
@@ -97,7 +97,7 @@ mod options;
 mod raw;
 mod source;
 mod token;
-mod transcode;
+pub(crate) mod transcode;
 mod us_or_ss;
 mod writer;
 

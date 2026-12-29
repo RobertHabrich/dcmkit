@@ -189,6 +189,23 @@ Each release names the edition of the DICOM standard its tables are generated fr
   option given for a color image, are warnings on stderr; a file or request that cannot be rendered
   is exit status 2 with the reason, an unreadable file or unwritable output is 1, and the output is
   written only once the picture is complete (#706).
+- **codecs:** `Transcoder` converts a file (`transcode`, or `transcode_from` with a source for values
+  left unread) or a data set (`transcode_dataset`) from any transfer syntax the library decodes to any
+  it writes: the uncompressed ones, RLE Lossless, JPEG Lossless and JPEG Baseline, or that of your own
+  `Encoder`. The attributes that describe the pixel data are written to match, and every other element
+  stays. A lossless result keeps the SOP Instance UID. A lossy one is a new instance: it has a new
+  UID, unless `LossyUid` says otherwise, `DERIVED` in Image Type, Lossy Image Compression 01 with the
+  method and ratio appended, a Derivation Description, and the original in Source Image Sequence. To
+  the transfer syntax it has, an image goes as it is. Compressed images in items are made native. An
+  image the target cannot hold is a typed `ImageTranscodeError`, and `Transcoded::issues` tells what
+  was changed on the way. The Pixel Data made for one result is limited, to 2 GiB by default
+  (`with_max_pixel_data_len`), where a compressed frame counts for its bytes and 72 more (#699).
+- **codecs:** `Encoder::keeps_unused_bits` tells whether an encoder keeps the bits of a cell outside
+  Bits Stored, where older images have overlays. It is `false` unless an encoder says otherwise (#699).
+- **parser:** `WriteError::OutOfMemory`, where there is no memory for the encoded data set in
+  `write_file`, `transcode` or `transcode_dataset`, which aborted the process. For a deflated target it
+  is about the data set before it is deflated; what the deflated one needs beside it can still abort
+  (#699).
 
 ### Changed
 - **parser:** `transcode` and `transcode_dataset` write a `US or SS` element from Implicit VR with the
