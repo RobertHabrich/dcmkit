@@ -84,6 +84,18 @@ pub(super) fn allocatable(needed: u64, most: usize) -> Result<usize, CodecError>
         })
 }
 
+/// Makes room for `more` items in `all`, or says that there is none: what an encoder makes can
+/// come to more than a vector can have on a 32-bit target, or than the memory there is.
+pub(super) fn reserve<T>(all: &mut Vec<T>, more: usize) -> Result<(), CodecError> {
+    all.try_reserve(more).map_err(|_| {
+        let bytes = |number: usize| count(number).saturating_mul(count(size_of::<T>()));
+        CodecError::FrameTooLarge {
+            needed: bytes(all.len()).saturating_add(bytes(more)),
+            limit: bytes(all.capacity()),
+        }
+    })
+}
+
 /// The bytes of the frame that decoding a codestream with this header gives, taking what the header
 /// does not state from `declared`.
 fn expected_len(header: &CodestreamHeader, declared: &PixelDescription) -> Result<u64, CodecError> {
