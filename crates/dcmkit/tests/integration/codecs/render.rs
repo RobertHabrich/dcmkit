@@ -2028,7 +2028,7 @@ fn any_voi() -> impl Strategy<Value = Voi> {
         1 => Just(Voi::FullRange),
         1 => (0..4_usize).prop_map(Voi::WindowAt),
         1 => (0..4_usize).prop_map(Voi::LutAt),
-        2 => (number(), number(), function).prop_map(|(center, width, function)| {
+        2 => (number(), number(), function).prop_map(|(center, width, function): (f64, f64, _)| {
             Window::new(center, width.abs(), function).map_or(Voi::Default, Voi::Window)
         }),
     ]
