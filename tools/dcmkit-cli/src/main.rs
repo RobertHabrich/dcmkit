@@ -2,7 +2,8 @@
 //!
 //! Usage: `dcmkit <command> [<args>]`, where the command is `dump` (print the elements of a
 //! DICOM file, see [`dump`]), `conv` (convert a DICOM file to another uncompressed transfer
-//! syntax, or write one from the DICOM JSON Model, see [`conv`]), `validate` (validate DICOM
+//! syntax, or write one from the DICOM JSON Model, see [`conv`]), `render` (write a frame of an
+//! image as a PNG picture, see [`render`]), `validate` (validate DICOM
 //! files against the IOD of their SOP Class, see [`validate`]), `echo` (verify that a peer
 //! answers a C-ECHO, see [`echo`]), `listen` (answer C-ECHO requests as a Verification SCP,
 //! see [`listen`]), `probe` (tell what a peer accepts, see [`probe`]), `store` (send files to a
@@ -33,6 +34,7 @@ mod network;
 mod out;
 mod probe;
 mod query_retrieve;
+mod render;
 mod store;
 mod validate;
 
@@ -45,6 +47,7 @@ Commands:
   dump          print the elements of a DICOM file
   conv          convert a DICOM file to another uncompressed transfer syntax, or write
                 one from the DICOM JSON Model
+  render        write a frame of a DICOM image as a PNG picture
   validate      validate DICOM files against the IOD of their SOP Class
   echo          verify that a DICOM application entity answers: an association and a
                 C-ECHO
@@ -72,6 +75,7 @@ fn command(name: &str) -> Option<Command> {
     match name {
         "dump" => Some(dump::main),
         "conv" => Some(conv::main),
+        "render" => Some(render::main),
         "validate" => Some(validate::main),
         "echo" => Some(echo::main),
         "listen" => Some(listen::main),

@@ -174,6 +174,13 @@ Each release names the edition of the DICOM standard its tables are generated fr
   set or item that holds the Pixel Data, and `FrameLayout::new` and its `with_*` functions build the
   same by hand. A damaged value, or one left unread, is a `FrameError` and never taken for an absent
   one; so are tables that do not fit each other or the fragments (#683).
+- **tools:** `dcmkit render [--frame N] [--window C,W[,FUNCTION] | --file-window N | --file-voi-lut N |
+  --values | --full-range] [--max-size BYTES] <in.dcm> <out.png>` writes one frame as a PNG, as
+  `Renderer` renders it: 8-bit grayscale or 8-bit RGB, compressed pixel data decoded. Frames, file
+  windows and file VOI LUTs are numbered from 1. What the library tells of the picture, and a VOI
+  option given for a color image, are warnings on stderr; a file or request that cannot be rendered
+  is exit status 2 with the reason, an unreadable file or unwritable output is 1, and the output is
+  written only once the picture is complete (#706).
 
 ### Changed
 - **parser:** `transcode` and `transcode_dataset` write a `US or SS` element from Implicit VR with the

@@ -61,7 +61,7 @@
 - statement: The `dcmkit encapsulate` command shall write a Part-10 file holding a JPEG file's codestream as its Pixel Data, made as REQ-CODEC-0013 says, taking the patient and study attributes from options or from a data set the caller gives; a file that is not a JPEG image the library can encapsulate shall be an error (exit status 2) naming the file and the reason.
 
 ## REQ-TOOL-0011 — dcmkit render
-- status: draft
+- status: implemented
 - milestone: 0.6
 - reference: PS3.4 §N.2.1, §N.2.2
 - statement: The `dcmkit render` command shall write a frame of a file, the first by default, as a PNG image rendered as REQ-CODEC-0012 says, the frame, the window, and the VOI LUT chosen by options.
