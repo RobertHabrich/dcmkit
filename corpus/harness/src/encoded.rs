@@ -1,4 +1,5 @@
-//! The images of the corpus encoded as JPEG Baseline by the library (REQ-CODEC-0006, #692).
+//! The images of the corpus encoded as JPEG Baseline by the library (REQ-CODEC-0006, #692), and as
+//! JPEG Lossless, which is in [`lossless`] (#691).
 //!
 //! Of each data set with native pixel data that JPEG Baseline can hold, unsigned samples of 8 bits in
 //! grayscale, RGB or YCbCr, items included, the first frame, the one in the middle and the last are
@@ -37,6 +38,8 @@ use dcmkit::object::{
     DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, SetError, Value,
 };
 use dcmkit::parser::{WriteOptions, read_file, write_file};
+
+mod lossless;
 
 use crate::interop;
 use crate::manifest::{Entry, Tolerance};
@@ -110,6 +113,11 @@ pub struct Peers {
     dcmtk: Result<Dcmtk, String>,
     gdcm: Result<Gdcm, String>,
     tolerance: Option<Tolerance>,
+    /// `dcmdump`, beside which DCMTK's other programs are.
+    dcmdump: String,
+    /// The Python with `gdcm`, if there is one, and `gdcm_decode.py`.
+    python: Option<String>,
+    gdcm_script: PathBuf,
     /// Where the images encoded are written, each removed once read.
     work: PathBuf,
 }
@@ -125,6 +133,11 @@ impl Peers {
             dcmtk: Dcmtk::find(tools, [&DCMDJPEG_DCT], &work),
             gdcm: Gdcm::find(tools, root, &work),
             tolerance: tolerances.get(KEYWORD).copied(),
+            dcmdump: tools.dcmdump.clone(),
+            python: tools.python.clone().ok(),
+            gdcm_script: interop::absolute(
+                &root.join("corpus").join("harness").join("gdcm_decode.py"),
+            ),
             work,
         }
     }
@@ -222,6 +235,8 @@ pub struct Findings {
     kinds: BTreeMap<Kind, Encoded>,
     /// The images JPEG Baseline cannot hold.
     unsuitable: usize,
+    /// The same images as JPEG Lossless ([`lossless`]).
+    lossless: lossless::Tally,
     pub problems: Vec<String>,
 }
 
@@ -264,6 +279,14 @@ impl Findings {
         };
         let mut chosen = vec![0, frames.len() / 2, frames.len() - 1];
         chosen.dedup();
+        lossless::run(
+            &frames,
+            &chosen,
+            dataset,
+            peers,
+            &mut self.lossless,
+            &mut self.problems,
+        );
         let mut kinds = BTreeMap::<Kind, Encoded>::new();
         for index in chosen {
             let Ok(frame) = frames.get(index) else {
@@ -297,6 +320,7 @@ impl Findings {
             self.kinds.entry(*kind).or_default().join(encoded);
         }
         self.unsuitable += other.unsuitable;
+        self.lossless.join(&other.lossless);
     }
 
     /// For `--report`.
@@ -312,6 +336,7 @@ impl Findings {
                 self.unsuitable
             ));
         }
+        parts.push(self.lossless.describe());
         parts.extend(self.problems.iter().cloned());
         parts.join("; ")
     }
@@ -324,6 +349,7 @@ impl Findings {
         for (kind, encoded) in &self.kinds {
             println!("  {}: {}", kind.name(), encoded.describe());
         }
+        println!("corpus: images encoded as {}", self.lossless.describe());
     }
 
     /// What a run over the whole corpus did not meet, so that it checked nothing of it.
@@ -332,6 +358,7 @@ impl Findings {
             .into_iter()
             .filter(|kind| !self.kinds.contains_key(kind))
             .map(|kind| format!("no image was encoded as {}", kind.name()))
+            .chain(self.lossless.vacuous())
             .collect()
     }
 }
