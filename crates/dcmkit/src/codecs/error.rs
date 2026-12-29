@@ -641,7 +641,7 @@ pub enum ColorError {
 }
 
 /// A kind of sample, for a message.
-fn sample_kind(sample_type: SampleType, bits_stored: u16) -> String {
+pub(super) fn sample_kind(sample_type: SampleType, bits_stored: u16) -> String {
     match sample_type {
         SampleType::Unsigned => format!("unsigned integer of {bits_stored} bits"),
         SampleType::Signed => format!("signed integer of {bits_stored} bits"),

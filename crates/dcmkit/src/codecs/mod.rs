@@ -22,8 +22,9 @@
 //!
 //! [`to_rgb`] converts the bytes of a color frame in YCbCr, native or decoded, to RGB.
 //!
-//! [`Renderer`] makes the 8-bit picture of a grayscale frame that a screen shows, by the Modality LUT
-//! or rescale and the VOI LUT or window of the data set, or by a window of yours.
+//! [`Renderer`] makes the 8-bit picture of a frame that a screen shows: of grayscale by the Modality
+//! LUT or rescale and the VOI LUT or window of the data set, or by a window of yours; of color, also of
+//! one in YCbCr or with a palette, in RGB.
 //!
 //! # Examples
 //! ```

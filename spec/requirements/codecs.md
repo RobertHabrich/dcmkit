@@ -67,7 +67,7 @@
 - statement: The library shall transcode a data set from any transfer syntax it decodes to any it writes, the uncompressed ones (REQ-PARSE-0010) and those with an encoder (REQ-CODEC-0004), keeping every element but the Pixel Data and the attributes that describe its encoding, which it shall rewrite to match: Photometric Interpretation and Planar Configuration of the result, the offset tables, and, when a lossy encoder is applied, Lossy Image Compression (0028,2110) set to 01 with its Ratio and Method appended. Lossy Image Compression once 01 shall stay 01.
 
 ## REQ-CODEC-0012 — Rendering a frame for display
-- status: draft
+- status: implemented
 - milestone: 0.6
 - reference: PS3.4 §N.2.1, §N.2.2; PS3.3 §C.11.1, §C.11.2, §C.7.6.3.1.5, §C.7.6.3.1.6, §C.7.6.16.2.9, §C.7.6.16.2.10
 - statement: The library shall render a frame to 8-bit grayscale or RGB for display: for grayscale, the Modality LUT or rescale, then the VOI LUT or window with its VOI LUT Function, chosen from the data set or the caller, taken per frame from the functional groups of a multi-frame instance, and MONOCHROME1 inverted; for color, PALETTE COLOR expanded through its lookup tables and YBR converted to RGB.

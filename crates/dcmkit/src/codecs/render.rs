@@ -1,33 +1,45 @@
-//! Rendering a grayscale frame for display: the grayscale pipeline of PS3.4 §N.2.1 to 8 bits.
+//! Rendering a frame for display in 8 bits: the grayscale pipeline of PS3.4 §N.2.1, and the colors of
+//! PS3.3 §C.7.6.3.1.2.
 
 use std::io::{self, Read, Seek};
 
 use crate::codecs::{
-    FrameSamples, ImageFrame, PhotometricInterpretation, PixelDescription, SampleType,
+    Contradiction, FrameSamples, ImageFrame, PhotometricInterpretation, PixelDescription,
+    SampleError, SampleType,
 };
 use crate::dictionary::tags;
 use crate::object::Dataset;
 
 mod attributes;
+mod color;
 mod issue;
 mod lut;
+mod palette;
 mod pixels;
 mod window;
 
 use attributes::{Attributes, StoredLut, Transformation, UsableWindow, VoiLut};
+use color::Color;
 pub use issue::{RenderError, RenderIssue};
 use lut::InputSign;
+use palette::Colors;
 use pixels::{Display, Input, Modality, Pipeline};
 pub use window::{VoiLutFunction, Window, WindowError};
 
-/// Renders the grayscale frames of an image for display, by the attributes of its data set.
+/// Renders the frames of an image for display, in gray or in color, by the attributes of its data
+/// set.
 ///
 /// Make one for an image ([`of`](Self::of)) and keep it: it has read what the frames are rendered by,
 /// and borrows nothing. Keep the [`ImageFrame`] too while its window changes, since getting it again
 /// decodes it again.
 ///
-/// # The steps
-/// Each pixel goes through these (PS3.4 §N.2.1):
+/// What a frame is, its own [description](ImageFrame::description) says, by the Photometric
+/// Interpretation (0028,0004). The picture tells by its [`format`](Rendered::format) whether it is one
+/// of grays or of colors.
+///
+/// # Grayscale
+/// Each pixel of `MONOCHROME1` and `MONOCHROME2`, and of one sample whose meaning the standard does not
+/// define, goes through these steps (PS3.4 §N.2.1):
 /// 1. **Padding.** A pixel with the Pixel Padding Value (0028,0120), or between it and the Pixel
 ///    Padding Range Limit (0028,0121), in either order, is black whatever the rest says, in
 ///    `MONOCHROME1` too, and takes no part in a window computed from the values. It is compared as it
@@ -42,12 +54,28 @@ pub use window::{VoiLutFunction, Window, WindowError};
 /// Presentation LUT Shape (2050,0020) that some images have is not looked at. Neither are
 /// presentation states, overlays, masks and shutters.
 ///
+/// # Color
+/// - **`PALETTE COLOR`**: each pixel is the entry it has in the Palette Color Lookup Tables of the data
+///   set, (0028,1101) to (0028,1103) and (0028,1201) to (0028,1203), or the first or the last one if it
+///   is below or beyond them (PS3.3 §C.7.6.3.1.5). Of an entry of 16 bits, that is the higher byte.
+///   Padding is black, as in grayscale. Segmented tables are not read ([`RenderError::NoPalette`]).
+/// - **`RGB`**: the range that Bits Stored (0028,0101) permits, signed or not, is scaled to 0 to 255,
+///   and the nearest value taken. So 8 bits stay as they are.
+/// - **`YBR_FULL`** and **`YBR_FULL_422`** are converted to RGB as [`to_rgb`](crate::codecs::to_rgb)
+///   does, and then scaled so.
+///
+/// Nothing else is applied: no window or VOI LUT, which have no meaning for color (PS3.3
+/// §C.11.2.1.2.2), so that [`Voi`] has no effect, whichever it is; no Modality LUT or rescale; and no
+/// ICC profile, alpha table, or Supplemental Palette. A grayscale image that has a palette as well is
+/// shown in gray.
+///
 /// # Which attributes
-/// For a multi-frame image with functional groups, the Pixel Value Transformation (PS3.3
-/// §C.7.6.16.2.9) and the Frame VOI LUT (PS3.3 §C.7.6.16.2.10) are each those of the frame's own item,
-/// or else the shared ones, or else what the data set itself has. Each is taken as a whole: a frame
-/// with a window of its own has no use for a VOI LUT at the top level. An empty attribute is an absent
-/// one.
+/// Those of a grayscale image can be other ones for each frame. For a multi-frame image with functional
+/// groups, the Pixel Value Transformation (PS3.3 §C.7.6.16.2.9) and the Frame VOI LUT (PS3.3
+/// §C.7.6.16.2.10) are each those of the frame's own item, or else the shared ones, or else what the
+/// data set itself has. Each is taken as a whole: a frame with a window of its own has no use for a VOI
+/// LUT at the top level. The palette is always that of the data set itself. An empty attribute is an
+/// absent one.
 ///
 /// The Modality LUT or rescale of an X-Ray angiographic or radiofluoroscopic image is left out if its
 /// Pixel Intensity Relationship (0028,1040) is `LOG` or `DISP`, since it does not lead to what is to
@@ -58,18 +86,20 @@ pub use window::{VoiLutFunction, Window, WindowError};
 /// What was done instead is in the result, beside the picture ([`Applied::issues`]). Only what bears
 /// on that picture is there: with a window of yours, nothing about those of the file.
 ///
-/// An error is for what you ask for and the image does not have ([`RenderError`]). That goes for a
-/// frame of color too, which the library does not render yet.
+/// An error is for what you ask for and the image does not have, for a `PALETTE COLOR` image without
+/// its tables, and for a kind of frame that the library does not show ([`RenderError`]).
 ///
 /// # Numbers and memory
 /// The steps are worked out in `f64`, for samples of up to 53 bits without a loss. For up to 16 bits
 /// stored, a table of the gray of each value is made first, of at most 65536 bytes, unless the frame
 /// has fewer pixels than that takes; more is not allocated, whatever the size of the frame. So a new
-/// window costs one pass over the pixels.
+/// window costs one pass over the pixels. For `PALETTE COLOR` it is a table of colors, three times as
+/// large. `RGB` and YCbCr are worked out in integers, with a table as for gray.
 ///
 /// The renderer itself holds two to four times what the attributes it reads take in the file as a
 /// rule, and six times for a list of windows of one digit each, the most that was measured. Making it
-/// takes twice that for a moment. Of a lookup table it holds at most 65536 entries.
+/// takes twice that for a moment. Of a lookup table it holds at most 65536 entries, those of a palette
+/// as one byte each.
 ///
 /// # Examples
 /// ```
@@ -104,8 +134,9 @@ pub use window::{VoiLutFunction, Window, WindowError};
 /// assert_eq!((picture.rows(), picture.columns()), (1, 4));
 /// assert_eq!(picture.pixels(), [0, 102, 166, 255]);
 /// let window = Window::linear(40.0, 400.0)?;
-/// assert!(matches!(picture.applied().voi(), AppliedVoi::WindowAt { index: 0, .. }));
-/// assert_eq!(picture.applied().voi().window(), Some(window));
+/// let applied = picture.applied().voi();
+/// assert!(matches!(applied, Some(AppliedVoi::WindowAt { index: 0, .. })));
+/// assert_eq!(applied.and_then(AppliedVoi::window), Some(window));
 ///
 /// // With one of yours, into the same buffer again.
 /// let mut pixels = picture.into_pixels();
@@ -119,7 +150,8 @@ pub struct Renderer {
     attributes: Attributes,
 }
 
-/// What of the values of a frame is shown over the range of grays: the VOI LUT step.
+/// What of the values of a frame is shown over the range of grays: the VOI LUT step. It has no effect
+/// on a frame of color, whichever it is.
 ///
 /// It is not `Copy`, as a variant to come may own what it applies, such as a lookup table of yours.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -209,16 +241,16 @@ impl AppliedVoi {
 /// How a frame was rendered.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Applied {
-    voi: AppliedVoi,
+    voi: Option<AppliedVoi>,
     format: PixelFormat,
     issues: Vec<RenderIssue>,
 }
 
 impl Applied {
-    /// The VOI LUT step.
+    /// The VOI LUT step, `None` for a frame of color, which has none.
     #[must_use]
-    pub const fn voi(&self) -> &AppliedVoi {
-        &self.voi
+    pub const fn voi(&self) -> Option<&AppliedVoi> {
+        self.voi.as_ref()
     }
 
     /// What the bytes of the picture are.
@@ -240,6 +272,8 @@ impl Applied {
 pub enum PixelFormat {
     /// One byte for each pixel, from 0, black, to 255, white.
     Gray8,
+    /// Three bytes for each pixel, red, green and blue, each from 0, none of it, to 255.
+    Rgb8,
 }
 
 impl PixelFormat {
@@ -248,6 +282,7 @@ impl PixelFormat {
     pub const fn bytes_per_pixel(self) -> usize {
         match self {
             Self::Gray8 => 1,
+            Self::Rgb8 => 3,
         }
     }
 }
@@ -396,13 +431,14 @@ impl Renderer {
     }
 
     /// The windows of the data set for frame `frame`, counted from 0, as [`Voi::WindowAt`] takes
-    /// them: those that can be used.
+    /// them: those that can be used. An image of color by its Photometric Interpretation (0028,0004)
+    /// has none.
     ///
     /// Each has the number it has in the file, so there can be gaps: one that cannot be used does not
     /// shift those after it, and to ask for it is an error. If their center, width or function was left
     /// unread, there are none here ([`open`](Self::open)).
     pub fn windows(&self, frame: usize) -> impl Iterator<Item = WindowChoice<'_>> {
-        let voi = self.attributes.voi(frame, &mut Vec::new());
+        let voi = self.listed_voi(frame);
         voi.into_iter().flat_map(|VoiLut { windows, .. }| {
             windows.iter().map(|usable| WindowChoice {
                 index: usable.index,
@@ -414,22 +450,31 @@ impl Renderer {
 
     /// The VOI LUTs of the data set for frame `frame`, counted from 0, as [`Voi::LutAt`] takes them:
     /// those that can be used, numbered as [`windows`](Self::windows) are. One whose data was left
-    /// unread is not there ([`open`](Self::open)).
+    /// unread is not there ([`open`](Self::open)), and an image of color has none.
     pub fn voi_luts(&self, frame: usize) -> impl Iterator<Item = LutChoice<'_>> {
-        let voi = self.attributes.voi(frame, &mut Vec::new());
+        let voi = self.listed_voi(frame);
         let luts = voi.map(|voi| &voi.luts[..]).unwrap_or_default();
         luts.iter().filter(|lut| lut.lut.is_ok()).map(LutChoice)
     }
 
-    /// The window that [`Voi::Values`] applies to `frame`, `None` if the frame has no value. It is not
-    /// the one a frame is shown with otherwise: that is in [`Applied::voi`].
+    /// The VOI LUT step stated for frame `frame` of an image that it has a meaning for.
+    fn listed_voi(&self, frame: usize) -> Option<&VoiLut> {
+        if self.attributes.is_color() {
+            return None;
+        }
+        self.attributes.voi(frame, &mut Vec::new())
+    }
+
+    /// The window that [`Voi::Values`] applies to `frame`, `None` if the frame has no value or is one
+    /// of color. It is not the one a frame is shown with otherwise: that is in [`Applied::voi`].
     ///
     /// Take a frame that has something on it. The window of one whose pixels all have the same value,
     /// such as an empty one at the end of a volume, is a threshold just above that value, which makes
     /// all others black and white.
     ///
     /// # Errors
-    /// Those of [`render`](Self::render) that [`Voi::Values`] can have.
+    /// Those of [`render`](Self::render) that [`Voi::Values`] can have, but for
+    /// [`RenderError::NoPalette`]: the tables are not looked at.
     ///
     /// # Examples
     /// ```
@@ -450,18 +495,21 @@ impl Renderer {
     /// }
     /// ```
     pub fn window_of(&self, frame: &ImageFrame<'_>) -> Result<Option<Window>, RenderError> {
-        let gray = Gray::of(frame)?;
+        let Shown::Gray(gray) = Shown::of(frame)? else {
+            return Ok(None);
+        };
         let input = self.input(frame, &gray, &mut Vec::new())?;
         Ok(window_over(&input, &gray.samples))
     }
 
     /// How many bytes `frame` takes when it is rendered: the length of the buffer for
-    /// [`render_to`](Self::render_to).
+    /// [`render_to`](Self::render_to). That is one for each pixel in gray and three in color
+    /// ([`PixelFormat`]).
     ///
     /// # Errors
-    /// [`RenderError::NotGrayscale`] and [`RenderError::Samples`].
+    /// [`RenderError::Unsupported`] and [`RenderError::Samples`].
     pub fn rendered_len(&self, frame: &ImageFrame<'_>) -> Result<usize, RenderError> {
-        Ok(Gray::of(frame)?.samples.sample_count())
+        Ok(Shown::of(frame)?.rendered_len()?)
     }
 
     /// `frame` as a picture.
@@ -471,17 +519,19 @@ impl Renderer {
     /// description of the frame itself, which in a compressed one can say otherwise than the data set.
     ///
     /// # Errors
-    /// - [`RenderError::NotGrayscale`] for a frame of color;
+    /// - [`RenderError::Unsupported`] for a frame of a kind that is not shown;
     /// - [`RenderError::Samples`] if the frame has no samples that can be read;
+    /// - [`RenderError::NoPalette`] for a frame of `PALETTE COLOR` whose data set lacks a table;
     /// - [`RenderError::NoWindow`] and [`RenderError::NoVoiLut`] for a window or a table that the data
     ///   set does not have, or not in a form that can be used;
     /// - [`RenderError::NoFullRange`];
     /// - [`RenderError::Unread`] for an attribute that was left unread.
     pub fn render(&self, frame: &ImageFrame<'_>, voi: &Voi) -> Result<Rendered, RenderError> {
-        let gray = Gray::of(frame)?;
-        let (pipeline, applied) = self.plan(frame, &gray, voi)?;
-        let mut pixels = vec![0; gray.samples.sample_count()];
-        pipeline.render(&gray.samples, &mut pixels);
+        let shown = Shown::of(frame)?;
+        let len = shown.rendered_len()?;
+        let (plan, applied) = self.plan(frame, &shown, voi)?;
+        let mut pixels = vec![0; len];
+        plan.render(&mut pixels);
         Ok(Rendered {
             rows: frame.description().rows(),
             columns: frame.description().columns(),
@@ -504,43 +554,80 @@ impl Renderer {
         voi: &Voi,
         pixels: &mut [u8],
     ) -> Result<Applied, RenderError> {
-        let gray = Gray::of(frame)?;
-        let expected = gray.samples.sample_count();
+        let shown = Shown::of(frame)?;
+        let expected = shown.rendered_len()?;
         if pixels.len() != expected {
             return Err(RenderError::BufferLength {
                 expected,
                 actual: pixels.len(),
             });
         }
-        let (pipeline, applied) = self.plan(frame, &gray, voi)?;
-        pipeline.render(&gray.samples, pixels);
+        let (plan, applied) = self.plan(frame, &shown, voi)?;
+        plan.render(pixels);
         Ok(applied)
     }
 
     /// What is done to the pixels of `frame`, and what to say of it.
-    fn plan(
+    fn plan<'p>(
+        &'p self,
+        frame: &ImageFrame<'_>,
+        shown: &'p Shown<'_>,
+        voi: &Voi,
+    ) -> Result<(Plan<'p>, Applied), RenderError> {
+        let mut issues = Vec::new();
+        let (plan, voi) = match shown {
+            Shown::Gray(gray) => {
+                let (pipeline, voi) = self.gray_plan(frame, gray, voi, &mut issues)?;
+                (Plan::Gray(&gray.samples, pipeline), Some(voi))
+            }
+            Shown::Palette(samples) => {
+                let unread = |tag| RenderError::Unread { tag };
+                let palette = self.attributes.palette()?;
+                let kind = samples.kind();
+                let padding = self.attributes.padding(kind, &mut issues).map_err(unread)?;
+                let colors = palette.colors(kind, padding, &mut issues);
+                (Plan::Palette(samples, colors), None)
+            }
+            Shown::Color(samples, color) => {
+                issues.extend(frame.contradictions().iter().filter_map(|contradiction| {
+                    let Contradiction::ColorSpace { declared, marked } = contradiction else {
+                        return None;
+                    };
+                    Some(RenderIssue::ColorSpace {
+                        declared: declared.clone(),
+                        marked: marked.clone(),
+                    })
+                }));
+                (Plan::Color(samples, *color), None)
+            }
+        };
+        let applied = Applied {
+            voi,
+            format: shown.format(),
+            issues,
+        };
+        Ok((plan, applied))
+    }
+
+    /// The steps of a grayscale frame.
+    fn gray_plan(
         &self,
         frame: &ImageFrame<'_>,
         gray: &Gray<'_>,
         voi: &Voi,
-    ) -> Result<(Pipeline<'_>, Applied), RenderError> {
-        let mut issues = Vec::new();
+        issues: &mut Vec<RenderIssue>,
+    ) -> Result<(Pipeline<'_>, AppliedVoi), RenderError> {
         if let term @ PhotometricInterpretation::Other(_) = gray.interpretation {
             issues.push(RenderIssue::PhotometricInterpretation(term.clone()));
         }
-        let input = self.input(frame, gray, &mut issues)?;
-        let (display, voi) = self.display(frame, gray, &input, voi, &mut issues)?;
+        let input = self.input(frame, gray, issues)?;
+        let (display, voi) = self.display(frame, gray, &input, voi, issues)?;
         let pipeline = Pipeline {
             input,
             display,
             inverted: *gray.interpretation == PhotometricInterpretation::Monochrome1,
         };
-        let applied = Applied {
-            voi,
-            format: PixelFormat::Gray8,
-            issues,
-        };
-        Ok((pipeline, applied))
+        Ok((pipeline, voi))
     }
 
     /// The steps before the VOI LUT.
@@ -658,30 +745,87 @@ impl Renderer {
     }
 }
 
+/// A frame that can be shown, by what it is.
+enum Shown<'f> {
+    Gray(Gray<'f>),
+    Palette(FrameSamples<'f>),
+    Color(FrameSamples<'f>, Color),
+}
+
 /// A frame of grayscale.
 struct Gray<'f> {
     samples: FrameSamples<'f>,
     interpretation: &'f PhotometricInterpretation,
 }
 
-impl<'f> Gray<'f> {
-    /// `frame`, if it is one.
+impl<'f> Shown<'f> {
+    /// `frame`, if it is of a kind that is shown.
     fn of(frame: &'f ImageFrame<'_>) -> Result<Self, RenderError> {
-        use PhotometricInterpretation::{Monochrome1, Monochrome2, Other};
+        use PhotometricInterpretation::{Monochrome1, Monochrome2, Other, PaletteColor};
 
         let description: &PixelDescription = frame.description();
         let interpretation = description.photometric_interpretation();
         let samples_per_pixel = description.samples_per_pixel();
-        if let (Monochrome1 | Monochrome2 | Other(_), 1) = (interpretation, samples_per_pixel) {
-            Ok(Self {
+        match (interpretation, samples_per_pixel) {
+            (Monochrome1 | Monochrome2 | Other(_), 1) => Ok(Self::Gray(Gray {
                 samples: frame.samples()?,
                 interpretation,
+            })),
+            (PaletteColor, 1) => Ok(Self::Palette(frame.samples()?)),
+            _ => match Color::of(description) {
+                Some(color) => Ok(Self::Color(frame.samples()?, color)),
+                None => Err(RenderError::Unsupported {
+                    photometric_interpretation: interpretation.clone(),
+                    samples_per_pixel,
+                    sample_type: description.sample_type(),
+                    bits_stored: description.bits_stored(),
+                }),
+            },
+        }
+    }
+
+    const fn format(&self) -> PixelFormat {
+        match self {
+            Self::Gray(_) => PixelFormat::Gray8,
+            Self::Palette(_) | Self::Color(..) => PixelFormat::Rgb8,
+        }
+    }
+
+    /// The bytes of the picture, no more than a `Vec` can have.
+    fn rendered_len(&self) -> Result<usize, SampleError> {
+        let samples = match self {
+            // One byte for each sample.
+            Self::Gray(Gray { samples, .. }) | Self::Color(samples, _) => {
+                return Ok(samples.sample_count());
+            }
+            Self::Palette(samples) => samples.sample_count(),
+        };
+        let len = samples.checked_mul(self.format().bytes_per_pixel());
+        len.filter(|len| *len <= isize::MAX.unsigned_abs())
+            .ok_or(SampleError::TooLarge {
+                samples: samples as u64,
+                sample_size: self.format().bytes_per_pixel(),
             })
-        } else {
-            Err(RenderError::NotGrayscale {
-                photometric_interpretation: interpretation.clone(),
-                samples_per_pixel,
-            })
+    }
+}
+
+/// What is done to the samples of a frame.
+enum Plan<'p> {
+    Gray(&'p FrameSamples<'p>, Pipeline<'p>),
+    Palette(&'p FrameSamples<'p>, Colors<'p>),
+    Color(&'p FrameSamples<'p>, Color),
+}
+
+impl Plan<'_> {
+    /// Writes the picture into `pixels`, which has the length of it.
+    fn render(&self, pixels: &mut [u8]) {
+        match self {
+            Self::Gray(samples, pipeline) => pipeline.render(samples, pixels),
+            Self::Palette(samples, colors) => {
+                let (pixels, _) = pixels.as_chunks_mut::<3>();
+                pixels::show(samples, pixels, |stored| colors.color(stored));
+            }
+            Self::Color(samples, color) => color.render(samples, pixels),
         }
     }
 }
