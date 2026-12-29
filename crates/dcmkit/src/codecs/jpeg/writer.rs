@@ -200,16 +200,21 @@ impl<const N: usize> Symbols<N> {
         self.add(table, value, 0);
     }
 
-    /// `number`, of a magnitude below 2^15, after `zeros` numbers that are 0, at most 15: the category
-    /// of `number` together with `zeros` for the table number `table`, and the bits that tell it from
-    /// the others of its category (T.81 §F.1.2.1, §F.1.2.2).
+    /// `number`, of a magnitude of 2^15 at most, after `zeros` numbers that are 0, at most 15: the
+    /// category of `number` together with `zeros` for the table number `table`, and the bits that tell
+    /// it from the others of its category (T.81 §F.1.2.1, §F.1.2.2).
+    ///
+    /// The difference of a lossless process that is 2^15 or -2^15, the same modulo 2^16, is of the
+    /// category 16 and has no bits after it (T.81 §H.1.2.2, Table H.2). Only `zeros` of 0 go with it.
     #[inline]
     pub(super) fn push_number(&mut self, table: u8, zeros: u8, number: i32) {
         let magnitude = number.unsigned_abs();
         let category = u32::BITS - magnitude.leading_zeros();
         // Of a negative number, the lowest bits of one less than it.
         let bits = if number < 0 { !magnitude } else { magnitude } & ((1 << category) - 1);
-        #[expect(clippy::cast_possible_truncation, reason = "at most 15")]
+        // The 4 lower bits of the value say how many bits there are, and for 16 they are 0.
+        let bits = if category > 15 { 0 } else { bits };
+        #[expect(clippy::cast_possible_truncation, reason = "at most 16")]
         self.add(table, zeros << 4 | category as u8, bits);
     }
 
@@ -254,6 +259,31 @@ mod tests {
             0xD9,
         ];
         assert_eq!(writer.finish(), expected);
+    }
+
+    /// The difference 2^15 of a lossless process, or -2^15, the same modulo 2^16, is of the category 16 and
+    /// has no bits after its code (T.81 §H.1.2.2, Table H.2), where those of a smaller one are as many
+    /// as its category.
+    // Covers: REQ-CODEC-0006
+    #[test]
+    fn the_category_16_has_no_bits_after_it() {
+        let mut symbols = Symbols::<1>::new();
+        for number in [-32768, 32768, 1, -32768, -32767, 32767] {
+            symbols.push_number(0, 0, number);
+        }
+        let tables = symbols.tables();
+        let length = |value| u32::from(tables[0].code(value).1);
+        // The bits of the codes, and 1 for the category 1, and 15 for each of the others.
+        let bits = 3 * length(16) + length(1) + 1 + 2 * length(15) + 30;
+        let mut writer = Writer::new();
+        writer.entropy_coded(&symbols, &tables).unwrap();
+        let stream = writer.finish();
+        // The 0 that follows each byte FF is not counted, and no code is of 1-bits only.
+        let stuffed = stream[2..stream.len() - 2]
+            .windows(2)
+            .filter(|pair| pair[0] == 0xFF)
+            .count();
+        assert_eq!(stream.len() - 4 - stuffed, bits.div_ceil(8) as usize);
     }
 
     /// The value 15 · 16 + 0 is for 16 zeros, and one with a number carries the zeros before it.
