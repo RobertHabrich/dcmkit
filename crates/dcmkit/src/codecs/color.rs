@@ -185,6 +185,32 @@ const FACTORS: [[i64; 2]; 3] = [
     [41_869_130, -3_180],
 ];
 
+/// The equations of PS3.3 §C.7.6.3.1.2 for Y, CB and CR, times 10000: the factors of red, green and
+/// blue, without the 128 that is added to CB and CR.
+const EQUATIONS: [[i32; 3]; 3] = [
+    [2990, 5870, 1140],
+    [-1687, -3313, 5000],
+    [5000, -4187, -813],
+];
+
+/// Y, CB and CR of a pixel of red, green and blue, in 8 bits, by the equations of PS3.3
+/// §C.7.6.3.1.2: rounded to the nearest integer, up from the middle, and limited to 255, which the
+/// brightest blue and red are 0.5 above.
+#[inline]
+pub(super) fn ybr_of(rgb: [u8; 3]) -> [u8; 3] {
+    let [red, green, blue] = rgb.map(i32::from);
+    let [y, cb, cr] = EQUATIONS;
+    let rounded = |[of_red, of_green, of_blue]: [i32; 3], half: i32| {
+        let exact = of_red * red + of_green * green + of_blue * blue + half * 10_000;
+        // From 0.5 on, and to 256.
+        let [rounded, ..] = ((exact + 5000).cast_unsigned() / 10_000)
+            .min(255)
+            .to_le_bytes();
+        rounded
+    };
+    [rounded(y, 0), rounded(cb, 128), rounded(cr, 128)]
+}
+
 /// Red, green and blue of a pixel, from 0 to 2 · `half` - 1.
 #[inline]
 fn pixel_of([y, cb, cr]: [i64; 3], half: i64) -> [u16; 3] {
@@ -203,20 +229,14 @@ fn pixel_of([y, cb, cr]: [i64; 3], half: i64) -> [u16; 3] {
 
 #[cfg(test)]
 mod tests {
-    use super::{DIVISOR, FACTORS, pixel_of};
-
-    /// The equations of PS3.3 §C.7.6.3.1.2, times 10000.
-    const EQUATIONS: [[i64; 3]; 3] = [
-        [2990, 5870, 1140],
-        [-1687, -3313, 5000],
-        [5000, -4187, -813],
-    ];
+    use super::{DIVISOR, EQUATIONS, FACTORS, pixel_of, ybr_of};
 
     // Covers: REQ-CODEC-0006
     #[test]
     fn the_factors_are_the_inverse_of_the_equations() {
         for (at, equation) in EQUATIONS.iter().enumerate() {
             // The product of the two matrices, for Y, CB and CR.
+            let equation = equation.map(i64::from);
             let of_y: i64 = equation.iter().sum();
             assert_eq!(of_y, if at == 0 { 10_000 } else { 0 });
             for chrominance in 0..2 {
@@ -229,6 +249,33 @@ mod tests {
                 assert_eq!(product, expected * DIVISOR);
             }
         }
+    }
+
+    /// Against the equations as PS3.3 §C.7.6.3.1.2 prints them.
+    // Covers: REQ-CODEC-0006
+    #[test]
+    fn a_color_is_converted_by_the_equations() {
+        let step = if cfg!(miri) { 51 } else { 5 };
+        let numbers = || (0..=255_u8).step_by(step);
+        for red in numbers() {
+            for (green, blue) in
+                numbers().flat_map(|green| numbers().map(move |blue| (green, blue)))
+            {
+                let [r, g, b] = [red, green, blue].map(f64::from);
+                let exact = [
+                    0.2990 * r + 0.5870 * g + 0.1140 * b,
+                    -0.1687 * r - 0.3313 * g + 0.5000 * b + 128.0,
+                    0.5000 * r - 0.4187 * g - 0.0813 * b + 128.0,
+                ];
+                for (is, exact) in ybr_of([red, green, blue]).into_iter().zip(exact) {
+                    let away = (f64::from(is) - exact.min(255.0)).abs();
+                    assert!(away < 0.500_001, "{red} {green} {blue}: {is} for {exact}");
+                }
+            }
+        }
+        assert_eq!(ybr_of([0, 0, 255]), [29, 255, 107], "255.5 limited");
+        assert_eq!(ybr_of([255, 0, 0]), [76, 85, 255]);
+        assert_eq!(ybr_of([0, 0, 250])[0], 29, "28.5, and up from the middle");
     }
 
     /// The nearest integers to what the inverse gives, by the definition of that.

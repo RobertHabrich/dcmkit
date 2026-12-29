@@ -1,8 +1,9 @@
 //! What is wrong with a JPEG codestream.
 
-use crate::codecs::PhotometricInterpretation;
+use crate::codecs::{PhotometricInterpretation, SampleType};
 
-/// What [`JpegDecoder`](crate::codecs::JpegDecoder) puts into a
+/// What [`JpegDecoder`](crate::codecs::JpegDecoder) and
+/// [`JpegBaselineEncoder`](crate::codecs::JpegBaselineEncoder) put into a
 /// [`CodecError`](crate::codecs::CodecError). An `offset` is that of a byte of the codestream,
 /// counted from 0; of a marker, that of its byte `FF`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -271,10 +272,36 @@ pub enum JpegError {
         photometric_interpretation: PhotometricInterpretation,
     },
 
-    /// The data set declares floating-point samples, which JPEG does not have: in
+    /// The data set declares floating-point samples, which JPEG does not have, or a frame to encode has
+    /// them: in
     /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
-    #[error("the samples of JPEG are integers, and the data set declares floating-point ones")]
+    #[error("the samples of JPEG are integers, and those of the image are floating-point numbers")]
     FloatingPoint,
+
+    /// PS3.5 §8.2.1 does not permit the frame to encode in the transfer syntax, and it is not one that
+    /// the encoder converts: in [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error(
+        "a frame of {photometric_interpretation} with {} samples of {bits_stored} bits is not \
+         permitted in this JPEG transfer syntax (PS3.5 §8.2.1)",
+        if *.sample_type == SampleType::Signed { "signed" } else { "unsigned" }
+    )]
+    NotPermitted {
+        /// Photometric Interpretation (0028,0004).
+        photometric_interpretation: PhotometricInterpretation,
+        /// Bits Stored (0028,0101).
+        bits_stored: u16,
+        /// What the samples are, by Pixel Representation (0028,0103).
+        sample_type: SampleType,
+    },
+
+    /// The quality asked of an encoder is not from 1 to 100: what
+    /// [`JpegBaselineEncoder::with_quality`](crate::codecs::JpegBaselineEncoder::with_quality)
+    /// returns.
+    #[error("a quality of {quality} is not from 1 to 100")]
+    Quality {
+        /// The quality.
+        quality: u8,
+    },
 }
 
 /// The process that the marker with the second byte `marker` stands for, of those not decoded
