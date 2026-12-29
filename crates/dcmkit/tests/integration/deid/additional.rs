@@ -500,19 +500,21 @@ fn dummies_fit_up_to_the_last_byte() {
         (left.split(|&b| b == b'\\').count(), left.len())
     };
     // `most` dummies of `width` bytes and `most - 1` delimiters fill the 65534 bytes of a value,
-    // when `(width + 1) * most` is 65535: 13107 of 4 bytes. Under Miri, where a value takes a tenth
-    // of a second, 3855 of 16 (the most an SH value has), and two of the three cases, each of
-    // which has them all: that they fit as encoded, and that one more is one dummy.
+    // when `(width + 1) * most` is 65535: 13107 of 4 bytes. Under Miri, where a value takes about
+    // a hundredth of a second (a letter of Latin-1 four times that), 3855 of 16 (the most an SH
+    // value has) with only three letters beyond ASCII,
+    // and two of the three cases.
     let (width, most) = if cfg!(miri) { (16, 3_855) } else { (4, 13_107) };
     assert_eq!((width + 1) * most, 65_535);
     let plain = "D".repeat(width);
-    // Of one byte each in Latin-1, of two in UTF-8.
-    let umlauts = "\u{e4}".repeat(width);
-    assert_eq!(count(&umlauts, most), (most, 65_534));
-    assert_eq!(count(&plain, most + 1), (1, width));
+    // Under Miri the fit is shown with the letters below alone.
     if !cfg!(miri) {
         assert_eq!(count(&plain, most), (most, 65_534));
     }
+    assert_eq!(count(&plain, most + 1), (1, width));
+    // Of one byte each in Latin-1, of two in UTF-8.
+    let umlauts = format!("\u{e4}\u{f6}\u{fc}{}", "D".repeat(width - 3));
+    assert_eq!(count(&umlauts, most), (most, 65_534));
 }
 
 /// Dummies longer than the labels they replace must not make a value Explicit VR cannot hold.
