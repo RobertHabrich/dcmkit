@@ -61,10 +61,10 @@
 - statement: The library shall decode Deflated Image Frame Compression (1.2.840.10008.1.2.8.1), inflating each frame to at most its declared size, and decode and encode Encapsulated Uncompressed Explicit VR Little Endian (1.2.840.10008.1.2.1.98).
 
 ## REQ-CODEC-0011 — Compressed transcoding
-- status: draft
+- status: implemented
 - milestone: 0.6
-- reference: PS3.5 §8.2, Annex A.4; PS3.3 §C.7.6.1.1.5, §C.7.6.3.1.2, §C.7.6.3.1.8
-- statement: The library shall transcode a data set from any transfer syntax it decodes to any it writes, the uncompressed ones (REQ-PARSE-0010) and those with an encoder (REQ-CODEC-0004), keeping every element but the Pixel Data and the attributes that describe its encoding, which it shall rewrite to match: Photometric Interpretation and Planar Configuration of the result, the offset tables, and, when a lossy encoder is applied, Lossy Image Compression (0028,2110) set to 01 with its Ratio and Method appended. Lossy Image Compression once 01 shall stay 01.
+- reference: PS3.5 §8.1.1, §8.2, Annex A.4; PS3.3 §C.7.6.1.1.2, §C.7.6.1.1.5, §C.7.6.3.1.2, §C.7.6.3.1.8, §C.12.4
+- statement: The library shall transcode a data set from any transfer syntax it decodes to any it writes, the uncompressed ones (REQ-PARSE-0010) and those with an encoder (REQ-CODEC-0004), keeping every element but the Pixel Data and the attributes that describe its encoding, which it shall rewrite to match: Photometric Interpretation and Planar Configuration of the result, the offset tables, and, when a lossy encoder is applied, Lossy Image Compression (0028,2110) set to 01 with its Ratio and Method appended. Lossy Image Compression once 01 shall stay 01, and an image from a transfer syntax that is always lossy which does not say so shall be marked 01 on conversion. The result of a lossy encoder is a new instance: it shall have DERIVED as Value 1 of Image Type and, by default, a new SOP Instance UID, describe the derivation and reference the original; any other result shall keep the SOP Instance UID. Where the target is the transfer syntax of the source, the compressed frames shall stay as they are. Pixel Data in items shall stay as it is where it is native, and be decoded to native where it is compressed and the transfer syntax changes. An image that the target cannot hold shall be refused with a typed error, except that native YBR_FULL_422 is written as YBR_FULL, with every chrominance value kept.
 
 ## REQ-CODEC-0012 — Rendering a frame for display
 - status: implemented

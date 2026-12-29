@@ -78,6 +78,17 @@ pub trait Encoder: Debug + Send + Sync {
     /// # Errors
     /// [`CodecError::Unsupported`] for a frame the codec or its format cannot encode.
     fn encode(&self, frame: &[u8], description: &PixelDescription) -> Result<Encoded, CodecError>;
+
+    /// Whether the codestream keeps the bits of a cell that are not part of its sample: those of
+    /// Bits Allocated (0028,0100) outside the Bits Stored (0028,0101) below and at High Bit
+    /// (0028,0102). `false` unless an encoder says otherwise.
+    ///
+    /// They mean nothing (PS3.5 §8.1.1), but for an overlay that an old image has in them. So
+    /// [`Transcoder`](crate::codecs::Transcoder) looks at them where they are dropped, to refuse an
+    /// overlay and to report anything else.
+    fn keeps_unused_bits(&self) -> bool {
+        false
+    }
 }
 
 /// What the header of a codestream states of the image in it. `None` is what the codestream does

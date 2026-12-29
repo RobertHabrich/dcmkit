@@ -101,4 +101,9 @@ impl Encoder for EncapsulatedUncompressed {
             Compression::Lossless,
         ))
     }
+
+    /// The fragment holds the native frame as it is.
+    fn keeps_unused_bits(&self) -> bool {
+        true
+    }
 }

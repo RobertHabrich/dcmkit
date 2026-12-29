@@ -25,6 +25,10 @@ mod codecs {
     mod render;
     mod render_color;
     mod rle;
+    mod transcode;
+    mod transcode_lossless;
+    mod transcode_lossy;
+    mod transcoded_images;
 }
 
 mod deid {

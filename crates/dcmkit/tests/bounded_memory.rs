@@ -1,7 +1,8 @@
 //! Proves that streaming through a large data set with values skipped does not allocate in
 //! proportion to the value sizes (REQ-PARSE-0005), and that neither does a deferred read from a
 //! source (REQ-PARSE-0013); and that a long Specific Character Set value is interpreted once per
-//! data set that has it, not once per sequence (REQ-PARSE-0006).
+//! data set that has it, not once per sequence (REQ-PARSE-0006). And that transcoding an image takes no
+//! more memory than its limit allows, and gives an error where there is none (REQ-CODEC-0011).
 //!
 //! A counting global allocator measures every byte allocated while the token loop runs; the loop
 //! must stay far below the size of the values it walks past. The counter is global, so the tests
@@ -14,38 +15,70 @@ mod common;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::Cursor;
+use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use dcmkit::codecs::{CodecRegistry, ImageFrames, ImageTranscodeError, Transcoder};
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::{Length, TransferSyntax};
 use dcmkit::object::json::JsonDecoder;
-use dcmkit::object::{DataElement, Dataset, SpecificCharacterSet};
-use dcmkit::parser::{ReadOptions, Token, TokenReader, read_file, read_file_from};
+use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta, SpecificCharacterSet};
+use dcmkit::parser::{
+    ReadOptions, Token, TokenReader, TranscodeError, WriteError, WriteOptions, read_file,
+    read_file_from, transcode, write_file,
+};
 
 use common::put_element;
 
-/// Wraps the system allocator and totals the bytes handed out.
+/// Wraps the system allocator, totals the bytes handed out, and refuses what [`without_memory`] says.
 struct CountingAllocator;
 
 static ALLOCATED: AtomicUsize = AtomicUsize::new(0);
+/// The bytes in use, and the most there were.
+static IN_USE: AtomicUsize = AtomicUsize::new(0);
+static MOST_IN_USE: AtomicUsize = AtomicUsize::new(0);
+/// The sizes there is no memory for: from the first to the second.
+static REFUSED: [AtomicUsize; 2] = [AtomicUsize::new(usize::MAX), AtomicUsize::new(0)];
 
-// SAFETY: every method forwards to `System` unchanged; the counter is a side effect only.
+fn is_refused(size: usize) -> bool {
+    let [from, to] = &REFUSED;
+    from.load(Ordering::Relaxed) <= size && size <= to.load(Ordering::Relaxed)
+}
+
+fn count_in_use(more: usize) {
+    let now = IN_USE.fetch_add(more, Ordering::Relaxed) + more;
+    MOST_IN_USE.fetch_max(now, Ordering::Relaxed);
+}
+
+// SAFETY: every method forwards to `System` unchanged, or returns null, which says that there is no
+// memory; the counters are a side effect only.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if is_refused(layout.size()) {
+            return ptr::null_mut();
+        }
         ALLOCATED.fetch_add(layout.size(), Ordering::Relaxed);
+        count_in_use(layout.size());
         // SAFETY: same contract as the caller's.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        IN_USE.fetch_sub(layout.size(), Ordering::Relaxed);
         // SAFETY: `ptr` was returned by `System.alloc` with this `layout`.
         unsafe { System.dealloc(ptr, layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if is_refused(new_size) {
+            return ptr::null_mut();
+        }
         ALLOCATED.fetch_add(new_size, Ordering::Relaxed);
+        // Both may be there while the bytes are copied.
+        count_in_use(new_size);
+        IN_USE.fetch_sub(layout.size(), Ordering::Relaxed);
         // SAFETY: `ptr` was returned by this allocator with `layout`.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
@@ -350,4 +383,176 @@ fn building_and_decoding_json_interpret_a_long_character_set_once_not_per_sequen
         JsonDecoder::new().dataset(&json).expect("decodes")
     });
     assert_eq!(decoded, set);
+}
+
+const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
+const RLE: TransferSyntax = TransferSyntax::Encapsulated {
+    uid: uids::RLE_LOSSLESS,
+};
+const UNCOMPRESSED: TransferSyntax = TransferSyntax::Encapsulated {
+    uid: uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
+};
+
+/// What takes a little memory for a data set whatever its size.
+const LITTLE: usize = 32 * 1024;
+
+/// The most bytes in use at once while `run` runs, beside those that were before.
+fn most_in_use<T>(run: impl FnOnce() -> T) -> (T, usize) {
+    let before = IN_USE.load(Ordering::SeqCst);
+    MOST_IN_USE.store(before, Ordering::SeqCst);
+    let result = run();
+    (result, MOST_IN_USE.load(Ordering::SeqCst) - before)
+}
+
+/// Runs `run` with no memory for `from` to `to` bytes in one piece.
+fn without_memory<T>(from: usize, to: usize, run: impl FnOnce() -> T) -> T {
+    REFUSED[0].store(from, Ordering::SeqCst);
+    REFUSED[1].store(to, Ordering::SeqCst);
+    let result = run();
+    REFUSED[0].store(usize::MAX, Ordering::SeqCst);
+    REFUSED[1].store(0, Ordering::SeqCst);
+    result
+}
+
+/// An image of `frames` frames of one pixel with one bit, so that a byte has eight of them.
+fn tiny_frames(frames: usize) -> DicomFile<'static> {
+    let mut dataset = Dataset::new();
+    for (tag, value) in [
+        (tags::SAMPLES_PER_PIXEL, 1),
+        (tags::ROWS, 1),
+        (tags::COLUMNS, 1),
+        (tags::BITS_ALLOCATED, 1),
+        (tags::BITS_STORED, 1),
+        (tags::HIGH_BIT, 0),
+        (tags::PIXEL_REPRESENTATION, 0),
+    ] {
+        dataset.set_u16s(tag, &[value]).unwrap();
+    }
+    for (tag, value) in [
+        (tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2"),
+        (tags::SOP_CLASS_UID, uids::SECONDARY_CAPTURE_IMAGE_STORAGE),
+        (tags::SOP_INSTANCE_UID, "1.2.3.4"),
+        (tags::NUMBER_OF_FRAMES, &frames.to_string()),
+    ] {
+        let vr = match tag {
+            tags::NUMBER_OF_FRAMES => Vr::Is,
+            tags::PHOTOMETRIC_INTERPRETATION => Vr::Cs,
+            _ => Vr::Ui,
+        };
+        dataset.insert(DataElement::bytes(tag, vr, value.as_bytes().to_vec()));
+    }
+    let pixels = vec![0x5A; frames.div_ceil(8).next_multiple_of(2)];
+    dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, pixels));
+    let mut meta = Dataset::new();
+    meta.set_str(tags::TRANSFER_SYNTAX_UID, EXPLICIT.uid())
+        .unwrap();
+    DicomFile::new(FileMeta::new(meta), dataset)
+}
+
+// Covers: REQ-CODEC-0011
+#[test]
+fn transcoding_tiny_frames_takes_no_more_than_twice_the_limit() {
+    let frames = if cfg!(miri) { 600 } else { 60_000 };
+    let little = if cfg!(miri) { LITTLE } else { 2 * LITTLE };
+    let _turn = one_at_a_time();
+    let native = tiny_frames(frames);
+    let rle = Transcoder::default().transcode(&native, RLE).unwrap().bytes;
+    let rle = read_file(&rle).unwrap();
+    // Where the frames of the source are is not made for the result.
+    let codecs = CodecRegistry::new();
+    let places = |file: &DicomFile<'_>| {
+        let uid = file.meta.transfer_syntax().unwrap().uid();
+        let (frames, most) = most_in_use(|| ImageFrames::of(&file.dataset, uid, &codecs));
+        frames.unwrap();
+        most
+    };
+
+    for (from, to) in [
+        (&native, RLE),
+        (&native, UNCOMPRESSED),
+        (&rle, UNCOMPRESSED),
+    ] {
+        // From what is refused to what is enough: the least that is enough has the most in use for it.
+        let beside = little + places(from);
+        // Under Miri, from just below what is enough.
+        let mut limit = if cfg!(miri) { 64 * frames } else { frames };
+        let mut results = 0;
+        while results < if cfg!(miri) { 1 } else { 2 } {
+            let transcoder = Transcoder::default().with_max_pixel_data_len(limit as u64);
+            let (result, most) = most_in_use(|| transcoder.transcode(from, to));
+            assert!(
+                most <= 2 * limit + beside,
+                "{to:?}: {most} bytes in use with a limit of {limit}"
+            );
+            match result {
+                Ok(_) => results += 1,
+                Err(error) => assert!(
+                    matches!(error, ImageTranscodeError::TooLarge { .. }),
+                    "{error}"
+                ),
+            }
+            limit += limit / 8;
+        }
+    }
+
+    // And to native, which has nothing for each frame but its bit.
+    let limit = frames.div_ceil(8).next_multiple_of(2);
+    let transcoder = Transcoder::default().with_max_pixel_data_len(limit as u64);
+    let (result, most) = most_in_use(|| transcoder.transcode(&rle, EXPLICIT));
+    result.unwrap();
+    assert!(most <= 2 * limit + little + places(&rle), "{most} bytes");
+}
+
+// Covers: REQ-CODEC-0011
+#[test]
+fn a_lack_of_memory_for_the_frames_of_an_image_is_an_error() {
+    // No other allocation has one of the sizes below.
+    const FRAMES: usize = if cfg!(miri) { 331 } else { 1000 };
+    let _turn = one_at_a_time();
+    let native = tiny_frames(FRAMES);
+    let transcode = || Transcoder::default().transcode(&native, RLE);
+    // The offset table, the lengths of the frames and the fragments.
+    for entry in [4, 8, 24] {
+        let size = entry * FRAMES;
+        let error = without_memory(size, size, transcode).unwrap_err();
+        let ImageTranscodeError::OutOfMemory { needed, .. } = error else {
+            panic!("{entry}: {error}");
+        };
+        assert_eq!(needed, size as u64);
+    }
+    // The result, which has at least the 66 bytes of each fragment.
+    let error = without_memory(66 * FRAMES, usize::MAX, transcode).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            ImageTranscodeError::Write(TranscodeError::Write(WriteError::OutOfMemory { .. }))
+        ),
+        "{error}"
+    );
+    assert!(transcode().is_ok());
+}
+
+// Covers: REQ-CODEC-0011
+#[test]
+fn a_lack_of_memory_for_a_file_is_an_error() {
+    let _turn = one_at_a_time();
+    let mut file = tiny_frames(1);
+    let value = vec![0; 64 * 1024];
+    let len = value.len();
+    file.dataset
+        .insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, value));
+    let options = WriteOptions::new();
+    for syntax in [EXPLICIT, TransferSyntax::DeflatedExplicitVrLittleEndian] {
+        let written = without_memory(len, usize::MAX, || write_file(&file, syntax, options));
+        let Err(WriteError::OutOfMemory { needed }) = written else {
+            panic!("{syntax:?}: {written:?}");
+        };
+        assert!(needed > len as u64);
+        let converted = without_memory(len, usize::MAX, || transcode(&file, syntax, options));
+        assert!(matches!(
+            converted,
+            Err(TranscodeError::Write(WriteError::OutOfMemory { .. }))
+        ));
+    }
+    assert!(write_file(&file, EXPLICIT, options).is_ok());
 }

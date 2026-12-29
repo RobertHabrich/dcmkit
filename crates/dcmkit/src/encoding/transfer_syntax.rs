@@ -16,7 +16,7 @@ pub const PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA: &str = "1.
 
 /// The encapsulated transfer syntaxes (PS3.5 Annex A.4): Explicit VR Little Endian data elements
 /// with the Pixel Data encapsulated as fragments of an encoded bit stream. Which encoding the
-/// fragments hold is the transfer syntax's identity; none is decoded by this library.
+/// fragments hold is the transfer syntax's identity; the codecs of `dcmkit::codecs` decode some.
 ///
 /// Every entry is an [`ENCAPSULATED`] transfer syntax of Annex A.4 — the JPEG family (A.4.1),
 /// RLE (A.4.2), JPEG-LS (A.4.3), JPEG 2000 (A.4.4), MPEG-2 / MPEG-4 / HEVC video (A.4.5–A.4.9),
@@ -121,7 +121,7 @@ pub enum TransferSyntax {
     /// One of the encapsulated transfer syntaxes of PS3.5 Annex A.4 (see [`ENCAPSULATED`]):
     /// data elements are Explicit VR Little Endian and the Pixel Data (7FE0,0010) is encoded as
     /// fragments of a compressed — or, for two of them, uncompressed or deflated — bit stream,
-    /// read as an offset table and fragments and never decoded here. `uid` says which encoding
+    /// read as an offset table and fragments; `dcmkit::codecs` decodes them. `uid` says which encoding
     /// the fragments hold, e.g. [`uids::JPEG_BASELINE8_BIT`] or [`uids::RLE_LOSSLESS`].
     Encapsulated {
         /// The transfer syntax UID, one of [`ENCAPSULATED`] (a `'static` value from the

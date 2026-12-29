@@ -402,6 +402,11 @@ impl Encoder for RleLossless {
             Compression::Lossless,
         ))
     }
+
+    /// Each byte of a cell goes into a segment, whatever its bits mean (PS3.5 Annex G.2).
+    fn keeps_unused_bits(&self) -> bool {
+        true
+    }
 }
 
 /// Checks that RLE may hold a frame of `description`, by PS3.5 Table 8.2.2-1, which is about the

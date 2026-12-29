@@ -8,7 +8,7 @@ use crate::object::{Dataset, DicomFile, Value};
 use crate::parser::error::WriteError;
 use crate::parser::writer::{
     Transcoding, WriteOptions, Written, check_bare_directory_syntax, check_directory_syntax,
-    write_dataset_with, write_file_with,
+    check_parts, check_writable, file_meta, write_dataset_with, write_file_with,
 };
 
 /// Why [`transcode`] refused a file, or [`transcode_dataset`] a data set. All of these but
@@ -26,7 +26,8 @@ pub enum TranscodeError {
     NoSourceTransferSyntax,
 
     /// The source or the target is an encapsulated transfer syntax (PS3.5 Annex A.4). Converting
-    /// to or from one means compressing or decompressing Pixel Data, which is not done here.
+    /// to or from one means compressing or decompressing Pixel Data, which is not done here:
+    /// [`Transcoder`](crate::codecs::Transcoder) does it.
     #[error("transfer syntax {uid} is encapsulated; transcoding takes uncompressed ones only")]
     EncapsulatedTransferSyntax {
         /// The UID of the transfer syntax at fault.
@@ -63,6 +64,9 @@ pub enum TranscodeError {
 /// Converts `file`, read from the transfer syntax its File Meta Information names, to the
 /// uncompressed transfer syntax `to`, as a Part-10 file (PS3.5 §7.3, §6.2.2, §10, Annex A.1–A.3,
 /// A.5).
+///
+/// [`Transcoder`](crate::codecs::Transcoder) converts between compressed transfer syntaxes too, and
+/// decodes and encodes the Pixel Data. For uncompressed ones it does what this does.
 ///
 /// The values do not change. Byte order follows the target: binary VRs, OW Pixel Data included, are
 /// swapped for Explicit VR Big Endian, and strings, OB and UN never (PS3.5 §7.3, §6.2.2). The
@@ -224,6 +228,9 @@ pub fn transcode(
 /// DIMSE message (PS3.7 §6.3.1), whose presentation context names its transfer syntax (PS3.5
 /// §7.3, §6.2.2, Annex A.1–A.3, A.5).
 ///
+/// For a compressed `from` or `to`, there is
+/// [`Transcoder::transcode_dataset`](crate::codecs::Transcoder::transcode_dataset).
+///
 /// The values do not change, and the data set is encoded as [`transcode`] encodes it: byte order
 /// follows `to`, a data-set Group Length is recomputed, a data set read from Implicit VR Little
 /// Endian has the VRs the dictionary gives it (UN for a private or unknown tag, as the read gave
@@ -317,6 +324,78 @@ pub fn transcode_dataset(
         options,
         Transcoding::new(from),
     )?)
+}
+
+/// What refuses `file`, read from another transfer syntax, to be written in `to` with `options`,
+/// before its Pixel Data is converted, which it is given without: a file read in part, a value left
+/// unread, a missing SOP UID, a Media Storage Directory, and a sequence or a value that `to` cannot
+/// carry. For [`Transcoder`](crate::codecs::Transcoder), which converts compressed Pixel Data.
+pub(crate) fn check_file(
+    file: &DicomFile<'_>,
+    to: TransferSyntax,
+    options: WriteOptions,
+) -> Result<(), TranscodeError> {
+    check_directory_syntax(file, to)?;
+    check_sequences(&file.dataset, to)?;
+    check_writable(file, to)?;
+    file_meta(file, to, options)?;
+    Ok(())
+}
+
+/// [`check_file`] for a bare data set.
+pub(crate) fn check_dataset(
+    dataset: &Dataset<'_>,
+    to: TransferSyntax,
+) -> Result<(), TranscodeError> {
+    check_bare_directory_syntax(dataset, to)?;
+    check_sequences(dataset, to)?;
+    Ok(check_parts(&[dataset], to)?)
+}
+
+/// [`transcode`] of `file`, read from `from`, for any `from` and `to`: its Pixel Data is already as
+/// `to` has it.
+///
+/// # Errors
+/// Those of [`transcode`], but [`TranscodeError::EncapsulatedPixelData`] only for fragments in an
+/// uncompressed `to`.
+pub(crate) fn write_converted_file(
+    file: &DicomFile<'_>,
+    from: TransferSyntax,
+    to: TransferSyntax,
+    options: WriteOptions,
+) -> Result<Written, TranscodeError> {
+    check_fragments(&file.dataset, to)?;
+    check_directory_syntax(file, to)?;
+    check_sequences(&file.dataset, to)?;
+    let transcoding = Some(Transcoding::new(from));
+    Ok(write_file_with(file, to, options, transcoding, None)?)
+}
+
+/// [`write_converted_file`] for a bare data set, as [`transcode_dataset`] writes one.
+pub(crate) fn write_converted_dataset(
+    dataset: &Dataset<'_>,
+    from: TransferSyntax,
+    to: TransferSyntax,
+    options: WriteOptions,
+) -> Result<Written, TranscodeError> {
+    check_fragments(dataset, to)?;
+    check_bare_directory_syntax(dataset, to)?;
+    check_sequences(dataset, to)?;
+    let transcoding = Transcoding::new(from);
+    Ok(write_dataset_with(dataset, to, options, transcoding)?)
+}
+
+/// Refuses fragments at any depth of `dataset` in a `syntax` that is not encapsulated.
+pub(crate) fn check_fragments(
+    dataset: &Dataset<'_>,
+    syntax: TransferSyntax,
+) -> Result<(), TranscodeError> {
+    match first_with_fragments(dataset) {
+        Some(tag) if !syntax.is_encapsulated() => {
+            Err(TranscodeError::EncapsulatedPixelData { tag })
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Refuses an encapsulated `from` or `to`, and fragments at any depth of `dataset`: decompressing
