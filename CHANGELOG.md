@@ -129,9 +129,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   1.2.840.10008.1.2.4.51, are decoded by the same `JpegDecoder`: 8 and 12 bits a sample, one
   component or several, any sampling factors, with restart intervals and in one scan or several. A
   frame has all samples of every component, color-by-pixel: chrominance of fewer samples is
-  interpolated, and an image declared as `YBR_FULL_422` comes as `YBR_FULL`. Only integers are used,
-  so the samples are the same on every platform; those of DCMTK and GDCM differ by 1 in a few of
-  100, and by 2 at most in the images compared. The components stay as they were encoded. Where the
+  interpolated, rounded up and down in alternate columns from the middle of two values, so that its
+  mean stays, and an image declared as `YBR_FULL_422` comes as `YBR_FULL`. Only integers are used,
+  so the samples are the same on every platform; in the images compared, those of DCMTK differ in a
+  few of 100, and by 1 at most. The components stay as they were encoded. Where the
   markers of JFIF or Adobe say otherwise than Photometric Interpretation, such as YCbCr for an image
   declared as `RGB`, the attribute is followed and the new `Contradiction::ColorSpace` reports it
   (#690).

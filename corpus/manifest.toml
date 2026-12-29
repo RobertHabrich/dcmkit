@@ -56,7 +56,7 @@ max_abs = 0
 mse = 0.0
 
 # T.81 leaves the rounding of the inverse transform, and the interpolation of the chrominance, to the
-# decoder (#690). The samples are at most 2 from each other where both are at work, for color.
+# decoder (#690). Both are at work for color, so a sample may be off by 1 from each.
 [decoded_tolerance.JPEGBaseline8Bit]
 max_abs = 2
 mse = 0.06
@@ -4552,6 +4552,10 @@ gdcm = { outcome = "differs", nature = "layout", why = "The codestream has a pre
 [decoded."pydicom/SC_rgb_dcmtk_+eb+cr.dcm"]
 dcmtk = { outcome = "exact", why = "Areas of one color each, with RGB as the components: no chrominance is interpolated, and the decoders round every sample alike" }
 gdcm = { outcome = "exact", why = "As DCMTK: areas of one color each, with RGB as the components" }
+
+[decoded."pydicom/SC_rgb_jpeg_lossy_gdcm.dcm"]
+dcmtk = { outcome = "exact", why = "Areas of one color each: the decoders round every sample alike, and what is interpolated between two areas too" }
+gdcm = { outcome = "exact", why = "As DCMTK: areas of one color each" }
 
 [decoded."pydicom/SC_rgb_small_odd_jpeg.dcm"]
 dcmtk = { outcome = "exact", why = "3 by 3 pixels, one block a component, none of them subsampled: the decoders round every sample alike" }
