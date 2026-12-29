@@ -351,7 +351,8 @@ fn floating_point_samples_keep_their_bits() {
     assert_eq!(doubles[0].to_bits(), 1.5_f64.to_bits());
     assert!(doubles[1].is_nan() && doubles[2].is_nan());
     assert_eq!(doubles[3].to_bits(), (-0.0_f64).to_bits());
-    assert_eq!(doubles[4].to_bits(), 2_f64.powi(-149).to_bits());
+    // Exact: Miri perturbs `powi` by a few ULP, so the smallest subnormal `f32` is not computed.
+    assert_eq!(doubles[4].to_bits(), f64::from(f32::from_bits(1)).to_bits());
     assert_eq!(doubles[5].to_bits(), f64::INFINITY.to_bits());
     assert_eq!(
         samples.to_vec::<i64>(ColorByPixel).unwrap_err().to_string(),
