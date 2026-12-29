@@ -715,7 +715,14 @@ fn attributes_have_the_value_lists_of_their_rows() {
 #[test]
 fn every_value_list_has_terms_and_a_position_from_one() {
     // Covers: REQ-VAL-0006
-    for module in iods().iter().flat_map(|iod| iod.modules).map(|m| m.module) {
+    // Under Miri every 8th IOD: the walk takes 20 minutes there, and the modules are shared.
+    let every = if cfg!(miri) { 8 } else { 1 };
+    for module in iods()
+        .iter()
+        .step_by(every)
+        .flat_map(|iod| iod.modules)
+        .map(|m| m.module)
+    {
         for flat in module.flatten() {
             for list in flat.attribute.values {
                 assert!(!list.terms.is_empty(), "{}: {list:?}", module.name);
