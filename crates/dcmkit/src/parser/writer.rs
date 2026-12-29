@@ -504,9 +504,11 @@ pub(in crate::parser) fn write_file_with(
     };
     if transfer_syntax.is_deflated() {
         let mut dataset = Vec::new();
+        reserve(&mut dataset, &file.dataset)?;
         encode_elements(&file.dataset, transfer_syntax, encoder, &mut dataset, None)?;
         append_deflated(&dataset, options.deflate_level, &mut out);
     } else {
+        reserve(&mut out, &file.dataset)?;
         append_dataset(&file.dataset, transfer_syntax, encoder, links, &mut out)?;
     }
     let warnings = write_warnings(&file.dataset, transfer_syntax, encoder);
@@ -515,7 +517,7 @@ pub(in crate::parser) fn write_file_with(
 
 /// The File Meta Information [`write_file`] writes for `file` in `transfer_syntax` with `options`,
 /// but for its Group Length (PS3.10 §7.1, Table 7.1-1).
-fn file_meta<'f>(
+pub(in crate::parser) fn file_meta<'f>(
     file: &'f DicomFile<'_>,
     transfer_syntax: TransferSyntax,
     options: WriteOptions,
@@ -746,14 +748,20 @@ pub(in crate::parser) fn append_deflated(dataset: &[u8], level: DeflateLevel, ou
 
 /// What refuses `file`, to be written in `transfer_syntax`, up front, before anything is encoded.
 /// The File Meta Information is Explicit VR Little Endian, which [`encode_dataset`] checks.
-fn check_writable(file: &DicomFile<'_>, transfer_syntax: TransferSyntax) -> Result<(), WriteError> {
+pub(in crate::parser) fn check_writable(
+    file: &DicomFile<'_>,
+    transfer_syntax: TransferSyntax,
+) -> Result<(), WriteError> {
     check_parts(&[file.meta.elements(), &file.dataset], transfer_syntax)
 }
 
 /// What refuses `parts`, to be written, up front, before anything is encoded: a part, or an item
 /// in one, read in part, then a value left unread, then a value under a sequence tag that the
 /// last part, the data set, in `transfer_syntax`, cannot carry.
-fn check_parts(parts: &[&Dataset<'_>], transfer_syntax: TransferSyntax) -> Result<(), WriteError> {
+pub(in crate::parser) fn check_parts(
+    parts: &[&Dataset<'_>],
+    transfer_syntax: TransferSyntax,
+) -> Result<(), WriteError> {
     if let Some(from) = parts.iter().find_map(|part| first_unread(part)) {
         return Err(WriteError::PartlyRead { from });
     }
@@ -791,13 +799,49 @@ pub(in crate::parser) fn write_dataset_with(
     let mut out = Vec::new();
     if transfer_syntax.is_deflated() {
         let mut plain = Vec::new();
+        reserve(&mut plain, dataset)?;
         encode_elements(dataset, transfer_syntax, encoder, &mut plain, None)?;
         append_deflated(&plain, options.deflate_level, &mut out);
     } else {
+        reserve(&mut out, dataset)?;
         encode_elements(dataset, transfer_syntax, encoder, &mut out, None)?;
     }
     let warnings = write_warnings(dataset, transfer_syntax, encoder);
     Ok(Written::new(out, warnings))
+}
+
+/// Reserves in `out` what `dataset` takes at most, so that a lack of memory for it is an error, and `out`
+/// does not grow, which can take twice as much, while it is written.
+///
+/// # Errors
+/// [`WriteError::OutOfMemory`].
+fn reserve(out: &mut Vec<u8>, dataset: &Dataset<'_>) -> Result<(), WriteError> {
+    let needed = most_encoded_len(dataset);
+    usize::try_from(needed)
+        .ok()
+        .and_then(|more| out.try_reserve(more).ok())
+        .ok_or(WriteError::OutOfMemory { needed })
+}
+
+/// The most bytes that `dataset` takes in any transfer syntax, before it is deflated: the values, and
+/// for each element, item and fragment more than its header, delimiter and padding have together
+/// (PS3.5 §7.1, §7.5, Annex A.4).
+fn most_encoded_len(dataset: &Dataset<'_>) -> u64 {
+    const AROUND_ELEMENT: usize = 32;
+    const AROUND_ITEM: usize = 24;
+    dataset.iter().fold(0, |sum, element| {
+        let items = element.items().unwrap_or_default();
+        let pixels = element.encapsulated().map_or(0, |pixels| {
+            AROUND_ITEM * pixels.fragments.len() + size_of_val(pixels.offset_table.as_slice())
+        });
+        let around = AROUND_ELEMENT + AROUND_ITEM * items.len() + pixels;
+        items
+            .iter()
+            .map(most_encoded_len)
+            .fold(sum, u64::saturating_add)
+            .saturating_add(element.value_len())
+            .saturating_add(u64::try_from(around).unwrap_or(u64::MAX))
+    })
 }
 
 /// The value of the UID element `tag` of `dataset` with its padding trimmed, or `None` if it is
@@ -1503,7 +1547,9 @@ impl Backpatch {
 
 #[cfg(test)]
 mod tests {
-    use super::{IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, write_file};
+    use super::{
+        IdentityPolicy, PreamblePolicy, WriteOptions, encode_dataset, most_encoded_len, write_file,
+    };
     use crate::core::{Tag, Vr};
     use crate::dictionary::{tags, uids};
     use crate::encoding::{
@@ -2848,5 +2894,43 @@ mod tests {
                 tag: tags::SOURCE_APPLICATION_ENTITY_TITLE
             })
         );
+    }
+
+    /// What is reserved is enough, whatever the header, delimiter and padding of each part.
+    #[test]
+    fn a_data_set_takes_no_more_than_is_reserved() {
+        let mut dataset = Dataset::new();
+        for _ in 0..3 {
+            let mut item = Dataset::new();
+            item.insert(DataElement::bytes(tags::ICC_PROFILE, Vr::Ob, vec![1]));
+            let inner =
+                DataElement::sequence(tags::REFERENCED_IMAGE_SEQUENCE, vec![Dataset::new()]);
+            item.insert(inner);
+            let items = dataset.get(tags::SOURCE_IMAGE_SEQUENCE);
+            let items = items.and_then(DataElement::items).unwrap_or_default();
+            let items = [items, &[item]].concat();
+            dataset.insert(DataElement::sequence(tags::SOURCE_IMAGE_SEQUENCE, items));
+        }
+        let fragments = vec![vec![1_u8]; 9];
+        let pixels = EncapsulatedPixelData::new((0..9).map(|n| 10 * n).collect(), fragments);
+        let mut compressed = dataset.clone();
+        compressed.insert(DataElement::encapsulated_pixel_data(pixels));
+
+        let rle = TransferSyntax::Encapsulated {
+            uid: uids::RLE_LOSSLESS,
+        };
+        for length in [SequenceLength::Defined, SequenceLength::Undefined] {
+            let options = EncodeOptions::new().with_sequence_length(length);
+            for (dataset, syntax) in [
+                (&dataset, EXPLICIT),
+                (&dataset, TransferSyntax::ImplicitVrLittleEndian),
+                (&compressed, rle),
+            ] {
+                let mut written = Vec::new();
+                encode_dataset(dataset, syntax, options, &mut written).unwrap();
+                let most = most_encoded_len(dataset);
+                assert!(written.len() as u64 <= most, "{syntax:?}, {length:?}");
+            }
+        }
     }
 }

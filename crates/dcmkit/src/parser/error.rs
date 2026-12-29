@@ -422,6 +422,14 @@ pub enum WriteError {
         problem: DirectoryOffsetProblem,
     },
 
+    /// There is no memory for the encoded data set, or for a deflated target the one to deflate. The
+    /// deflated bytes themselves are not covered: a lack of memory for those aborts the process.
+    #[error("there is no memory for the {needed} bytes the data set can take")]
+    OutOfMemory {
+        /// The most bytes that the data set takes, before it is deflated.
+        needed: u64,
+    },
+
     /// The File Meta Information or the data set could not be encoded.
     #[error(transparent)]
     Encode(#[from] EncodeError),
