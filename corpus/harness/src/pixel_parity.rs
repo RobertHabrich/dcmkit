@@ -33,7 +33,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use dcmkit::codecs::{
-    CodecRegistry, ImageFrames, PixelDescription, PlanarConfiguration, RleLossless, SampleType,
+    CodecRegistry, ImageFrame, ImageFrames, PixelDescription, PlanarConfiguration, RleLossless,
+    SampleType,
 };
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::object::{DicomFile, Value};
@@ -115,7 +116,7 @@ pub const SYNTAXES: &[Syntax] = &[
 
 /// DCMTK's decoder of JPEG for the DCT processes: no colour conversion. Its default for the
 /// chrominance of fewer samples than there are pixels is interpolation, as the library does it.
-const DCMDJPEG_DCT: DcmtkTool = DcmtkTool {
+pub const DCMDJPEG_DCT: DcmtkTool = DcmtkTool {
     program: "dcmdjpeg",
     args: &["+cn"],
 };
@@ -140,15 +141,27 @@ pub fn registry() -> CodecRegistry {
     )
 }
 
-/// What a bad run is told to do about the peers: where they are.
+/// The peers: where they are.
 pub struct Peers {
+    dcmtk: Dcmtk,
+    gdcm: Gdcm,
+}
+
+/// DCMTK's decoders.
+pub struct Dcmtk {
     /// The directory of DCMTK's programs, as `dcmdump`'s path says.
     dcmdump: String,
+    /// Where they write what they decode, each file removed once read.
+    work: PathBuf,
+}
+
+/// GDCM's decoders.
+pub struct Gdcm {
     /// The Python with `gdcm`.
     python: String,
     /// `gdcm_decode.py`.
     script: PathBuf,
-    /// Where the peers write what they decode, each file removed once read.
+    /// Where it writes what it decodes, each file removed once read.
     work: PathBuf,
 }
 
@@ -156,8 +169,31 @@ impl Peers {
     /// The peers the table [`SYNTAXES`] names: DCMTK's programs beside `dcmdump`, and a Python
     /// that imports `gdcm` (corpus/interop-requirements.txt). Or what is missing, all of it.
     pub fn find(tools: &interop::Tools, root: &Path) -> Result<Self, String> {
+        let work = interop::absolute(&root.join("target").join("corpus-decoded"));
+        let programs = SYNTAXES.iter().filter_map(|syntax| syntax.dcmtk.as_ref());
+        match (
+            Dcmtk::find(tools, programs, &work),
+            Gdcm::find(tools, root, &work),
+        ) {
+            (Ok(dcmtk), Ok(gdcm)) => Ok(Self { dcmtk, gdcm }),
+            (dcmtk, gdcm) => {
+                let missing = [dcmtk.err(), gdcm.err()];
+                Err(missing.into_iter().flatten().collect::<Vec<_>>().join("; "))
+            }
+        }
+    }
+}
+
+impl Dcmtk {
+    /// DCMTK's `programs` beside `dcmdump`, or those that are missing. What they decode is written
+    /// in `work`.
+    pub fn find<'t>(
+        tools: &interop::Tools,
+        programs: impl IntoIterator<Item = &'t DcmtkTool>,
+        work: &Path,
+    ) -> Result<Self, String> {
         let mut missing = Vec::new();
-        for tool in SYNTAXES.iter().filter_map(|syntax| syntax.dcmtk.as_ref()) {
+        for tool in programs {
             let program = interop::beside_dcmdump(&tools.dcmdump, tool.program);
             let runs = Command::new(&program)
                 .arg("--version")
@@ -170,33 +206,37 @@ impl Peers {
                 ));
             }
         }
-        let python = match &tools.python {
-            Ok(python) => {
-                let imports = Command::new(python)
-                    .args(["-I", "-c", "import gdcm"])
-                    .output()
-                    .is_ok_and(|output| output.status.success());
-                if !imports {
-                    missing.push(format!(
-                        "{python} does not import gdcm (pip install --require-hashes \
-                         --only-binary :all: -r corpus/interop-requirements.txt)"
-                    ));
-                }
-                python.clone()
-            }
-            Err(why) => {
-                missing.push(format!("GDCM needs a Python: {why}"));
-                String::new()
-            }
-        };
         if !missing.is_empty() {
             return Err(missing.join("; "));
         }
         Ok(Self {
             dcmdump: tools.dcmdump.clone(),
-            python,
+            work: work.to_path_buf(),
+        })
+    }
+}
+
+impl Gdcm {
+    /// The Python of `tools`, if it imports `gdcm`. What it decodes is written in `work`.
+    pub fn find(tools: &interop::Tools, root: &Path, work: &Path) -> Result<Self, String> {
+        let python = tools
+            .python
+            .as_ref()
+            .map_err(|why| format!("GDCM needs a Python: {why}"))?;
+        let imports = Command::new(python)
+            .args(["-I", "-c", "import gdcm"])
+            .output()
+            .is_ok_and(|output| output.status.success());
+        if !imports {
+            return Err(format!(
+                "{python} does not import gdcm (pip install --require-hashes --only-binary :all: -r \
+                 corpus/interop-requirements.txt)"
+            ));
+        }
+        Ok(Self {
+            python: python.clone(),
             script: interop::absolute(&root.join("corpus").join("harness").join("gdcm_decode.py")),
-            work: interop::absolute(&root.join("target").join("corpus-decoded")),
+            work: work.to_path_buf(),
         })
     }
 }
@@ -392,7 +432,7 @@ impl Found {
     }
 
     /// For the report: the outcome in a word or two.
-    fn describe(&self) -> String {
+    pub fn describe(&self) -> String {
         match self {
             Self::Within(stats) if stats.exact() => "exact".to_owned(),
             Self::Within(stats) => format!("within tolerance ({stats})"),
@@ -404,10 +444,23 @@ impl Found {
 }
 
 /// A frame the library decoded, and how its samples lie.
-struct Frame {
-    data: Vec<u8>,
+pub struct Frame {
+    /// Its bytes.
+    pub data: Vec<u8>,
     layout: Layout,
     len: u64,
+}
+
+impl Frame {
+    /// `frame`, if its description says how its samples lie.
+    pub fn of(frame: ImageFrame<'_>) -> Option<Self> {
+        let (layout, len) = Layout::of(frame.description())?;
+        Some(Self {
+            data: frame.into_data().into_owned(),
+            layout,
+            len,
+        })
+    }
 }
 
 /// Compares the frames `ours` with the bytes a peer decoded to, `theirs`: every frame, as long as
@@ -519,13 +572,9 @@ fn decode(
         let frame = frames
             .get(index)
             .map_err(|error| format!("frame {index}: {error}"))?;
-        let (layout, len) = Layout::of(frame.description())
-            .ok_or_else(|| format!("frame {index} has no layout of samples"))?;
-        decoded.push(Frame {
-            data: frame.into_data().into_owned(),
-            layout,
-            len,
-        });
+        let frame =
+            Frame::of(frame).ok_or_else(|| format!("frame {index} has no layout of samples"))?;
+        decoded.push(frame);
     }
     Ok(decoded)
 }
@@ -589,13 +638,12 @@ pub fn run(
     let stem = &entry.sha256[..entry.sha256.len().min(16)];
     let ours = &ours;
     let (dcmtk, gdcm) = std::thread::scope(|scope| {
-        let dcmtk = syntax
-            .dcmtk
-            .as_ref()
-            .map(|tool| scope.spawn(move || via_dcmtk(peers, tool, path, stem, ours, tolerance)));
+        let dcmtk = syntax.dcmtk.as_ref().map(|tool| {
+            scope.spawn(move || via_dcmtk(&peers.dcmtk, tool, path, stem, ours, tolerance))
+        });
         let gdcm = syntax
             .gdcm
-            .then(|| scope.spawn(move || via_gdcm(peers, path, stem, ours, tolerance)));
+            .then(|| scope.spawn(move || via_gdcm(&peers.gdcm, path, stem, ours, tolerance)));
         (
             dcmtk.map(|handle| handle.join().unwrap_or_else(|_| panic_found())),
             gdcm.map(|handle| handle.join().unwrap_or_else(|_| panic_found())),
@@ -728,19 +776,19 @@ fn why(stderr: &[u8], status: &std::process::ExitStatus) -> String {
 }
 
 /// DCMTK's decoder of `tool`, over `path`, against `ours`.
-fn via_dcmtk(
-    peers: &Peers,
+pub fn via_dcmtk(
+    dcmtk: &Dcmtk,
     tool: &DcmtkTool,
     path: &Path,
     stem: &str,
     ours: &[Frame],
     tolerance: &Tolerance,
 ) -> Found {
-    if let Err(error) = std::fs::create_dir_all(&peers.work) {
-        return Found::Layout(format!("{}: {error}", peers.work.display()));
+    if let Err(error) = std::fs::create_dir_all(&dcmtk.work) {
+        return Found::Layout(format!("{}: {error}", dcmtk.work.display()));
     }
-    let output = peers.work.join(format!("{stem}-dcmtk.dcm"));
-    let program = interop::beside_dcmdump(&peers.dcmdump, tool.program);
+    let output = dcmtk.work.join(format!("{stem}-dcmtk.dcm"));
+    let program = interop::beside_dcmdump(&dcmtk.dcmdump, tool.program);
     let ran = Command::new(&program)
         .args(tool.args)
         .arg(path)
@@ -786,25 +834,25 @@ fn dcmtk_frames(bytes: &[u8], ours: &[Frame], tolerance: &Tolerance) -> Found {
 }
 
 /// GDCM's decoding of `path`, with `gdcm_decode.py`, against `ours`.
-fn via_gdcm(
-    peers: &Peers,
+pub fn via_gdcm(
+    gdcm: &Gdcm,
     path: &Path,
     stem: &str,
     ours: &[Frame],
     tolerance: &Tolerance,
 ) -> Found {
-    if let Err(error) = std::fs::create_dir_all(&peers.work) {
-        return Found::Layout(format!("{}: {error}", peers.work.display()));
+    if let Err(error) = std::fs::create_dir_all(&gdcm.work) {
+        return Found::Layout(format!("{}: {error}", gdcm.work.display()));
     }
-    let output = peers.work.join(format!("{stem}-gdcm.raw"));
-    let ran = Command::new(&peers.python)
+    let output = gdcm.work.join(format!("{stem}-gdcm.raw"));
+    let ran = Command::new(&gdcm.python)
         .arg("-I")
-        .arg(&peers.script)
+        .arg(&gdcm.script)
         .arg(path)
         .arg(&output)
         .output();
     let found = match ran {
-        Err(error) => Found::Layout(format!("cannot run {}: {error}", peers.python)),
+        Err(error) => Found::Layout(format!("cannot run {}: {error}", gdcm.python)),
         Ok(ran) if !ran.status.success() => Found::Refused(why(&ran.stderr, &ran.status)),
         Ok(ran) => match std::fs::read(&output) {
             Err(error) => Found::Layout(format!("{}: {error}", output.display())),

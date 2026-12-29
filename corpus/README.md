@@ -130,7 +130,8 @@ was found by. The checks are `parse` (the parse expectation, the transfer syntax
 `recover` (recovering reads of damaged copies), `edit`, `deid`, `fileset`, `pixels` (the pixel
 descriptions, the native frames and the decoded ones), `render` (the [grayscale frames as
 pictures](#rendered-frames)), `decoded` (with `--interop`, the decoded
-frames against DCMTK's and GDCM's), `refragment` (the [frames without an offset
+frames against DCMTK's and GDCM's), `encoded` (the [images encoded as JPEG
+Baseline](#encoded-frames)), `refragment` (the [frames without an offset
 table](#frames-without-an-offset-table), of the public corpus only), `json` (the DICOM JSON Model
 trip and its `expect.json`), `roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump --raw`, and with `--parity` the listing
 against `dcmdump`), `dcm2json` (with `--parity`) and `dciodvfy` (with `--dciodvfy`). A run of fewer
@@ -516,6 +517,33 @@ and skipped.
 The output says how many images were shown by a window, a VOI LUT, their values or their full range,
 and a run over the whole corpus fails where one of the four was met by no image. `--report` prints a
 line per file, `RENDER <id>`, with what the renderer reported.
+
+## Encoded frames
+
+Every native image that JPEG Baseline can hold, unsigned samples of 8 bits in grayscale, RGB or YCbCr,
+icons in sequences included, is encoded with `dcmkit::codecs::JpegBaselineEncoder` (REQ-CODEC-0006,
+`harness/src/encoded.rs`): its first frame, the one in the middle and the last, color as each
+`JpegColor`. Two things are checked:
+
+- **Against the original**, in every run, at the qualities 90 (the default) and 100. The bound is what
+  the format permits, not a number that was seen: quantization by an element Q of the table changes a
+  coefficient by at most Q/2, and the transform is orthonormal, so the squares of the errors in a
+  block of 8 by 8 samples add up to at most ΣQ²/4, and the decoder rounds each sample by 1/2 more,
+  shared chrominance twice, after the inverse transform and after the interpolation; the conversion
+  from RGB rounds by 1/2 before. Where the chrominance is shared, the original is brought to
+  the lower resolution and back, in floating-point numbers and apart from the library, and the sum
+  counts 2.5 times for each direction, by the weights of the interpolation. Each block has to be
+  within it, by the tables in the codestream, which at the quality 100 must be all 1. The largest
+  errors seen are 70% of the bound at 90 and 48% at 100.
+- **Against DCMTK and GDCM**, with `--interop`, at the quality 90, for the file's own image: each
+  encoded frame is written as a Secondary Capture image, and what `dcmdjpeg` and GDCM decode must be
+  within `[decoded_tolerance.JPEGBaseline8Bit]` of what the library decodes, as for the [decoded
+  frames](#decoded-frames). Either peer is used without the other; one that is missing is named, and
+  fails the run where `CI` is set.
+
+The output has a line for each kind of image, with the ratios, the largest part of the bound and the
+largest differences from the peers; `--report` prints one per file, `ENCODED <id>`. A run over the
+whole corpus that encodes no image as one of the four kinds fails.
 
 ## Frames without an offset table
 
