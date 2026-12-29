@@ -468,9 +468,9 @@ fn an_attribute_of_many_values_is_cleaned_value_by_value() {
 }
 
 /// Gives every value the same dummy.
-struct Same(&'static str);
+struct Same<'a>(&'a str);
 
-impl Mapping for Same {
+impl Mapping for Same<'_> {
     fn uid(&mut self, _: &str) -> Result<Uid, MappingError> {
         Uid::generate().map_err(MappingError::new)
     }
@@ -487,7 +487,7 @@ impl Mapping for Same {
 #[test]
 fn dummies_fit_up_to_the_last_byte() {
     let tag = tags::FRAME_LABEL_VECTOR;
-    let count = |dummy: &'static str, count: usize| {
+    let count = |dummy: &str, count: usize| {
         let mut set = Dataset::new();
         set.set_str(tags::SPECIFIC_CHARACTER_SET, "ISO_IR 100")
             .unwrap();
@@ -499,11 +499,20 @@ fn dummies_fit_up_to_the_last_byte() {
         let left = set.get(tag).unwrap().value_bytes().unwrap();
         (left.split(|&b| b == b'\\').count(), left.len())
     };
-    // 13107 values of 4 bytes and 13106 delimiters.
-    assert_eq!(count("DEID", 13_107), (13_107, 65_534));
-    assert_eq!(count("DEID", 13_108), (1, 4));
+    // `most` dummies of `width` bytes and `most - 1` delimiters fill the 65534 bytes of a value,
+    // when `(width + 1) * most` is 65535: 13107 of 4 bytes. Under Miri, where a value takes a tenth
+    // of a second, 3855 of 16 (the most an SH value has), and two of the three cases, each of
+    // which has them all: that they fit as encoded, and that one more is one dummy.
+    let (width, most) = if cfg!(miri) { (16, 3_855) } else { (4, 13_107) };
+    assert_eq!((width + 1) * most, 65_535);
+    let plain = "D".repeat(width);
     // Of one byte each in Latin-1, of two in UTF-8.
-    assert_eq!(count("\u{e4}\u{f6}\u{fc}\u{e9}", 13_107), (13_107, 65_534));
+    let umlauts = "\u{e4}".repeat(width);
+    assert_eq!(count(&umlauts, most), (most, 65_534));
+    assert_eq!(count(&plain, most + 1), (1, width));
+    if !cfg!(miri) {
+        assert_eq!(count(&plain, most), (most, 65_534));
+    }
 }
 
 /// Dummies longer than the labels they replace must not make a value Explicit VR cannot hold.

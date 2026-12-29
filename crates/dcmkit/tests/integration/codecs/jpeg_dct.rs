@@ -481,7 +481,10 @@ fn a_codestream_cut_off_anywhere_has_the_blocks_up_to_there() {
         let expected = decoded(&set, &stream);
         assert!(samples(&expected, cell).iter().all(|sample| *sample != 0));
         let mut last = expected.len();
-        for len in 0..stream.len() {
+        // Under Miri every 7th length and the last three: each cut is a decode or two, and what is checked of one
+        // does not depend on the others but for the count of missing bytes, which only falls.
+        let stride = if cfg!(miri) { 7 } else { 1 };
+        for len in (0..stream.len()).filter(|len| len % stride == 0 || *len + 3 > stream.len()) {
             let cut = &stream[..len];
             // The last blocks of an MCU can be beyond the image, and the last bits be missing.
             if let Ok((data, _, found)) = decode(&set, cut) {
