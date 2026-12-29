@@ -114,6 +114,22 @@ fn lut(descriptor: [i32; 3], entries: &[u16]) -> Dataset<'static> {
     lut_as(vr, descriptor, words(entries))
 }
 
+/// Whether two renderings with `applied` have the same grays. Under Miri, which varies `exp` by a
+/// few ULP on purpose, those of a sigmoid may differ by 1: where it is at one half (a width so
+/// large that every value is at the center, say) a gray is 127 or 128 by chance.
+fn same_grays(applied: &Applied, one: &[u8], other: &[u8]) -> bool {
+    let sigmoid = cfg!(miri)
+        && applied
+            .voi()
+            .and_then(AppliedVoi::window)
+            .is_some_and(|window| window.function() == VoiLutFunction::Sigmoid);
+    if sigmoid {
+        one.len() == other.len() && one.iter().zip(other).all(|(a, b)| a.abs_diff(*b) <= 1)
+    } else {
+        one == other
+    }
+}
+
 fn render_frame(set: &Dataset<'_>, index: usize, voi: &Voi) -> Result<Rendered, RenderError> {
     let codecs = CodecRegistry::new();
     let frames = ImageFrames::of(set, uids::EXPLICIT_VR_LITTLE_ENDIAN, &codecs).unwrap();
@@ -125,27 +141,12 @@ fn render_frame(set: &Dataset<'_>, index: usize, voi: &Voi) -> Result<Rendered, 
     let mut pixels = vec![77; frame.samples().unwrap().sample_count()];
     match (&result, renderer.render_to(&frame, voi, &mut pixels)) {
         (Ok(picture), Ok(applied)) => {
-            // Miri varies `exp` by a few ULP on purpose, and where a sigmoid is at one half (a
-            // width so large that every value is at the center, say) a gray can be 127 or 128 by
-            // chance: under Miri a gray of a sigmoid may differ by 1 between two calls. What was
-            // applied is the same.
-            let sigmoid = cfg!(miri)
-                && applied
-                    .voi()
-                    .and_then(AppliedVoi::window)
-                    .is_some_and(|window| window.function() == VoiLutFunction::Sigmoid);
-            if sigmoid {
-                assert_eq!(picture.applied(), &applied);
-                assert_eq!(picture.pixels().len(), pixels.len());
-                for (one, other) in picture.pixels().iter().zip(&pixels) {
-                    assert!(one.abs_diff(*other) <= 1, "{one} and {other}");
-                }
-            } else {
-                assert_eq!(
-                    (picture.pixels(), picture.applied()),
-                    (&pixels[..], &applied)
-                );
-            }
+            assert_eq!(picture.applied(), &applied);
+            assert!(
+                same_grays(&applied, picture.pixels(), &pixels),
+                "{:?} and {pixels:?}",
+                picture.pixels()
+            );
             assert_eq!(renderer.rendered_len(&frame), Ok(pixels.len()));
             assert_eq!(picture.format(), PixelFormat::Gray8);
             assert_eq!(picture.rows(), frame.description().rows());
@@ -2078,7 +2079,10 @@ proptest! {
                     // The window it says it applied is what it applied.
                     if let Some(window) = rendered.applied().voi().and_then(AppliedVoi::window) {
                         let again = render_frame(&set, index, &Voi::Window(window)).unwrap();
-                        prop_assert_eq!(rendered.pixels(), again.pixels());
+                        prop_assert!(
+                            same_grays(rendered.applied(), rendered.pixels(), again.pixels()),
+                            "{:?} and {:?}", rendered.pixels(), again.pixels()
+                        );
                     }
                 }
                 Err(
