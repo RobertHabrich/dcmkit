@@ -853,6 +853,37 @@ make the renderer with `Renderer::open` and the source, since lookup tables can 
 The Presentation LUT Shape that some images have is not looked at, nor are presentation states,
 overlays, masks and shutters.
 
+## Rendering from the command line
+
+`dcmkit render` writes one frame of a file as a PNG picture, rendered as above: 8-bit grayscale for
+a grayscale image, 8-bit RGB for a color one, compressed pixel data decoded first.
+
+```sh
+dcmkit render image.dcm image.png
+dcmkit render --frame 12 --file-window 2 series.dcm slice.png
+dcmkit render --window 40,400 ct.dcm soft-tissue.png
+dcmkit render --values --max-size 64M big.dcm big.png
+```
+
+Frames, windows and VOI LUTs of the file are numbered from 1, as in DICOM: `--frame N` (the first
+by default), `--file-window N` for the Nth value of Window Center and Window Width, and
+`--file-voi-lut N` for the Nth item of the VOI LUT Sequence. `--window CENTER,WIDTH[,FUNCTION]`
+gives a window of your own (`LINEAR`, `LINEAR_EXACT` or `SIGMOID`), `--values` shows from the
+lowest value of the frame to its highest, and `--full-range` all the values the image can have.
+At most one of the five; without one, the file's first window or VOI LUT, or else what shows the
+frame best, as `Voi::Default` does. A color image has no VOI LUT step: the option is reported as a
+warning, and the picture is written all the same.
+
+Both file names are required, and an existing output is overwritten, but only once the picture is
+rendered and encoded; `-` is a file name, not standard output. `--max-size` limits the rendered
+picture in bytes of pixels (256M by default; a number with the suffix K, M or G), not the memory
+of the command in all. An output that is the input file is refused. What the file
+contradicts itself on, and what the library tells of the picture (`Applied::issues`), is written to
+standard error as `dcmkit render: warning: ...`, with exit status 0. Exit status 1 is for a file
+that cannot be read or a picture that cannot be written, and 2 for a usage error and for what
+cannot be rendered: no Pixel Data, a frame, window or VOI LUT the file does not have, a picture over
+the limit. Each says why on standard error.
+
 ## Bounds on hostile input
 
 Reading never panics on malformed input, and checks every length against the input that remains
