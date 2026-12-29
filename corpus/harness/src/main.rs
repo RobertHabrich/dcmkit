@@ -39,6 +39,10 @@
 //!   file, or fails as its `expect.pixels` lists (REQ-CODEC-0001, REQ-CODEC-0002; see `pixels`).
 //!   Every grayscale image among them whose frames the library decodes is rendered for display, its
 //!   first, middle and last frame, without an error (REQ-CODEC-0012; see `render`).
+//!   Every native image of unsigned samples of 8 bits, grayscale or color, is encoded as JPEG
+//!   Baseline, and what the library decodes of it must be as near to the original as the
+//!   quantization permits, and under `--interop` within the tolerance of what DCMTK's `dcmdjpeg` and
+//!   GDCM decode (REQ-CODEC-0006; see `encoded`).
 //!   Every multi-frame image in a transfer syntax whose codestreams the library knows by their start
 //!   is cut into several fragments per frame without an offset table, and must give its compressed
 //!   frames back (REQ-CODEC-0004; see `refragment`), from which DCMTK's `dcmdjpeg` and `dcmdjpls`
@@ -90,6 +94,7 @@ mod check;
 mod dciodvfy;
 mod deid;
 mod edit;
+mod encoded;
 mod fetch;
 mod fileset;
 mod interop;
@@ -232,7 +237,7 @@ impl Cli {
 }
 
 /// The checks `--only` selects among.
-pub const CHECKS: [&str; 16] = [
+pub const CHECKS: [&str; 17] = [
     "parse",
     "recover",
     "edit",
@@ -241,6 +246,7 @@ pub const CHECKS: [&str; 16] = [
     "pixels",
     "render",
     "decoded",
+    "encoded",
     "refragment",
     "json",
     "roundtrip",
@@ -415,6 +421,7 @@ fn main() -> ExitCode {
                             .map_or_else(|| root.join("target").join("interop"), PathBuf::from),
                     ),
                     peers: pixel_parity::Peers::find(&tools, &root),
+                    encoded_peers: encoded::Peers::find(&tools, &root, &manifest.decoded_tolerance),
                     refragment_peers: refragment::Peers::find(&tools, &root),
                     tolerances: manifest.decoded_tolerance.clone(),
                     expected: manifest.decoded.clone(),
@@ -541,6 +548,8 @@ struct Interop {
     tools: interop::Tools,
     /// The decoders the decoded frames are compared with (`pixel_parity`), or what is missing.
     peers: Result<pixel_parity::Peers, String>,
+    /// What decodes the images encoded (`encoded`), as far as it is there.
+    encoded_peers: encoded::Peers,
     /// What reads the images cut into more fragments (`refragment`), or what is missing.
     refragment_peers: Result<refragment::Peers, String>,
     /// `[decoded_tolerance]` of the manifest.
@@ -561,6 +570,7 @@ pub struct State {
     pixels: pixels::Tally,
     rendered: render::Tally,
     decoded_frames: pixel_parity::Tally,
+    encoded: encoded::Findings,
     refragmented: refragment::Tally,
     decoded: DecodedTally,
     dcm2json: Dcm2jsonTally,
@@ -604,6 +614,7 @@ impl Default for State {
             pixels: pixels::Tally::default(),
             rendered: render::Tally::default(),
             decoded_frames: pixel_parity::Tally::default(),
+            encoded: encoded::Findings::default(),
             refragmented: refragment::Tally::default(),
             decoded: DecodedTally::default(),
             dcm2json: Dcm2jsonTally::default(),
@@ -784,6 +795,21 @@ pub fn check_entry(
             problems.extend(findings.problems.iter().cloned());
         }
         state.step("decoded frames", &problems, &mut mark, || {
+            Some(findings.describe())
+        });
+    }
+    if let Outcome::Parsed(file) = &outcome
+        && checks.has("encoded")
+    {
+        let interop = options.interop.as_ref();
+        let findings = encoded::run(entry, file, interop.map(|interop| &interop.encoded_peers));
+        state.encoded.count(&findings);
+        if options.report {
+            lines.push(format!("ENCODED\t{}\t{}", entry.id, findings.describe()));
+        } else {
+            problems.extend(findings.problems.iter().cloned());
+        }
+        state.step("encoded frames", &problems, &mut mark, || {
             Some(findings.describe())
         });
     }
@@ -974,6 +1000,22 @@ fn test(
             println!("decoded frames: skipped, as {missing}");
         }
     }
+    if checks.has("encoded")
+        && let Some(interop) = &options.interop
+    {
+        for missing in interop.encoded_peers.missing() {
+            if std::env::var_os("CI").is_some() {
+                failures.push((
+                    "encoded frames".into(),
+                    vec![format!(
+                        "the reference decoders are required here: {missing}"
+                    )],
+                ));
+            } else {
+                println!("encoded frames: a peer is skipped, as {missing}");
+            }
+        }
+    }
     if checks.has("refragment")
         && let Some(Interop {
             refragment_peers: Err(missing),
@@ -1047,6 +1089,9 @@ fn test(
         if matches!(&options.interop, Some(Interop { peers: Ok(_), .. })) && compares_decoded {
             state.decoded_frames.print();
         }
+        if checks.has("encoded") {
+            state.encoded.print();
+        }
         if checks.has("refragment") {
             state.refragmented.print();
         }
@@ -1087,6 +1132,10 @@ fn test(
         let vacuous = state.rendered.vacuous();
         if !vacuous.is_empty() {
             failures.push(("rendered frames".into(), vacuous));
+        }
+        let vacuous = state.encoded.vacuous();
+        if !vacuous.is_empty() {
+            failures.push(("encoded frames".into(), vacuous));
         }
         let peers = matches!(
             &options.interop,
