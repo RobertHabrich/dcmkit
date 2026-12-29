@@ -199,6 +199,105 @@ syntax but Explicit VR Little Endian, which is its own (PS3.10 §8.6), a sequenc
 not carry, and values left unread. A DICOMDIR's record offsets are written anew, as `write_file`
 writes them.
 
+## Compressing a frame as JPEG Baseline
+
+`CodecRegistry::encode` compresses one native frame. For JPEG Baseline, a lossy compression of 8-bit
+grayscale and color images, every registry has a `JpegBaselineEncoder` of the quality 90. For another
+quality or color, register your own. The result describes the frame as it is encoded now, so take the
+attributes of the pixel data from it:
+
+```rust
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::object::{DataElement, Dataset, EncapsulatedPixelData};
+use dcmkit::codecs::{
+    CodecRegistry, Compression, JpegBaselineEncoder, JpegColor, PixelDescription,
+    PlanarConfiguration,
+};
+use dcmkit::core::Uid;
+
+# let mut dataset = Dataset::new();
+# for (tag, value) in [
+#     (tags::SAMPLES_PER_PIXEL, 3),
+#     (tags::PLANAR_CONFIGURATION, 1),
+#     (tags::ROWS, 32),
+#     (tags::COLUMNS, 32),
+#     (tags::BITS_ALLOCATED, 8),
+#     (tags::BITS_STORED, 8),
+#     (tags::HIGH_BIT, 7),
+#     (tags::PIXEL_REPRESENTATION, 0),
+# ] {
+#     dataset.set_u16s(tag, &[value])?;
+# }
+# dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, "RGB")?;
+# dataset.set_strs(tags::IMAGE_TYPE, &["ORIGINAL", "PRIMARY"])?;
+# dataset.set_uid(tags::SOP_INSTANCE_UID, "1.2.3.4")?;
+# dataset.set_str(tags::LOSSY_IMAGE_COMPRESSION, "01")?;
+# dataset.set_strs(tags::LOSSY_IMAGE_COMPRESSION_METHOD, &["ISO_14495_1"])?;
+# dataset.set_decimals(tags::LOSSY_IMAGE_COMPRESSION_RATIO, &[4.0])?;
+# let frame = [[180; 1024], [90; 1024], [60; 1024]].concat();
+let encoder = JpegBaselineEncoder::new().with_quality(80)?.with_color(JpegColor::Ybr420);
+let codecs = CodecRegistry::new().with_encoder(uids::JPEG_BASELINE8_BIT, encoder);
+
+let description = PixelDescription::of(&dataset)?;
+let encoded = codecs.encode(uids::JPEG_BASELINE8_BIT, &frame, &description)?;
+
+let now = encoded.description();
+dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, now.photometric_interpretation().as_str())?;
+dataset.set_u16s(tags::BITS_ALLOCATED, &[now.bits_allocated()])?;
+dataset.set_u16s(tags::BITS_STORED, &[now.bits_stored()])?;
+dataset.set_u16s(tags::HIGH_BIT, &[now.high_bit()])?;
+if let Some(order) = now.planar_configuration() {
+    let by_plane = order == PlanarConfiguration::ColorByPlane;
+    dataset.set_u16s(tags::PLANAR_CONFIGURATION, &[u16::from(by_plane)])?;
+}
+
+// Lossy: another image than the one it was made from.
+if let Compression::Lossy { method } = encoded.compression() {
+    let values = |tag| match dataset.get(tag) {
+        Some(element) => element.strings(),
+        None => Ok(vec![]),
+    };
+    let mut image_type = values(tags::IMAGE_TYPE)?;
+    if let Some(first) = image_type.first_mut() {
+        *first = "DERIVED".into();
+    }
+    let mut methods = values(tags::LOSSY_IMAGE_COMPRESSION_METHOD)?;
+    methods.push(method.clone());
+    let mut ratios = match dataset.get(tags::LOSSY_IMAGE_COMPRESSION_RATIO) {
+        Some(element) => element.decimals()?,
+        None => vec![],
+    };
+    ratios.push(encoded.ratio());
+
+    let image_type: Vec<String> = image_type.into_iter().map(Into::into).collect();
+    let methods: Vec<String> = methods.into_iter().map(Into::into).collect();
+    dataset.set_strs(tags::IMAGE_TYPE, &image_type)?;
+    dataset.set_uid(tags::SOP_INSTANCE_UID, Uid::generate()?.as_str())?;
+    dataset.set_str(tags::LOSSY_IMAGE_COMPRESSION, "01")?;
+    dataset.set_strs(tags::LOSSY_IMAGE_COMPRESSION_METHOD, &methods)?;
+    dataset.set_decimals(tags::LOSSY_IMAGE_COMPRESSION_RATIO, &ratios)?;
+}
+let pixels = EncapsulatedPixelData::new(vec![], encoded.into_fragments());
+dataset.insert(DataElement::encapsulated_pixel_data(pixels));
+# let strings = |tag| dataset.get(tag).unwrap().strings();
+# assert_eq!(strings(tags::PHOTOMETRIC_INTERPRETATION)?, ["YBR_FULL_422"]);
+# assert_eq!(dataset.get(tags::PLANAR_CONFIGURATION).unwrap().as_u16s()?[..], [0]);
+# assert_eq!(strings(tags::IMAGE_TYPE)?, ["DERIVED", "PRIMARY"]);
+# assert_ne!(strings(tags::SOP_INSTANCE_UID)?, ["1.2.3.4"]);
+# assert_eq!(strings(tags::LOSSY_IMAGE_COMPRESSION_METHOD)?, ["ISO_14495_1", "ISO_10918_1"]);
+# assert_eq!(dataset.get(tags::LOSSY_IMAGE_COMPRESSION_RATIO).unwrap().decimals()?.len(), 2);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+An image compressed with loss is another image than the one it was made from, and says so for good
+(PS3.3 §C.7.6.1.1.5): value 1 of Image Type is `DERIVED`, the SOP Instance UID is a new one, and Lossy
+Image Compression Method and Ratio have a value for each lossy compression, the last for this one. The
+two go together value by value, so an image that lacks one of them for an earlier compression needs it
+added first. An image that has no Image Type yet needs one, with its value 2 as well.
+
+`JpegColor::Rgb` keeps the color best. PS3.5 §8.2.1 does not permit YCbCr with chrominance for every
+pixel in this transfer syntax, so there is no setting for it.
+
 ## Editing a file without rewriting it
 
 `edit_file` replaces, removes or inserts elements, at any depth, and leaves every other byte as
