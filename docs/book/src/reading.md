@@ -661,10 +661,11 @@ and decode again.
 
 ## Showing an image
 
-`Renderer` turns a grayscale frame into the 8-bit picture a screen shows, 0 black and 255 white, by
-the steps of PS3.4 §N.2.1: the Modality LUT or rescale, then a window or VOI LUT, then the inversion
-that `MONOCHROME1` asks for. Make one per image and keep it. It holds what it needs of the data set,
-the windows of every frame of a multi-frame image included.
+`Renderer` turns a frame into the 8-bit picture a screen shows. Make one per image and keep it. It
+holds what it needs of the data set, the windows of every frame of a multi-frame image included.
+
+A grayscale frame is one byte per pixel, 0 black and 255 white, by the steps of PS3.4 §N.2.1: the
+Modality LUT or rescale, then a window or VOI LUT, then the inversion that `MONOCHROME1` asks for.
 
 ```rust
 # use dcmkit::core::Vr;
@@ -742,6 +743,68 @@ same value is a threshold, which makes the others black and white.
 A pixel with the Pixel Padding Value, or in the Pixel Padding Range, is black, in `MONOCHROME1` too,
 and does not count among the values.
 
+A color frame is three bytes per pixel, red, green and blue. The same call renders it, and the
+`format` of the picture tells which of the two it is:
+
+```rust
+# use dcmkit::core::Vr;
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::object::{DataElement, Dataset};
+# let mut dataset = Dataset::new();
+# for (tag, value) in [
+#     (tags::SAMPLES_PER_PIXEL, 1),
+#     (tags::ROWS, 1),
+#     (tags::COLUMNS, 2),
+#     (tags::BITS_ALLOCATED, 8),
+#     (tags::BITS_STORED, 8),
+#     (tags::HIGH_BIT, 7),
+#     (tags::PIXEL_REPRESENTATION, 0),
+# ] {
+#     dataset.set_u16s(tag, &[value])?;
+# }
+# dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, "PALETTE COLOR")?;
+# for (descriptor, data, entries) in [
+#     (
+#         tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+#         tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+#         [0, 0xFFFF_u16],
+#     ),
+#     (
+#         tags::GREEN_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+#         tags::GREEN_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+#         [0, 0x8080],
+#     ),
+#     (
+#         tags::BLUE_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+#         tags::BLUE_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+#         [0x4040, 0],
+#     ),
+# ] {
+#     dataset.set_u16s(descriptor, &[2, 0, 16])?;
+#     let entries = entries.map(u16::to_le_bytes).concat();
+#     dataset.insert(DataElement::bytes(data, Vr::Ow, entries));
+# }
+# dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, vec![0, 1]));
+# let syntax = uids::EXPLICIT_VR_LITTLE_ENDIAN;
+use dcmkit::codecs::{CodecRegistry, ImageFrames, PixelFormat, Renderer, Voi};
+
+// An image with a palette: dark blue, and orange.
+let codecs = CodecRegistry::new();
+let frame = ImageFrames::of(&dataset, syntax, &codecs)?.get(0)?;
+let picture = Renderer::of(&dataset).render(&frame, &Voi::Default)?;
+assert_eq!(picture.format(), PixelFormat::Rgb8);
+assert_eq!(picture.pixels(), [0, 0, 64, 255, 128, 0]);
+assert!(picture.applied().voi().is_none());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`PALETTE COLOR` goes through the lookup tables of the data set, `YBR_FULL` and `YBR_FULL_422` are
+converted to RGB, and samples of more than 8 bits are scaled from the range of Bits Stored. Windows
+have no meaning for color, so a `Voi` has no effect on it, whichever it is, and `windows` lists
+none: a viewer can pass what the user has set last without looking at the kind of the image. ICC
+profiles, alpha tables and Supplemental Palettes are not applied, and segmented palettes are not
+read.
+
 A file whose attributes contradict each other is still shown, and the result says what was done:
 
 ```rust
@@ -782,10 +845,10 @@ for issue in applied.issues() {
 ```
 
 An error is for what cannot be done: a window number that the data set does not have, a buffer of
-another length than `rendered_len`, or a frame of color, which is not rendered yet; `to_rgb`
-converts one in YCbCr. If the data set was read with values left unread, make the renderer with
-`Renderer::open` and the source, since a lookup table can be among them. `Renderer::of` gives an
-error for a frame that takes one of them.
+another length than `rendered_len`, a `PALETTE COLOR` image without its lookup tables, or a kind of
+frame that is not shown, such as one in `CMYK`. If the data set was read with values left unread,
+make the renderer with `Renderer::open` and the source, since lookup tables can be among them.
+`Renderer::of` gives an error for a frame that takes one of them.
 
 The Presentation LUT Shape that some images have is not looked at, nor are presentation states,
 overlays, masks and shutters.
