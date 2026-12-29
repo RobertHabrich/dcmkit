@@ -1,7 +1,7 @@
-//! Rendering a grayscale frame for display (REQ-CODEC-0012) into a buffer that is used again, with
+//! Rendering a frame for display (REQ-CODEC-0012) into a buffer that is used again, with
 //! a window that is another one each time, as while a user drags it: a slice of CT, a radiograph, a
 //! frame of 8 bits, and one of floating-point samples, for which there is no table. Then what it
-//! takes to show a frame without a window, and to read the attributes of an image.
+//! takes to show a frame without a window, one of color, and to read the attributes of an image.
 //!
 //! Run with `cargo bench -p dcmkit --bench render`. Under `cargo test`, which runs each benchmark
 //! once, as a test, the frames have a hundredth of the pixels.
@@ -71,6 +71,52 @@ fn floats(side: u16) -> Dataset<'static> {
         .flat_map(|value| (value as f32 + 0.25).to_le_bytes())
         .collect();
     set.insert(DataElement::bytes(tags::FLOAT_PIXEL_DATA, Vr::Of, bytes));
+    set
+}
+
+/// A frame of color, color-by-pixel, or of an index into palettes of 256 entries of 16 bits.
+fn color(side: u16, term: &str, bits: u16) -> Dataset<'static> {
+    let palette = term == "PALETTE COLOR";
+    let samples = if palette { 1 } else { 3 };
+    let mut set = integers(side, (bits, bits));
+    set.set_u16s(tags::SAMPLES_PER_PIXEL, &[samples])
+        .expect("a US");
+    set.set_u16s(tags::PLANAR_CONFIGURATION, &[0])
+        .expect("a US");
+    set.set_str(tags::PHOTOMETRIC_INTERPRETATION, term)
+        .expect("a CS");
+    let one = set.remove(tags::PIXEL_DATA).expect("pixel data");
+    let bytes = one.value_bytes().expect("bytes");
+    // Three times those of one sample per pixel.
+    let bytes = bytes.repeat(samples.into());
+    set.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, bytes));
+    if palette {
+        for (descriptor, data, factor) in [
+            (
+                tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+                tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+                0x0101_u16,
+            ),
+            (
+                tags::GREEN_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+                tags::GREEN_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+                0x0303,
+            ),
+            (
+                tags::BLUE_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+                tags::BLUE_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+                0x0505,
+            ),
+        ] {
+            set.set_u16s(descriptor, &[256, 0, 16]).expect("a US");
+            let entries = (0..256_u16).flat_map(|at| at.wrapping_mul(factor).to_le_bytes());
+            set.insert(DataElement::bytes(
+                data,
+                Vr::Ow,
+                entries.collect::<Vec<u8>>(),
+            ));
+        }
+    }
     set
 }
 
@@ -144,6 +190,26 @@ fn benches(criterion: &mut Criterion) {
             bencher.iter(|| {
                 renderer
                     .render_to(&frame, &Voi::Values, black_box(&mut pixels))
+                    .expect("renders")
+            });
+        });
+    }
+    for (name, term, bits) in [
+        ("1024x1024, PALETTE COLOR, 8 bits", "PALETTE COLOR", 8),
+        ("1024x1024, PALETTE COLOR, 16 bits", "PALETTE COLOR", 16),
+        ("1024x1024, RGB, 8 bits", "RGB", 8),
+        ("1024x1024, RGB, 16 bits", "RGB", 16),
+        ("1024x1024, YBR_FULL, 8 bits", "YBR_FULL", 8),
+    ] {
+        let set = color(1024 / part, term, bits);
+        let renderer = Renderer::of(&set);
+        let frame = frame(&set);
+        let mut pixels = vec![0; renderer.rendered_len(&frame).expect("color")];
+        group.throughput(Throughput::Elements(pixels.len() as u64 / 3));
+        group.bench_function(name, |bencher| {
+            bencher.iter(|| {
+                renderer
+                    .render_to(&frame, &Voi::Default, black_box(&mut pixels))
                     .expect("renders")
             });
         });
