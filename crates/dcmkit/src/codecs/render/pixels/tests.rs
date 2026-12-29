@@ -2,7 +2,7 @@ use dcmkit_test_support::proptest_config;
 use proptest::prelude::*;
 use proptest::sample::select;
 
-use super::{Display, Input, Modality, Pipeline, Table, show_each, show_with};
+use super::{Display, Input, Modality, Pipeline, Table, power_of_two, show_each, show_with};
 use crate::codecs::render::attributes::{Attributes, Padding};
 use crate::codecs::render::lut::{InputSign, Lut};
 use crate::codecs::{FrameSamples, PixelDescription, SampleType, VoiLutFunction, Window};
@@ -120,5 +120,51 @@ fn a_table_is_for_a_frame_with_more_pixels_than_values() {
         let frame = vec![0; pixels * 2];
         let samples = FrameSamples::of(&frame, &description).unwrap();
         assert_eq!(Table::of(&samples).is_some(), expected);
+    }
+}
+
+/// The power of two is the exact one for every exponent an `f64` holds, as the doubling of 1 gives
+/// it; `powi` is not asked under Miri, which varies it on purpose.
+#[test]
+fn a_power_of_two_is_exact() {
+    // Covers: REQ-CODEC-0012
+    let mut doubled = 1.0_f64;
+    for exponent in 0..=1023_u16 {
+        assert_eq!(
+            power_of_two(exponent).to_bits(),
+            doubled.to_bits(),
+            "{exponent}"
+        );
+        // What the library computed before, where it is exact.
+        if !cfg!(miri) {
+            let before = 2_f64.powi(exponent.into());
+            assert_eq!(power_of_two(exponent).to_bits(), before.to_bits());
+        }
+        doubled *= 2.0;
+    }
+    assert_eq!(power_of_two(1024).to_bits(), f64::INFINITY.to_bits());
+    assert_eq!(power_of_two(u16::MAX).to_bits(), f64::INFINITY.to_bits());
+}
+
+/// The range of every Bits Stored of 1 to 64, with and without sign, is that of the integers.
+#[test]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a power of two is exact in an f64"
+)]
+fn the_range_of_every_bits_stored_is_exact() {
+    // Covers: REQ-CODEC-0012
+    let input = Input {
+        padding: padding(0, 0, (SampleType::Unsigned, 8)),
+        modality: Modality::Identity,
+    };
+    let bits = |(low, high): (f64, f64)| (low.to_bits(), high.to_bits());
+    for stored in 1..=64_u16 {
+        let top = (1_u128 << stored) as f64;
+        let range = input.range((SampleType::Unsigned, stored)).unwrap();
+        assert_eq!(bits(range), bits((0.0, top - 1.0)), "{stored}");
+        let half = (1_u128 << (stored - 1)) as f64;
+        let range = input.range((SampleType::Signed, stored)).unwrap();
+        assert_eq!(bits(range), bits((-half, half - 1.0)), "{stored}");
     }
 }
