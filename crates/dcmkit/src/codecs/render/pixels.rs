@@ -73,7 +73,7 @@ impl Input<'_> {
             Modality::Identity => (1.0, 0.0),
             Modality::Rescale { slope, intercept } => (slope, intercept),
         };
-        let power = |exponent: u16| 2_f64.powi(exponent.into());
+        let power = power_of_two;
         let (low, high) = match sample_type {
             SampleType::Unsigned => (0.0, power(bits_stored) - 1.0),
             SampleType::Signed => (-power(bits_stored - 1), power(bits_stored - 1) - 1.0),
@@ -325,6 +325,16 @@ fn each_block<T: Sample>(samples: &FrameSamples<'_>, mut with: impl FnMut(&[T]))
         let (block, _) = block.split_at_mut(BLOCK.min(count - start));
         samples.read_stored(start, block);
         with(block);
+    }
+}
+
+/// `2` to the `exponent`, exactly: the bits of the number, not `powi`, whose precision Rust leaves
+/// open (and Miri varies by a few ULP on purpose). Beyond what an `f64` holds, infinity.
+fn power_of_two(exponent: u16) -> f64 {
+    if exponent > 1023 {
+        f64::INFINITY
+    } else {
+        f64::from_bits((1023 + u64::from(exponent)) << 52)
     }
 }
 
