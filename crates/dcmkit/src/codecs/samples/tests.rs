@@ -223,11 +223,12 @@ fn check(samples: &FrameSamples<'_>, order: PlanarConfiguration, cell: Cell, exp
 
 /// Every Bits Stored and High Bit there is in cells of `allocated` bits, signed and not.
 ///
-/// Miri takes too long for all of them, so there those of up to 16 bits stay whole (the cells of
-/// `u8`, `i8`, `u16` and `i16`), and of the wider ones every 121st goes through, and the cell that
-/// fills the allocated bits, in both signs.
+/// Miri takes too long for all of them, so there those of 8 bits or less stay whole (the cells of
+/// `u8` and `i8`), and of the wider ones every 13th of 16 bits and every 121st of more goes
+/// through, and the cell that fills the allocated bits, in both signs.
 fn cells(allocated: u16) -> impl Iterator<Item = Cell> {
-    let sparse = cfg!(miri) && allocated > 16;
+    let sparse = cfg!(miri) && allocated > 8;
+    let stride = if allocated <= 16 { 13 } else { 121 };
     (1..=allocated.min(64))
         .flat_map(move |stored| (stored - 1..allocated).map(move |high| (stored, high)))
         .flat_map(move |(stored, high)| {
@@ -236,7 +237,7 @@ fn cells(allocated: u16) -> impl Iterator<Item = Cell> {
         .enumerate()
         .filter(move |(at, cell)| {
             !sparse
-                || at % 121 == 0
+                || at % stride == 0
                 || (cell.stored == allocated.min(64) && cell.high == allocated - 1)
         })
         .map(|(_, cell)| cell)
