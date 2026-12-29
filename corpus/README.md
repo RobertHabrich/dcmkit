@@ -553,6 +553,28 @@ The output has a line for each kind of image, with the ratios, the largest part 
 largest differences from the peers; `--report` prints one per file, `ENCODED <id>`. A run over the
 whole corpus that encodes no image as one of the four kinds fails.
 
+### JPEG Lossless
+
+The same images are also encoded with `dcmkit::codecs::JpegLosslessEncoder` as JPEG Lossless, selection
+value 1, `1.2.840.10008.1.2.4.70` (REQ-CODEC-0006, `harness/src/encoded/lossless.rs`), wherever
+PS3.5 Table 8.2.1-2 permits it: grayscale of signed or unsigned samples, and unsigned `PALETTE COLOR`,
+`RGB` and `YBR_FULL`, of 2 to 16 bits stored in cells of 8 or 16. The first frame, the one in the
+middle and the last are encoded. There is no tolerance, as nothing is lost:
+
+- **The library's decoder** must give back every sample of the original, in every run.
+- **DCMTK and GDCM**, with `--interop`, for the file's own image: each frame is written as a Secondary
+  Capture image, with the palette of the original, and what `dcmdjpeg` and GDCM decode must be the
+  same samples. They are compared as numbers (`FrameSamples`), not as bytes: of a signed sample of
+  fewer bits than its cell, the bits above are not the sample (PS3.5 §8.1.1), and DCMTK leaves
+  them as the codestream has them, where GDCM fills them with the sign.
+- **What it cannot hold** (signed color, 32-bit cells, 1 bit stored, floating point) is checked to be
+  refused by the encoder, as a typed `CodecError::Unsupported`, instead of changed. Whether a frame
+  can be held is decided in the harness from the standard.
+
+The output has a line for it, with the frames by kind and the Bits Stored met, the ratios, and how many
+frames each peer decoded exactly. A run over the whole corpus fails if it met no grayscale, color,
+signed samples, samples in a wider cell or of more than 8 bits, nor an image to refuse.
+
 ## Frames without an offset table
 
 Several frames in more fragments than frames and without an offset table are told apart by where the
