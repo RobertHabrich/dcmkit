@@ -136,6 +136,13 @@ Each release names the edition of the DICOM standard its tables are generated fr
   markers of JFIF or Adobe say otherwise than Photometric Interpretation, such as YCbCr for an image
   declared as `RGB`, the attribute is followed and the new `Contradiction::ColorSpace` reports it
   (#690).
+- **codecs:** JPEG Baseline (1.2.840.10008.1.2.4.50) is encoded, by `JpegBaselineEncoder`, which every
+  `CodecRegistry` has with its defaults: the quality 90, and color as YCbCr with chrominance shared by
+  two pixels. `with_quality` takes 1 to 100, and `with_color` a `JpegColor`: `Ybr422`, `Ybr420` for a
+  shorter codestream, or `Rgb` to keep the color best. It takes unsigned samples of 8 Bits Stored in
+  `MONOCHROME1`, `MONOCHROME2`, `RGB`, `YBR_FULL` and `YBR_FULL_422`; any other is a
+  `CodecError::Unsupported`. The result says that it is lossy,
+  by `ISO_10918_1`, and its ratio (#692).
 - **codecs:** `to_rgb` converts the bytes of a `YBR_FULL` or `YBR_FULL_422` frame, native or decoded,
   to RGB, color-by-pixel, by the equations of PS3.3 §C.7.6.3.1.2, for up to 16 bits a sample. It
   returns the `PixelDescription` of the result with it, and an `RGB` frame as it is, without a copy.

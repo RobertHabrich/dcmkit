@@ -13,16 +13,16 @@ use crate::codecs::jpeg::segments::Segments;
 
 /// The place in a block, line by line, of each coefficient in the order of the data (T.81 Figure
 /// A.6).
-const ZIGZAG: [u8; 64] = [
+pub(super) const ZIGZAG: [u8; 64] = [
     0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
     13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
     52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
 ];
 
 /// Of an AC coefficient, no more of the block follow (T.81 §F.1.2.2.1).
-const END_OF_BLOCK: u8 = 0x00;
+pub(super) const END_OF_BLOCK: u8 = 0x00;
 /// 16 coefficients of 0, and another follows.
-const SIXTEEN_ZEROS: u8 = 0xF0;
+pub(super) const SIXTEEN_ZEROS: u8 = 0xF0;
 
 /// The largest DC coefficient before it is dequantized, as the differences make it. Real ones have at
 /// most 15 bits and a sign; damaged differences could add up to any number.

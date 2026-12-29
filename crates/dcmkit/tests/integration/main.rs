@@ -17,6 +17,7 @@ mod codecs {
     mod frame_starts;
     mod image_frames;
     mod jpeg;
+    mod jpeg_baseline_encoder;
     mod jpeg_dct;
     mod jpeg_dct_encoder;
     mod jpeg_encoder;

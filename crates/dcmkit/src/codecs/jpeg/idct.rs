@@ -20,10 +20,10 @@
 //! are as near. A block that has only a mean is exact.
 
 /// The bits after the point of a [`FACTORS`].
-const FRACTION: u32 = 20;
+pub(super) const FRACTION: u32 = 20;
 
 /// √2 cos(j π / 16) for j from 1 to 7.
-const FACTORS: [i64; 7] = [
+pub(super) const FACTORS: [i64; 7] = [
     1_454_417, 1_370_031, 1_232_995, 1_048_576, 823_861, 567_485, 289_301,
 ];
 

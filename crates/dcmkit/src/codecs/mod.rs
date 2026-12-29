@@ -217,7 +217,7 @@ pub use error::{
     PixelDescriptionError, SampleError,
 };
 pub use image::{ImageFrame, ImageFrames};
-pub use jpeg::{JpegDecoder, JpegError};
+pub use jpeg::{JpegBaselineEncoder, JpegColor, JpegDecoder, JpegError};
 pub use native::NativeFrames;
 pub use photometric::PhotometricInterpretation;
 pub use registry::{CodecRegistry, EncodedFrame};

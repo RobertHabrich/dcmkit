@@ -9,8 +9,8 @@ use crate::codecs::decode::{check_native, len};
 use crate::codecs::native::clear_unused_bits;
 use crate::codecs::start::STARTS;
 use crate::codecs::{
-    CodecError, Compression, Decoder, EncapsulatedUncompressed, Encoder, JpegDecoder,
-    PixelDescription, RleLossless,
+    CodecError, Compression, Decoder, EncapsulatedUncompressed, Encoder, JpegBaselineEncoder,
+    JpegDecoder, PixelDescription, RleLossless,
 };
 use crate::dictionary::uids;
 
@@ -23,7 +23,7 @@ use crate::dictionary::uids;
 /// |---|---|---|---|---|
 /// | Encapsulated Uncompressed Explicit VR Little Endian, `1.2.840.10008.1.2.1.98` | [`EncapsulatedUncompressed`] | [`EncapsulatedUncompressed`] | none | not needed |
 /// | RLE Lossless, `1.2.840.10008.1.2.5` | [`RleLossless`] | [`RleLossless`] | none | not needed |
-/// | JPEG Baseline (Process 1), `1.2.840.10008.1.2.4.50` | [`JpegDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG Baseline (Process 1), `1.2.840.10008.1.2.4.50` | [`JpegDecoder`] | [`JpegBaselineEncoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG Extended (Process 2 and 4), `1.2.840.10008.1.2.4.51` | [`JpegDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG Lossless (Process 14), `1.2.840.10008.1.2.4.57` | [`JpegDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG Lossless SV1 (Process 14, Selection Value 1), `1.2.840.10008.1.2.4.70` | [`JpegDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
@@ -127,6 +127,7 @@ impl CodecRegistry {
             .with_decoder(uids::RLE_LOSSLESS, RleLossless::new())
             .with_encoder(uids::RLE_LOSSLESS, RleLossless::new())
             .with_decoder(uids::JPEG_BASELINE8_BIT, JpegDecoder::new())
+            .with_encoder(uids::JPEG_BASELINE8_BIT, JpegBaselineEncoder::new())
             .with_decoder(uids::JPEG_EXTENDED12_BIT, JpegDecoder::new())
             .with_decoder(uids::JPEG_LOSSLESS, JpegDecoder::new())
             .with_decoder(uids::JPEG_LOSSLESS_SV1, JpegDecoder::new())
