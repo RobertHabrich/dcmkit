@@ -194,10 +194,80 @@ kept in the data set, is refused, since neither may be UN. `write_file` writes t
 says, and refuses such a value.
 
 `transcode` refuses with a `TranscodeError` what it cannot convert faithfully: an encapsulated
-source or target (converting those means compressing or decompressing Pixel Data), a DICOMDIR to any
+source or target (for those, see [the next section](#compressing-and-decompressing-the-images-of-a-file)), a DICOMDIR to any
 syntax but Explicit VR Little Endian, which is its own (PS3.10 §8.6), a sequence Implicit VR could
 not carry, and values left unread. A DICOMDIR's record offsets are written anew, as `write_file`
 writes them.
+
+## Compressing and decompressing the images of a file
+
+`dcmkit::codecs::Transcoder` converts a file from any transfer syntax the library decodes to any it
+writes, the uncompressed ones and those with an encoder: RLE Lossless, JPEG Lossless and JPEG
+Baseline, or that of an encoder of your own. It writes the attributes that describe the pixel data to
+match, and leaves every other element as it was:
+
+```rust
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::core::Vr;
+# use dcmkit::object::{DataElement, DatasetBuilder, DicomFile, FileMeta};
+use dcmkit::codecs::Transcoder;
+use dcmkit::encoding::TransferSyntax;
+use dcmkit::parser::read_file;
+
+# let mut dataset = DatasetBuilder::new()
+#     .sop_class_uid(uids::CT_IMAGE_STORAGE)
+#     .sop_instance_uid("1.2.3.4")
+#     .build()?;
+# for (tag, value) in [
+#     (tags::SAMPLES_PER_PIXEL, 1),
+#     (tags::ROWS, 16),
+#     (tags::COLUMNS, 16),
+#     (tags::BITS_ALLOCATED, 8),
+#     (tags::BITS_STORED, 8),
+#     (tags::HIGH_BIT, 7),
+#     (tags::PIXEL_REPRESENTATION, 0),
+# ] {
+#     dataset.set_u16s(tag, &[value])?;
+# }
+# dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+# dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, vec![90; 256]));
+# let file = DicomFile::new(FileMeta::default(), dataset);
+# let native = TransferSyntax::ExplicitVrLittleEndian;
+# let bytes = dcmkit::parser::write_file(&file, native, Default::default())?.bytes;
+let file = read_file(&bytes)?;
+let transcoder = Transcoder::default();
+
+// Without loss: the same image, with the UID it had.
+let lossless = TransferSyntax::Encapsulated { uid: uids::JPEG_LOSSLESS_SV1 };
+let compressed = transcoder.transcode(&file, lossless)?;
+assert!(compressed.sop_instance_uid.is_none());
+
+let back = transcoder.transcode(&read_file(&compressed.bytes)?, TransferSyntax::ExplicitVrLittleEndian)?;
+let restored = read_file(&back.bytes)?;
+assert_eq!(restored.dataset.get(tags::PIXEL_DATA), file.dataset.get(tags::PIXEL_DATA));
+
+// With loss: another image, with a UID of its own.
+let baseline = TransferSyntax::Encapsulated { uid: uids::JPEG_BASELINE8_BIT };
+let lossy = transcoder.transcode(&file, baseline)?;
+let derived = read_file(&lossy.bytes)?;
+let uid = lossy.sop_instance_uid.ok_or("a new one")?;
+assert_eq!(derived.dataset.get(tags::SOP_INSTANCE_UID).ok_or("missing")?.strings()?, [uid.as_str()]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The result of a lossy encoder is a new instance (PS3.3 §C.7.6.1.1.2, §C.7.6.1.1.5): Lossy Image
+Compression is 01, with this method and ratio after those of earlier ones, Image Type says `DERIVED`,
+the derivation is described, and Source Image Sequence names the original. `LossyUid` chooses where its
+UID comes from, or keeps the old one. For another quality, give `Transcoder::new` a `CodecRegistry`
+with your encoder, as in the next section.
+
+An image that the target cannot hold, such as one of 12 bits in JPEG Baseline, is refused with an
+`ImageTranscodeError` and never changed to fit. What was changed on the way, such as an attribute that
+the codestream contradicts, is in `Transcoded::issues`. To the transfer syntax it has, an image goes
+as it is, and needs no codec. A compressed icon in an item is made native.
+
+`transcode_from` takes a source for the values left unread, and `transcode_dataset` a data set without a
+file around it.
 
 ## Compressing a frame as JPEG Baseline
 
