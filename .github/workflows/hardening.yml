@@ -14,8 +14,8 @@
 # jobs do not run (validate's integration tests but `miri_smoke`, tools/, xtask,
 # dcmkit-test-support, dcmkit-edit-oracle) starts them on a PR too, but is not interpreted.
 #
-# The tests are split over twelve jobs (`cargo miri nextest --partition`, #215), the doc tests,
-# which nextest does not run, are a thirteenth. That many, because nextest starts a process per
+# The tests are split over sixteen jobs (`cargo miri nextest --partition`, #215), the doc tests,
+# which nextest does not run, are a seventeenth. That many, because nextest starts a process per
 # test, and Miri's start-up of one grows with the number of tests in its binary: the unit tests are
 # one binary and the integration tests another, about a thousand tests each (#815). Of the
 # integration tests of `validate` only `miri_smoke` runs: validating a data set takes many minutes
@@ -136,9 +136,9 @@ jobs:
       fail-fast: false
       matrix:
         # The partitions of the tests, of `PARTITIONS`, and the doc tests.
-        leg: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, doc]
+        leg: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, doc]
     env:
-      PARTITIONS: 12
+      PARTITIONS: 16
       # With tokio, which the associations and the services need.
       MIRI_PACKAGES: -p dcmkit --features tokio
     steps:
