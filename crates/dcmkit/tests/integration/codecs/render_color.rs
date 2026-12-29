@@ -947,6 +947,31 @@ fn any_table() -> impl Strategy<Value = (Vr, Vec<u8>, Vec<u8>)> {
     (vr, descriptor, data)
 }
 
+/// The edges of a signed 16-bit cell, which `a_palette_is_what_the_standard_says` once let a
+/// value near the first one pass (#912): 32767 is the highest, one more is -32768.
+#[test]
+fn a_signed_palette_ends_at_the_edges_of_its_cell() {
+    let entries: [[u8; 3]; 4] = [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]];
+    for (first, stored, index) in [
+        (
+            32_719,
+            [32_718, 32_719, 32_722, 32_767, -32_768],
+            [0, 0, 3, 3, 0],
+        ),
+        (
+            -32_768,
+            [-32_768, -32_767, -32_766, -32_765, 32_767],
+            [0, 1, 2, 3, 3],
+        ),
+    ] {
+        let tables = [0, 1, 2].map(|color| entries.map(|entry| entry[color]).to_vec());
+        let descriptor = [4, first, 8];
+        let set = palette(16, true, &stored, descriptor, tables);
+        let expected: Vec<[u8; 3]> = index.iter().map(|at| entries[*at]).collect();
+        assert_eq!(pixels(&set), expected, "first = {first}");
+    }
+}
+
 proptest! {
     #![proptest_config(proptest_config(512, 8))]
 
@@ -965,13 +990,12 @@ proptest! {
             (8, false) => value & 0xFF,
             (8, true) => i64::from(value.to_le_bytes()[0].cast_signed()),
             (_, false) => value & 0xFFFF,
-            (_, true) => value,
+            (_, true) => i64::from(u16::try_from(value & 0xFFFF).unwrap().cast_signed()),
         };
         let first = read(first.into());
         let stored: Vec<i64> = stored
             .into_iter()
             .map(|value| read(if near { first + i64::from(value % 50) } else { value.into() }))
-            .map(|value| value.clamp(i16::MIN.into(), u16::MAX.into()))
             .collect();
         let tables = [0, 1, 2].map(|color| {
             let entries = entries.iter().map(|entry| entry[color]);
