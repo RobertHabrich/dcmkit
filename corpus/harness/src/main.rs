@@ -45,6 +45,9 @@
 //!   quantization permits, and under `--interop` within the tolerance of what DCMTK's `dcmdjpeg` and
 //!   GDCM decode (REQ-CODEC-0006; see `encoded`). The images JPEG Lossless can hold are encoded as
 //!   well, and must come back exactly, also from DCMTK and GDCM.
+//!   Every file is also transcoded to RLE Lossless, JPEG Lossless and JPEG Baseline and back, whatever
+//!   it is in, all its frames, and must keep its samples, or say that it lost some, and every other
+//!   element, or be refused for the reason expected of it (REQ-CODEC-0011; see `transcode_image`).
 //!   Every multi-frame image in a transfer syntax whose codestreams the library knows by their start
 //!   is cut into several fragments per frame without an offset table, and must give its compressed
 //!   frames back (REQ-CODEC-0004; see `refragment`), from which DCMTK's `dcmdjpeg` and `dcmdjpls`
@@ -114,6 +117,7 @@ mod refragment;
 mod render;
 mod roundtrip;
 mod transcode;
+mod transcode_image;
 mod validate;
 
 use check::Outcome;
@@ -239,7 +243,7 @@ impl Cli {
 }
 
 /// The checks `--only` selects among.
-pub const CHECKS: [&str; 17] = [
+pub const CHECKS: [&str; 18] = [
     "parse",
     "recover",
     "edit",
@@ -253,6 +257,7 @@ pub const CHECKS: [&str; 17] = [
     "json",
     "roundtrip",
     "transcode",
+    "transcode-images",
     "validate",
     "dump",
     "dcm2json",
@@ -573,6 +578,7 @@ pub struct State {
     rendered: render::Tally,
     decoded_frames: pixel_parity::Tally,
     encoded: encoded::Findings,
+    transcoded_images: transcode_image::Findings,
     refragmented: refragment::Tally,
     decoded: DecodedTally,
     dcm2json: Dcm2jsonTally,
@@ -617,6 +623,7 @@ impl Default for State {
             rendered: render::Tally::default(),
             decoded_frames: pixel_parity::Tally::default(),
             encoded: encoded::Findings::default(),
+            transcoded_images: transcode_image::Findings::default(),
             refragmented: refragment::Tally::default(),
             decoded: DecodedTally::default(),
             dcm2json: Dcm2jsonTally::default(),
@@ -813,6 +820,20 @@ pub fn check_entry(
             problems.extend(findings.problems.iter().cloned());
         }
         state.step("encoded frames", &problems, &mut mark, || {
+            Some(findings.describe())
+        });
+    }
+    if let Outcome::Parsed(file) = &outcome
+        && checks.has("transcode-images")
+    {
+        let findings = transcode_image::run(file);
+        state.transcoded_images.count(&findings);
+        if options.report {
+            lines.push(format!("IMAGES\t{}\t{}", entry.id, findings.describe()));
+        } else {
+            problems.extend(findings.problems.iter().cloned());
+        }
+        state.step("transcoded images", &problems, &mut mark, || {
             Some(findings.describe())
         });
     }
@@ -1095,6 +1116,9 @@ fn test(
         if checks.has("encoded") {
             state.encoded.print();
         }
+        if checks.has("transcode-images") {
+            state.transcoded_images.print();
+        }
         if checks.has("refragment") {
             state.refragmented.print();
         }
@@ -1139,6 +1163,10 @@ fn test(
         let vacuous = state.encoded.vacuous();
         if !vacuous.is_empty() {
             failures.push(("encoded frames".into(), vacuous));
+        }
+        let vacuous = state.transcoded_images.vacuous();
+        if !vacuous.is_empty() {
+            failures.push(("transcoded images".into(), vacuous));
         }
         let peers = matches!(
             &options.interop,

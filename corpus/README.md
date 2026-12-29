@@ -132,7 +132,8 @@ descriptions, the native frames and the decoded ones), `render` (the [frames as
 pictures](#rendered-frames)), `decoded` (with `--interop`, the decoded
 frames against DCMTK's and GDCM's), `encoded` (the [images encoded as JPEG
 Baseline](#encoded-frames)), `refragment` (the [frames without an offset
-table](#frames-without-an-offset-table), of the public corpus only), `json` (the DICOM JSON Model
+table](#frames-without-an-offset-table), of the public corpus only), `transcode-images` (the [images
+transcoded](#transcoded-images) to compressed transfer syntaxes and back), `json` (the DICOM JSON Model
 trip and its `expect.json`), `roundtrip`, `transcode`, `validate`, `dump` (`dcmkit dump --raw`, and with `--parity` the listing
 against `dcmdump`), `dcm2json` (with `--parity`) and `dciodvfy` (with `--dciodvfy`). A run of fewer
 than all of them reports only those, and does not make the findings about the corpus as a whole (a
@@ -574,6 +575,36 @@ middle and the last are encoded. There is no tolerance, as nothing is lost:
 The output has a line for it, with the frames by kind and the Bits Stored met, the ratios, and how many
 frames each peer decoded exactly. A run over the whole corpus fails if it met no grayscale, color,
 signed samples, samples in a wider cell or of more than 8 bits, nor an image to refuse.
+
+## Transcoded images
+
+Every file that parses is transcoded with `dcmkit::codecs::Transcoder` to RLE Lossless, JPEG Lossless
+(`.57` and `.70`) and JPEG Baseline, from whatever transfer syntax it is in, and the result to Explicit VR
+Little Endian, all frames of it (REQ-CODEC-0011, `harness/src/transcode_image.rs`). A target that is
+the file's own transfer syntax is left out.
+
+- **Every result** must decode to as many frames as the source, with attributes that nothing in the
+  codestreams contradicts, and have every other element as it was, at any depth. Each frame must be
+  described as in the source (size, samples per pixel, Bits Stored, sign, Photometric Interpretation),
+  but for what the target asks for: `YBR_FULL_422` in JPEG Baseline for color, `YBR_FULL` elsewhere for
+  that one, and for JPEG the smallest cell the samples fit. A compressed icon keeps its samples and
+  description too.
+- **Lossless:** every sample is the number it was, in the result and back in native form, and the SOP
+  Instance UID stays. So do Lossy Image Compression, its Ratio and its Method, unless the source is
+  always lossy and does not say so. An image whose samples cannot be read as numbers is counted by
+  itself.
+- **Lossy:** Lossy Image Compression is 01, with as many methods as ratios, the last for this
+  compression; Image Type says `DERIVED`; the SOP Instance UID is a new one, in the File Meta
+  Information too; and the last item of Source Image Sequence names the original. Back in native form
+  it must have the samples the compressed one decodes to.
+- **Without a result,** the reason must be the one the harness works out from the file and from PS3.5
+  Tables 8.2.1-1, 8.2.1-2 and 8.2.2-1: no pixel data, a DICOMDIR, no decoder, a frame that cannot be
+  had, an image the target cannot hold. The output counts each. A file without SOP UIDs must be refused
+  for that, and is then given some, so that its image is checked too.
+
+A run over the whole corpus fails if a target got no image, or if it met no compressed icon, native
+`YBR_FULL_422`, loss that was not stated, corrected attribute, or image to refuse. `--report` prints a
+line per file, `IMAGES <id>`.
 
 ## Frames without an offset table
 
