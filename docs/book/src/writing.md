@@ -298,6 +298,18 @@ added first. An image that has no Image Type yet needs one, with its value 2 as 
 `JpegColor::Rgb` keeps the color best. PS3.5 §8.2.1 does not permit YCbCr with chrominance for every
 pixel in this transfer syntax, so there is no setting for it.
 
+## Compressing a frame as JPEG Lossless
+
+For a compression that gives every sample back, every registry also has a `JpegLosslessEncoder`, for
+JPEG Lossless, First-Order Prediction (`uids::JPEG_LOSSLESS_SV1`) and for JPEG Lossless
+(`uids::JPEG_LOSSLESS`), whose process allows that predictor too. It has nothing to set: `codecs.encode`
+works as above, with the result of `Compression::Lossless`, so the data set stays the image it was
+and needs none of the changes that a lossy compression asks for. It takes grayscale of 2 to 16 bits
+stored, signed or unsigned, and unsigned `PALETTE COLOR`, `RGB` and `YBR_FULL` (PS3.5 Table 8.2.1-2),
+and refuses any other frame instead of changing it. The Bits Stored of a frame are kept, and the
+description of the result has them in cells of 8 bits or 16, ending at the High Bit one below them:
+take the attributes of the pixel data from it, as for JPEG Baseline.
+
 ## Editing a file without rewriting it
 
 `edit_file` replaces, removes or inserts elements, at any depth, and leaves every other byte as

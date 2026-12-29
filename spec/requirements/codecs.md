@@ -31,7 +31,7 @@
 - statement: The library shall decode and encode RLE Lossless (1.2.840.10008.1.2.5): one fragment per frame, the 64-byte RLE header and at most 15 byte segments, most significant byte first, as Annex G says. Encoding and then decoding a frame shall give back its samples exactly.
 
 ## REQ-CODEC-0006 — JPEG
-- status: draft
+- status: implemented
 - milestone: 0.6
 - reference: PS3.5 §8.2.1, §10.2, §10.3, Annex A.4.1
 - statement: The library shall decode JPEG Baseline (Process 1), JPEG Extended (Process 2 and 4, 12-bit), JPEG Lossless Process 14 with any selection value, and its first-order prediction form, and shall encode JPEG Baseline (Process 1) of 8-bit samples and JPEG Lossless Process 14 with selection value 1. The color components shall be returned as encoded, without a color transform the data set does not state, and the photometric interpretation of the decoded frame shall follow PS3.5 §8.2.1.
