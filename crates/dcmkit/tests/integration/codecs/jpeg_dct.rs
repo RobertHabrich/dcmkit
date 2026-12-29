@@ -290,7 +290,9 @@ fn every_sampling_factor_is_undone() {
         .iter()
         .flat_map(|first| factors.iter().map(move |second| (*first, *second)));
     for (first, second) in pairs.step_by(step) {
-        for (width, height) in [(37, 19), (1, 1)] {
+        // Under Miri the larger image is a smaller one that is still beyond a block in both ways.
+        let larger = if cfg!(miri) { (19, 11) } else { (37, 19) };
+        for (width, height) in [larger, (1, 1)] {
             let mut encoder = dct::image(8, (width, height), &[first, second]);
             let interleaved = decoded(&image_of(&encoder), &encoder.encode());
             assert_frame(&interleaved, 1, &encoder);
