@@ -463,7 +463,9 @@ proptest! {
         let set = image_of(&encoder);
         let expected = frame_of(&encoder, 2);
         let stream = encoder.encode();
-        for len in 0..=stream.len() {
+        // Under Miri every 3rd length and the last three, which include the whole stream: each is several decodes.
+        let stride = if cfg!(miri) { 3 } else { 1 };
+        for len in (0..=stream.len()).filter(|len| len % stride == 0 || *len + 3 > stream.len()) {
             let cut = &stream[..len];
             let strict = decode(&set, cut);
             let complete = strict.is_ok();
@@ -610,7 +612,9 @@ fn a_codestream_cut_off_anywhere_has_the_samples_up_to_there() {
             .position(|two| two == [0xFF, 0xDA])
             .unwrap();
         let mut last = expected.len();
-        for len in 0..stream.len() {
+        // Under Miri every 3rd length, and the last three: each is several decodes.
+        let stride = if cfg!(miri) { 3 } else { 1 };
+        for len in (0..stream.len()).filter(|len| len % stride == 0 || *len + 3 > stream.len()) {
             let cut = &stream[..len];
             if len >= stream.len() - 2 {
                 // Only the marker EOI is missing.

@@ -142,7 +142,15 @@ mod tests {
     // Covers: REQ-CODEC-0006
     #[test]
     fn the_largest_coefficients_have_a_code() {
-        for place in 0..64 {
+        // Under Miri a few places do: those with the largest coefficients (the DC term, the first
+        // of each direction and the 4th of both) and the last. All 64, each with two transforms,
+        // take the better part of an hour there.
+        let places: &[usize] = if cfg!(miri) {
+            &[0, 4, 32, 36, 1, 63]
+        } else {
+            &std::array::from_fn::<usize, 64, _>(|place| place)
+        };
+        for &place in places {
             let waves: [i32; 64] = std::array::from_fn(|at| {
                 let mut one = [0.0; 64];
                 one[at] = 1.0;

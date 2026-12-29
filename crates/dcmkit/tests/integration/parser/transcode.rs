@@ -737,12 +737,12 @@ fn refinements_are_for_implicit_sources_and_transcoding_only() {
 #[test]
 fn a_long_value_takes_the_vr_it_lists_with_a_long_length_form() {
     // Covers: REQ-PARSE-0010
-    for tag in [tags::LUT_DATA, tags::GRAY_LOOKUP_TABLE_DATA] {
-        let value = |len: usize| -> Vec<u8> {
-            (0..len)
-                .map(|i| u8::try_from(i % 251).expect("small"))
-                .collect()
-        };
+    // Under Miri one tag and the two lengths on either side of the limit, to the targets.
+    for &tag in sized(
+        &[tags::LUT_DATA, tags::GRAY_LOOKUP_TABLE_DATA],
+        &[tags::LUT_DATA],
+    ) {
+        let value = long_value;
         for (len, expected) in [(65_534, Vr::Us), (65_536, Vr::Ow)] {
             let set = instance([bytes(tag, implicit_vr(tag), value(len))]);
             let file = file_in(IMPLICIT, &set);
