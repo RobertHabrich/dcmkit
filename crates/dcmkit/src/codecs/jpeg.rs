@@ -74,8 +74,10 @@ use crate::dictionary::uids;
 /// decoders differ, in most samples by nothing and in others by 1.
 ///
 /// A subsampled component is brought to full size by linear interpolation, its samples in the middle
-/// of the pixels they cover, as JFIF has it (PS3.3 §C.7.6.3.1.2), rounded once. Only samples of the
-/// image take part, not those that complete a block.
+/// of the pixels they cover, as JFIF has it (PS3.3 §C.7.6.3.1.2), between the samples that the inverse
+/// transform gives, and rounded to the nearest. From the middle of two it is up and down in alternate
+/// columns, so that the component gets no larger or smaller on the whole. Only samples of the image
+/// take part, not those that complete a block.
 ///
 /// ## Of the lossless process
 /// Of a point transform, the result is what the encoder was left with: the lowest bits are 0. That

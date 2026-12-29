@@ -205,6 +205,8 @@ impl<'f> Planes<'f> {
             // At most 64.
             let parts = 2 * own.horizontal.1 * 2 * own.vertical.1;
             let inverse = (1 << 32) / u64::from(parts) + 1;
+            let halves = halves(parts, own.vertical.0 != own.vertical.1);
+            let halves: Vec<u32> = halves.into_iter().cycle().take(self.columns).collect();
             for (row, to) in self
                 .data
                 .chunks_exact_mut(place.line)
@@ -214,10 +216,9 @@ impl<'f> Planes<'f> {
                 let down = Between::of(row, own.vertical, plane.rows);
                 own.mix(plane.columns, down, &mut mixed);
                 let to = &mut to[place.first..];
-                let samples = across.iter().map(|between| {
+                let samples = across.iter().zip(&halves).map(|(between, half)| {
                     let sum = between.weigh(mixed[between.first], mixed[between.second]);
-                    // Rounded to the nearest, and up from the middle.
-                    quotient(sum + parts / 2, inverse)
+                    quotient(sum + half, inverse)
                 });
                 if complete {
                     write_cells(samples, to, place.step, self.cell);
@@ -231,6 +232,24 @@ impl<'f> Planes<'f> {
             }
         }
         missing
+    }
+}
+
+/// What to add to a sum of `parts` before it is divided by them, so that it is rounded to the nearest,
+/// in the even columns, counted from 0, and in the odd ones.
+///
+/// Where a sample is just in the middle of two, it is rounded up in one column and down in the next.
+/// Always up would make the component larger on the whole: with two pixels a sample, one of four
+/// sums is in the middle, and that is 1/8 on the mean. Which columns begin makes no difference to
+/// that. It was chosen by measuring which is nearer to what DCMTK decodes: the odd ones go up where
+/// two pixels of a line share a sample, and the even ones where four of two lines do
+/// (`shared_by_lines`). The other sampling factors go by the same rule.
+fn halves(parts: u32, shared_by_lines: bool) -> [u32; 2] {
+    let (up, down) = (parts / 2, parts / 2 - 1);
+    if shared_by_lines {
+        [up, down]
+    } else {
+        [down, up]
     }
 }
 
@@ -380,7 +399,7 @@ impl Between {
 
 #[cfg(test)]
 mod tests {
-    use super::{Between, quotient, sampled};
+    use super::{Between, halves, quotient, sampled};
 
     // Covers: REQ-CODEC-0006
     #[test]
@@ -402,6 +421,28 @@ mod tests {
             let inverse = (1 << 32) / u64::from(parts) + 1;
             for sum in (0..=4095 * parts + parts / 2).step_by(if cfg!(miri) { 997 } else { 1 }) {
                 assert_eq!(u32::from(quotient(sum, inverse)), sum / parts);
+            }
+        }
+    }
+
+    // Covers: REQ-CODEC-0006
+    #[test]
+    fn only_the_middle_goes_up_and_down_in_turn() {
+        for parts in [4, 6, 8, 12, 16, 24, 32, 36, 48, 64] {
+            for shared_by_lines in [false, true] {
+                let halves = halves(parts, shared_by_lines);
+                let sums = 0..=3 * parts;
+                let of = |half: u32| sums.clone().map(move |sum| (sum + half) / parts);
+                for (sum, (even, odd)) in (0..).zip(of(halves[0]).zip(of(halves[1]))) {
+                    let (below, over) = (sum / parts, sum % parts);
+                    if over == parts / 2 {
+                        let (first, second) = if shared_by_lines { (1, 0) } else { (0, 1) };
+                        assert_eq!((even, odd), (below + first, below + second));
+                    } else {
+                        let nearest = below + u32::from(over > parts / 2);
+                        assert_eq!((even, odd), (nearest, nearest));
+                    }
+                }
             }
         }
     }

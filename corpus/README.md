@@ -709,12 +709,11 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   say how the inverse transform is rounded, nor how fewer chrominance samples become as many as
   there are pixels, so the tolerance is not 0: the samples of a Baseline image may be 2 from the
   peers', with a mean squared error of 0.06, those of an Extended one 1, with 0.04 (#690). The
-  largest seen are 2 and 0.045 (a colour image of 4:2:2 chrominance, the only one with a difference
-  of 2), and 1 and 0.035. DCMTK and GDCM are equally far from the library in all but one: of 8
-  pixels that the loss carried to 1024, above the 10 Bits Stored, GDCM makes 0. GDCM refuses one
-  more, for a Huffman table it calls bogus. Two small images are exact against both. The four the
-  library does not decode declare one sample per pixel for three components, lack the attributes
-  that describe an image (two), and have 12 bits allocated.
+  largest seen against DCMTK are 1 and 0.012, and 1 and 0.035. GDCM is within the tolerance too, in
+  all but one: of 8 pixels that the loss carried to 1024, above the 10 Bits Stored, it makes 0. It
+  refuses one more, for a Huffman table it calls bogus. Three small images are exact against both.
+  The four the library does not decode declare one sample per pixel for three components, lack the
+  attributes that describe an image (two), and have 12 bits allocated.
 - **Needs:** DCMTK's `dcmdrle` and `dcmdjpeg` beside `dcmdump`, and a Python that imports `gdcm`.
   Without them `--interop` runs the rest and prints that the comparison is skipped; where `CI` is
   set, as it is in GitHub Actions, that fails the run. The step is part of

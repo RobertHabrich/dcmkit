@@ -152,7 +152,15 @@ fn frame(encoder: &DctEncoder) -> Vec<[i64; 2]> {
                         .map(move |(at, across)| line[*at][end] * across);
                     line.map(move |sample| sample * down)
                 });
-                (2 * sum.sum::<i64>() + whole).div_euclid(2 * whole)
+                let sum: i64 = sum.sum();
+                // From the middle down in the even columns, or the odd ones where lines share samples.
+                let middle = 2 * sum.rem_euclid(whole) == whole;
+                let down = (at % encoder.width).is_multiple_of(2) == (own.1 == largest.1);
+                if middle && down {
+                    sum.div_euclid(whole)
+                } else {
+                    (2 * sum + whole).div_euclid(2 * whole)
+                }
             });
         }
     }
@@ -216,7 +224,8 @@ fn a_block_is_what_its_codes_say() {
     );
 }
 
-/// By hand: a chrominance sample for two pixels, in the middle between them.
+/// By hand: a chrominance sample for two pixels, in the middle between them. 141.5 and 119.5 are in
+/// odd columns, and go up; 136.5 and 114.5 are in even ones, and go down.
 // Covers: REQ-CODEC-0006
 #[test]
 fn chrominance_is_on_the_line_between_its_samples() {
@@ -231,10 +240,44 @@ fn chrominance_is_on_the_line_between_its_samples() {
     let row: Vec<u8> = data[..48].iter().skip(1).step_by(3).copied().collect();
     // Of the samples 156, 152, 144, 134, 122, 112, 104 and 100.
     let expected = [
-        156, 155, 153, 150, 146, 142, 137, 131, 125, 120, 115, 110, 106, 103, 101, 100,
+        156, 155, 153, 150, 146, 142, 136, 131, 125, 120, 114, 110, 106, 103, 101, 100,
     ];
     assert_eq!(row, expected);
     assert_frame(&data, 1, &encoder);
+}
+
+/// Rounding does not make a component larger or smaller: of the values that are in the middle of two,
+/// about as many go up as down.
+// Covers: REQ-CODEC-0006
+#[test]
+fn the_middle_of_two_values_is_up_and_down_as_often() {
+    for sampling in [(2, 1), (2, 2), (1, 2), (4, 1)] {
+        let encoder = dct::image(8, (64, 64), &[sampling, (1, 1)]);
+        let data = samples(&decoded(&image_of(&encoder), &encoder.encode()), 1);
+        let plane = plane(&encoder, 1);
+        let (width, height) = encoder.size(1);
+        let whole = i64::try_from(4 * sampling.0 * sampling.1).unwrap();
+        let (mut off, mut middles) = (0, 0);
+        for (at, ours) in data.iter().skip(1).step_by(2).enumerate() {
+            let across = parts(at % 64, 1, sampling.0, width);
+            let down = parts(at / 64, 1, sampling.1, height);
+            let sum: i64 = down
+                .iter()
+                .flat_map(|(line, down)| {
+                    let line = &plane[line * width..];
+                    across
+                        .iter()
+                        .map(move |(at, part)| line[*at][0] * part * down)
+                })
+                .sum();
+            if 2 * sum.rem_euclid(whole) == whole {
+                middles += 1;
+                off += (ours * whole - sum).signum();
+            }
+        }
+        assert!(middles > 100, "{sampling:?}: {middles}");
+        assert!(off.abs() * 4 < middles, "{sampling:?}: {off} of {middles}");
+    }
 }
 
 /// Every pair of factors for the first and the other components, which are up to 4 in a direction.
