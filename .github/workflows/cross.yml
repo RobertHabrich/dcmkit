@@ -54,6 +54,11 @@ jobs:
       matrix:
         os: [windows-latest, macos-26-intel, macos-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
+    # Without a limit GitHub's default of six hours applies, and a hung runner (#914: `checkout`
+    # stood still for 27 minutes on a required leg) would hold up the PR that long. The slowest
+    # leg takes about 13 minutes (16 at most); 30 leaves room for a cold cache. A job that hits
+    # the limit fails and is re-run by hand.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # First, so that the reason shows within seconds. In one leg: the result is the same in all.
