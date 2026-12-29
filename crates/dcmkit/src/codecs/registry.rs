@@ -10,7 +10,7 @@ use crate::codecs::native::clear_unused_bits;
 use crate::codecs::start::STARTS;
 use crate::codecs::{
     CodecError, Compression, Decoder, EncapsulatedUncompressed, Encoder, JpegBaselineEncoder,
-    JpegDecoder, PixelDescription, RleLossless,
+    JpegDecoder, JpegLosslessEncoder, PixelDescription, RleLossless,
 };
 use crate::dictionary::uids;
 
@@ -25,8 +25,8 @@ use crate::dictionary::uids;
 /// | RLE Lossless, `1.2.840.10008.1.2.5` | [`RleLossless`] | [`RleLossless`] | none | not needed |
 /// | JPEG Baseline (Process 1), `1.2.840.10008.1.2.4.50` | [`JpegDecoder`] | [`JpegBaselineEncoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG Extended (Process 2 and 4), `1.2.840.10008.1.2.4.51` | [`JpegDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
-/// | JPEG Lossless (Process 14), `1.2.840.10008.1.2.4.57` | [`JpegDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
-/// | JPEG Lossless SV1 (Process 14, Selection Value 1), `1.2.840.10008.1.2.4.70` | [`JpegDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG Lossless (Process 14), `1.2.840.10008.1.2.4.57` | [`JpegDecoder`] | [`JpegLosslessEncoder`], with selection value 1 | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG Lossless SV1 (Process 14, Selection Value 1), `1.2.840.10008.1.2.4.70` | [`JpegDecoder`] | [`JpegLosslessEncoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG-LS Lossless, `1.2.840.10008.1.2.4.80` | none | none | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG-LS Near-Lossless, `1.2.840.10008.1.2.4.81` | none | none | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG 2000 Lossless Only, `1.2.840.10008.1.2.4.90` | none | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
@@ -130,7 +130,9 @@ impl CodecRegistry {
             .with_encoder(uids::JPEG_BASELINE8_BIT, JpegBaselineEncoder::new())
             .with_decoder(uids::JPEG_EXTENDED12_BIT, JpegDecoder::new())
             .with_decoder(uids::JPEG_LOSSLESS, JpegDecoder::new())
+            .with_encoder(uids::JPEG_LOSSLESS, JpegLosslessEncoder::new())
             .with_decoder(uids::JPEG_LOSSLESS_SV1, JpegDecoder::new())
+            .with_encoder(uids::JPEG_LOSSLESS_SV1, JpegLosslessEncoder::new())
     }
 
     /// These codecs with `decoder` for the transfer syntax `uid`, in place of the one there is.

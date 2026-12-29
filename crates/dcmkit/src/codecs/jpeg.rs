@@ -1,6 +1,6 @@
 //! JPEG (PS3.5 §8.2.1, Annex A.4.1), our own implementation of ITU-T T.81: decoding of the sequential
 //! DCT processes 1, 2 and 4 and of the lossless process 14, all with Huffman coding, and encoding of
-//! process 1.
+//! process 1 and of process 14 with selection value 1.
 
 mod baseline;
 mod bits;
@@ -13,6 +13,7 @@ mod huffman;
 mod idct;
 mod lines;
 mod lossless;
+mod lossless_encoder;
 mod planes;
 mod quantization;
 mod segments;
@@ -20,6 +21,7 @@ mod writer;
 
 pub use baseline::{JpegBaselineEncoder, JpegColor};
 pub use error::JpegError;
+pub use lossless_encoder::JpegLosslessEncoder;
 
 use crate::codecs::decode::{allocatable, count, len};
 use crate::codecs::jpeg::headers::{

@@ -245,6 +245,41 @@ mod tests {
         check(&std::array::from_fn(|at| 1 << (at / 5).min(40)));
     }
 
+    /// The 17 categories of a lossless process, 0 to 16 (T.81 Table H.2), in every shape of their
+    /// frequencies: with those that give the longest codes, no code is over 16 bits or of 1-bits only.
+    // Covers: REQ-CODEC-0006
+    #[test]
+    fn the_17_categories_of_a_lossless_process_have_codes() {
+        for shape in 0..4_u32 {
+            let mut frequencies = [0; 256];
+            let (mut one, mut two) = (1_u64, 1_u64);
+            for (value, frequency) in frequencies.iter_mut().take(17).enumerate() {
+                *frequency = match shape {
+                    0 => 1,
+                    1 => 1 << value,
+                    2 => 1_u64 << (16 - value),
+                    _ => {
+                        (one, two) = (two, one + two);
+                        one
+                    }
+                };
+            }
+            check(&frequencies);
+            let table = CodeTable::of(&frequencies);
+            assert_eq!(table.values().len(), 17);
+            assert!((0..=16).all(|value| table.code(value).1 > 0));
+        }
+        // The extremes: the rarest, 16, has one of the longest codes, and not of 1-bits only.
+        let mut frequencies = [0; 256];
+        for (value, frequency) in frequencies.iter_mut().take(17).enumerate() {
+            *frequency = 1 << (2 * (16 - value));
+        }
+        check(&frequencies);
+        let table = CodeTable::of(&frequencies);
+        let (code, length) = table.code(16);
+        assert!(length <= 16 && u32::from(code) != (1 << length) - 1);
+    }
+
     proptest! {
         #![proptest_config(proptest_config(64, 4))]
 

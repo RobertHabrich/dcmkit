@@ -152,6 +152,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `MONOCHROME1`, `MONOCHROME2`, `RGB`, `YBR_FULL` and `YBR_FULL_422`; any other is a
   `CodecError::Unsupported`. The result says that it is lossy,
   by `ISO_10918_1`, and its ratio (#692).
+- **codecs:** JPEG Lossless with the first-order predictor (1.2.840.10008.1.2.4.70) is encoded, by
+  `JpegLosslessEncoder`, which every `CodecRegistry` has for it and for JPEG Lossless
+  (1.2.840.10008.1.2.4.57), which allows that predictor too. It takes `MONOCHROME1` and `MONOCHROME2`
+  of signed or unsigned samples, and unsigned `PALETTE COLOR`, `RGB` and `YBR_FULL`, of 2 to 16 Bits
+  Stored in cells of 8 or 16, color-by-pixel or by plane, and gives every sample back. The Huffman
+  table is made for each frame. Any other frame, such as a frame of 1 bit stored or of signed color
+  samples, is a `CodecError::Unsupported` with a `JpegError`, the new `Precision` where it is the
+  samples that do not fit (#691).
 - **codecs:** `to_rgb` converts the bytes of a `YBR_FULL` or `YBR_FULL_422` frame, native or decoded,
   to RGB, color-by-pixel, by the equations of PS3.3 §C.7.6.3.1.2, for up to 16 bits a sample. It
   returns the `PixelDescription` of the result with it, and an `RGB` frame as it is, without a copy.

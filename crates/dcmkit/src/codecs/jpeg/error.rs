@@ -2,8 +2,9 @@
 
 use crate::codecs::{PhotometricInterpretation, SampleType};
 
-/// What [`JpegDecoder`](crate::codecs::JpegDecoder) and
-/// [`JpegBaselineEncoder`](crate::codecs::JpegBaselineEncoder) put into a
+/// What [`JpegDecoder`](crate::codecs::JpegDecoder),
+/// [`JpegBaselineEncoder`](crate::codecs::JpegBaselineEncoder) and
+/// [`JpegLosslessEncoder`](crate::codecs::JpegLosslessEncoder) put into a
 /// [`CodecError`](crate::codecs::CodecError). An `offset` is that of a byte of the codestream,
 /// counted from 0; of a marker, that of its byte `FF`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -292,6 +293,21 @@ pub enum JpegError {
         bits_stored: u16,
         /// What the samples are, by Pixel Representation (0028,0103).
         sample_type: SampleType,
+    },
+
+    /// The samples of the frame to encode have a precision or a cell that JPEG Lossless does not have:
+    /// T.81 §B.2.2 has precisions of 2 to 16 bits, and PS3.5 Table 8.2.1-2 cells of 8 or 16, so that one
+    /// bit stored is refused as well, though the table has it. In
+    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error(
+        "samples of {bits_stored} bits in cells of {bits_allocated} cannot be JPEG Lossless, which \
+         has 2 to 16 bits stored in cells of 8 or 16 (T.81 §B.2.2, PS3.5 Table 8.2.1-2)"
+    )]
+    Precision {
+        /// Bits Allocated (0028,0100).
+        bits_allocated: u16,
+        /// Bits Stored (0028,0101).
+        bits_stored: u16,
     },
 
     /// The quality asked of an encoder is not from 1 to 100: what
