@@ -2,7 +2,7 @@
 //! whatever the process.
 
 use crate::codecs::CodecError;
-use crate::codecs::decode::count;
+use crate::codecs::decode::reserve;
 use crate::codecs::jpeg::code_table::CodeTable;
 use crate::codecs::jpeg::segments::marker;
 
@@ -145,17 +145,6 @@ fn put(codestream: &mut Vec<u8>, bits: u64) {
     if byte == 0xFF {
         codestream.push(0);
     }
-}
-
-/// Makes room for `more` in `all`.
-fn reserve<T>(all: &mut Vec<T>, more: usize) -> Result<(), CodecError> {
-    all.try_reserve(more).map_err(|_| {
-        let bytes = |number: usize| count(number).saturating_mul(count(size_of::<T>()));
-        CodecError::FrameTooLarge {
-            needed: bytes(all.len()).saturating_add(bytes(more)),
-            limit: bytes(all.capacity()),
-        }
-    })
 }
 
 /// What a scan is to have codes for, in order, for `N` Huffman tables: made first, as the tables that

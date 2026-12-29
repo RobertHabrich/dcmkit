@@ -1,6 +1,6 @@
 //! RLE Lossless (PS3.5 §8.2.2, Annex A.4.2, Annex G).
 
-use crate::codecs::decode::{allocatable, check_native, count, len};
+use crate::codecs::decode::{allocatable, check_native, count, len, reserve};
 use crate::codecs::{
     CodecError, CodestreamHeader, Compression, Contradiction, DecodeRequest, Decoded, Decoder,
     Encoded, Encoder, PhotometricInterpretation, PixelDescription, PlanarConfiguration, SampleType,
@@ -520,17 +520,6 @@ impl Layout {
 /// `small`, a number of segments or something below it, as an index.
 fn index(small: u32) -> usize {
     small as usize
-}
-
-/// Makes room for `more` bytes in `codestream`, or says that there is none: its length can come to
-/// more than a vector can have on a 32-bit target.
-fn reserve(codestream: &mut Vec<u8>, more: usize) -> Result<(), CodecError> {
-    codestream
-        .try_reserve(more)
-        .map_err(|_| CodecError::FrameTooLarge {
-            needed: count(codestream.len()).saturating_add(count(more)),
-            limit: count(codestream.capacity()),
-        })
 }
 
 /// The segments of `codestream`, which has to have `expected` of them, by its header (PS3.5
