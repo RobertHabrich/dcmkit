@@ -63,6 +63,9 @@ jobs:
   check:
     name: check (fmt, clippy, deny)
     runs-on: ubuntu-latest
+    # A limit so that a hung runner cannot hold up a PR for GitHub's default of six hours (#914).
+    # Usual run time: 2 to 3 minutes; 20 leaves room for a cold cache.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned toolchain + components
@@ -245,6 +248,9 @@ jobs:
   test:
     name: test (ubuntu, with coverage)
     runs-on: ubuntu-latest
+    # A limit so that a hung runner cannot hold up a PR for GitHub's default of six hours (#914).
+    # Usual run time: 4 to 5 minutes; 30 leaves room for a cold cache.
+    timeout-minutes: 30
     env:
       # Minimum line coverage, in percent. Ratchet it up as coverage grows (e.g. at each
       # milestone), never down to make a PR pass: add the missing tests instead. `cargo xtask
