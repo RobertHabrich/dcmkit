@@ -37,8 +37,9 @@
 //!   Every data set of a file that parses, items included, that holds pixel data is described by its
 //!   attributes, and gives every frame of it, if it is native, the same from memory and from the
 //!   file, or fails as its `expect.pixels` lists (REQ-CODEC-0001, REQ-CODEC-0002; see `pixels`).
-//!   Every grayscale image among them whose frames the library decodes is rendered for display, its
-//!   first, middle and last frame, without an error (REQ-CODEC-0012; see `render`).
+//!   Every image among them whose frames the library decodes is rendered for display, its first,
+//!   middle and last frame, without an error, but for the three with segmented palettes
+//!   (REQ-CODEC-0012; see `render`).
 //!   Every native image of unsigned samples of 8 bits, grayscale or color, is encoded as JPEG
 //!   Baseline, and what the library decodes of it must be as near to the original as the
 //!   quantization permits, and under `--interop` within the tolerance of what DCMTK's `dcmdjpeg` and
@@ -761,7 +762,8 @@ pub fn check_entry(
     if let Outcome::Parsed(file) = &outcome
         && checks.has("render")
     {
-        let findings = render::run(file);
+        let id = Some(entry.id.as_str()).filter(|_| !entry.source.is_empty());
+        let findings = render::run(file, id);
         state.rendered.count(&findings);
         if options.report {
             lines.push(format!("RENDER\t{}\t{}", entry.id, findings.describe()));

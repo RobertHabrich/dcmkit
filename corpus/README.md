@@ -128,7 +128,7 @@ good file's Pixel Data must read as fragments.
 `--only parse,json` runs only the named checks, in both modes, for example to repeat the one a fault
 was found by. The checks are `parse` (the parse expectation, the transfer syntax, the fragments),
 `recover` (recovering reads of damaged copies), `edit`, `deid`, `fileset`, `pixels` (the pixel
-descriptions, the native frames and the decoded ones), `render` (the [grayscale frames as
+descriptions, the native frames and the decoded ones), `render` (the [frames as
 pictures](#rendered-frames)), `decoded` (with `--interop`, the decoded
 frames against DCMTK's and GDCM's), `encoded` (the [images encoded as JPEG
 Baseline](#encoded-frames)), `refragment` (the [frames without an offset
@@ -506,17 +506,25 @@ decoder for the transfer syntax of the file, they are decoded, with `dcmkit::cod
 
 ## Rendered frames
 
-Every grayscale image that `ImageFrames` gives the frames of, icons in sequences included, is
-rendered with `dcmkit::codecs::Renderer` (REQ-CODEC-0012): its first frame, the one in the middle and
-the last, by default, over the values of the frame, and with each window and VOI LUT the renderer
-lists for it. An error fails the run; no entry states one, since what is wrong with the attributes
-of an image is to be reported beside its picture. What the pixels should be is left to the unit
-tests, and a frame that cannot be had to [the pixel data](#pixel-data). Images of color are counted
-and skipped.
+Every image that `ImageFrames` gives the frames of, icons in sequences included, is rendered with
+`dcmkit::codecs::Renderer` (REQ-CODEC-0012): its first frame, the one in the middle and the last. One
+of grayscale is by default, over the values of the frame, and with each window and VOI LUT the
+renderer lists for it; one of color once, as a window has no effect on it. An error fails the run; no
+entry states one, since what is wrong with the attributes of an image is to be reported beside its
+picture. What the pixels should be is left to the unit tests, and a frame that cannot be had to [the
+pixel data](#pixel-data).
 
-The output says how many images were shown by a window, a VOI LUT, their values or their full range,
-and a run over the whole corpus fails where one of the four was met by no image. `--report` prints a
-line per file, `RENDER <id>`, with what the renderer reported.
+The exception is a `PALETTE COLOR` image that has only segmented palettes, which the library does not
+read: `RenderError::NoPalette` with `segmented`. In the public corpus these are three copies of one
+image, `gdcm-US-ALOKA-16.dcm` of both `pydicom-data` and `gdcm`, and `gdcm-US-ALOKA-16_big.dcm`. They
+are listed in `harness/src/render.rs`, and the run fails if one of them does not give this error, or
+if another file does. In a local collection it is counted and accepted.
+
+The output says how many grayscale images were shown by a window, a VOI LUT, their values or their
+full range, how many of color there were of each Photometric Interpretation, and how many have
+segmented palettes. A run over the whole corpus fails where no image met one of the four, or was of
+`PALETTE COLOR`, `RGB`, `YBR_FULL` or `YBR_FULL_422`. `--report` prints a line per file,
+`RENDER <id>`, with what the renderer reported.
 
 ## Encoded frames
 
