@@ -200,11 +200,11 @@ fn a_window_is_the_function_of_the_standard() {
             let (pixels, applied) = rendered(&set, &Voi::Default);
             assert_eq!(pixels, expected, "{function}");
             let window = Window::new(5.0, 10.0, function).unwrap();
-            let AppliedVoi::WindowAt {
+            let Some(AppliedVoi::WindowAt {
                 index: 0,
                 window: applied,
                 ..
-            } = applied.voi()
+            }) = applied.voi()
             else {
                 panic!("{applied:?}");
             };
@@ -342,8 +342,11 @@ fn a_voi_lut_maps_what_the_rescale_gives() {
     assert_eq!(pixels(&set, &Voi::Default), expected);
     assert_eq!(pixels(&set, &Voi::LutAt(1)), expected);
     let (_, applied) = rendered(&set, &Voi::LutAt(1));
-    assert!(matches!(applied.voi(), AppliedVoi::LutAt { index: 1, .. }));
-    assert_eq!(applied.voi().window(), None);
+    assert!(matches!(
+        applied.voi(),
+        Some(AppliedVoi::LutAt { index: 1, .. })
+    ));
+    assert_eq!(applied.voi().and_then(AppliedVoi::window), None);
 
     // An odd number of bytes has a pad, which is no entry. 12 bits: y = 255 entry / 4095.
     let odd = lut_as(Vr::Us, [3, 0, 8], vec![1, 2, 3, 0]);
@@ -383,8 +386,8 @@ fn without_a_window_the_bits_decide() {
     let (grays, applied) = rendered(&set, &Voi::Default);
     assert_eq!(grays, [0, 64, 255]);
     let over = Window::new(200.0, 200.0, EXACT).unwrap();
-    assert_eq!(*applied.voi(), AppliedVoi::Values(Some(over)));
-    assert_eq!(applied.voi().window(), Some(over));
+    assert_eq!(applied.voi(), Some(&AppliedVoi::Values(Some(over))));
+    assert_eq!(applied.voi().and_then(AppliedVoi::window), Some(over));
     // The identity is there to ask for: y = 255 x / 4095, 6.23, 9.34 and 18.68.
     assert_eq!(pixels(&set, &Voi::FullRange), [6, 9, 19]);
     // A slope below 0 turns it round: 10 - x is -4085 to 10.
@@ -408,7 +411,7 @@ fn a_frame_of_one_value_has_the_lowest_output() {
     // PS3.3 §C.11.2.1.2.1 has (x1 + x2 + 1) / 2 and x2 - x1 + 1 for the window.
     let (_, applied) = rendered(&image(16, false, &[7; 3]), &Voi::Values);
     let threshold = Window::linear(7.5, 1.0).unwrap();
-    assert_eq!(applied.voi().window(), Some(threshold));
+    assert_eq!(applied.voi().and_then(AppliedVoi::window), Some(threshold));
     for value in [1e-17, 0.3, 4_503_599_627_370_496.0, f32::MAX, -1e30] {
         assert_eq!(
             pixels(&float_image(&[value; 2]), &Voi::Default),
@@ -465,7 +468,7 @@ fn padding_is_black_and_not_counted() {
         assert_eq!(pixels(&set, &voi), [0; 4]);
     }
     let (_, applied) = rendered(&set, &Voi::Default);
-    assert_eq!(*applied.voi(), AppliedVoi::Values(None));
+    assert_eq!(applied.voi(), Some(&AppliedVoi::Values(None)));
 }
 
 #[test]
@@ -559,7 +562,11 @@ fn groups(rescale: Option<(&str, &str)>, window: Option<(&str, &str)>) -> Datase
 /// The window frame `index` was rendered with, and what was wrong.
 fn window_and_issues(set: &Dataset<'_>, index: usize) -> (f64, Vec<RenderIssue>) {
     let rendered = render_frame(set, index, &Voi::Default).unwrap();
-    let window = rendered.applied().voi().window().unwrap();
+    let window = rendered
+        .applied()
+        .voi()
+        .and_then(AppliedVoi::window)
+        .unwrap();
     (window.center(), rendered.applied().issues().to_vec())
 }
 
@@ -639,7 +646,7 @@ fn a_functional_group_goes_as_a_whole() {
     let (pixels, applied) = rendered(&set, &Voi::Default);
     assert_eq!(pixels, [0, 255]);
     let over = Window::new(5.0, 10.0, EXACT).unwrap();
-    assert_eq!(*applied.voi(), AppliedVoi::Values(Some(over)));
+    assert_eq!(applied.voi(), Some(&AppliedVoi::Values(Some(over))));
     assert_eq!(applied.issues(), [both, none]);
 }
 
@@ -926,7 +933,7 @@ fn windows_that_cannot_be_used_are_passed_over() {
     // A number is the one the file gives, and one that is asked for has nothing to pass over.
     let (_, applied) = rendered(&set, &Voi::WindowAt(4));
     assert_eq!(
-        applied.voi().window(),
+        applied.voi().and_then(AppliedVoi::window),
         Some(Window::linear(6.0, 12.0).unwrap())
     );
     assert_eq!(applied.issues(), []);
@@ -1511,36 +1518,6 @@ fn an_undefined_photometric_interpretation_is_shown_as_monochrome2() {
 }
 
 #[test]
-fn a_frame_of_color_is_not_rendered() {
-    // Covers: REQ-CODEC-0012
-    let palette = with(image(8, false, &TO_TEN), |set| {
-        set.set_str(tags::PHOTOMETRIC_INTERPRETATION, "PALETTE COLOR")
-            .unwrap();
-    });
-    let several = |term: &str| {
-        with(image(8, false, &[1, 2, 3]), |set| {
-            set.set_u16s(tags::COLUMNS, &[1]).unwrap();
-            set.set_u16s(tags::SAMPLES_PER_PIXEL, &[3]).unwrap();
-            set.set_u16s(tags::PLANAR_CONFIGURATION, &[0]).unwrap();
-            set.set_str(tags::PHOTOMETRIC_INTERPRETATION, term).unwrap();
-        })
-    };
-    for (set, samples) in [(palette, 1), (several("RGB"), 3), (several("ODD"), 3)] {
-        let codecs = CodecRegistry::new();
-        let frames = ImageFrames::of(&set, uids::EXPLICIT_VR_LITTLE_ENDIAN, &codecs).unwrap();
-        let frame = frames.get(0).unwrap();
-        let renderer = Renderer::of(&set);
-        let error = RenderError::NotGrayscale {
-            photometric_interpretation: frame.description().photometric_interpretation().clone(),
-            samples_per_pixel: samples,
-        };
-        assert_eq!(renderer.render(&frame, &Voi::Default), Err(error.clone()));
-        assert_eq!(renderer.window_of(&frame), Err(error.clone()));
-        assert_eq!(renderer.rendered_len(&frame), Err(error));
-    }
-}
-
-#[test]
 fn a_buffer_of_another_length_is_refused() {
     // Covers: REQ-CODEC-0012
     let set = image(16, false, &TO_TEN);
@@ -2082,7 +2059,7 @@ proptest! {
                         prop_assert!(!issue.to_string().is_empty());
                     }
                     // The window it says it applied is what it applied.
-                    if let Some(window) = rendered.applied().voi().window() {
+                    if let Some(window) = rendered.applied().voi().and_then(AppliedVoi::window) {
                         let again = render_frame(&set, index, &Voi::Window(window)).unwrap();
                         prop_assert_eq!(rendered.pixels(), again.pixels());
                     }

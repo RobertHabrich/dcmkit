@@ -692,7 +692,7 @@ the windows of every frame of a multi-frame image included.
 # let pixels = pixels.map(u16::to_le_bytes).concat();
 # dataset.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, pixels));
 # let syntax = uids::EXPLICIT_VR_LITTLE_ENDIAN;
-use dcmkit::codecs::{CodecRegistry, ImageFrames, Renderer, Voi, Window};
+use dcmkit::codecs::{AppliedVoi, CodecRegistry, ImageFrames, Renderer, Voi, Window};
 
 let codecs = CodecRegistry::new();
 let frames = ImageFrames::of(&dataset, syntax, &codecs)?;
@@ -719,11 +719,11 @@ assert_eq!(pixels, [0, 69, 77, 255]);
 
 // Dragging: start with the window that is shown, and make another each time. A frame shown by a
 // VOI LUT has none, nor does one that is all padding.
-let shown = applied.voi().window().ok_or("not shown by a window")?;
+let shown = applied.voi().and_then(AppliedVoi::window).ok_or("not shown by a window")?;
 assert_eq!((shown.center(), shown.width()), (500.0, 2000.0));
 let dragged = Window::new(shown.center() + 10.0, shown.width() + 50.0, shown.function())?;
 let applied = renderer.render_to(&frame, &Voi::Window(dragged), &mut pixels)?;
-assert_eq!(applied.voi().window(), Some(dragged));
+assert_eq!(applied.voi().and_then(AppliedVoi::window), Some(dragged));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -773,7 +773,7 @@ let codecs = CodecRegistry::new();
 let frame = ImageFrames::of(&dataset, syntax, &codecs)?.get(0)?;
 let picture = Renderer::of(&dataset).render(&frame, &Voi::Default)?;
 let applied = picture.applied();
-assert!(matches!(applied.voi(), AppliedVoi::FullRange(_)));
+assert!(matches!(applied.voi(), Some(AppliedVoi::FullRange(_))));
 assert!(matches!(applied.issues(), [RenderIssue::WindowsNotUsable { .. }]));
 for issue in applied.issues() {
     eprintln!("{issue}");

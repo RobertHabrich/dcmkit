@@ -164,35 +164,50 @@ impl Pipeline<'_> {
 
     /// The grays of the frame, into `out`, which has a place for each sample.
     pub(super) fn render(&self, samples: &FrameSamples<'_>, out: &mut [u8]) {
-        match Table::of(samples) {
-            Some(table) => self.render_with(table, samples, out),
-            None => self.render_each(samples, out),
-        }
+        show(samples, out, |stored| self.gray(stored));
     }
+}
 
-    /// [`render`](Self::render) with a table of the gray of each value there can be.
-    fn render_with(&self, table: Table, samples: &FrameSamples<'_>, out: &mut [u8]) {
-        let mut grays = vec![BLACK; table.width.len()];
-        for (stored, index) in table.values() {
-            if let Some(gray) = grays.get_mut(index) {
-                *gray = self.gray(stored);
-            }
-        }
-        match table.width {
-            Width::Byte => look_up::<u8, 0x100>(samples, &grays, out),
-            Width::Word => look_up::<u16, 0x1_0000>(samples, &grays, out),
-        }
+/// What `shown` makes of each stored value of the frame, its gray or its color, into `out`, which has
+/// a place for each sample.
+pub(super) fn show<O: Copy + Default>(
+    samples: &FrameSamples<'_>,
+    out: &mut [O],
+    shown: impl Fn(f64) -> O,
+) {
+    match Table::of(samples) {
+        Some(table) => show_with(table, samples, out, shown),
+        None => show_each(samples, out, shown),
     }
+}
 
-    /// [`render`](Self::render) with the gray of each pixel worked out for itself.
-    fn render_each(&self, samples: &FrameSamples<'_>, out: &mut [u8]) {
-        let mut places = out.iter_mut();
-        each_block(samples, |block: &[f64]| {
-            for (stored, gray) in block.iter().zip(&mut places) {
-                *gray = self.gray(*stored);
-            }
-        });
+/// [`show`] with a table of what is shown for each value there can be.
+fn show_with<O: Copy + Default>(
+    table: Table,
+    samples: &FrameSamples<'_>,
+    out: &mut [O],
+    shown: impl Fn(f64) -> O,
+) {
+    let mut all = vec![O::default(); table.width.len()];
+    for (stored, index) in table.values() {
+        if let Some(place) = all.get_mut(index) {
+            *place = shown(stored);
+        }
     }
+    match table.width {
+        Width::Byte => look_up::<u8, O, 0x100>(samples, &all, out),
+        Width::Word => look_up::<u16, O, 0x1_0000>(samples, &all, out),
+    }
+}
+
+/// [`show`] with each pixel worked out for itself.
+fn show_each<O>(samples: &FrameSamples<'_>, out: &mut [O], shown: impl Fn(f64) -> O) {
+    let mut places = out.iter_mut();
+    each_block(samples, |block: &[f64]| {
+        for (stored, place) in block.iter().zip(&mut places) {
+            *place = shown(*stored);
+        }
+    });
 }
 
 /// A table with a place for each value that a sample of up to 16 bits can have.
@@ -267,21 +282,21 @@ impl Table {
     }
 }
 
-/// The gray of each sample out of `grays`, which has `N`, one for each `T`.
-fn look_up<T: Sample + Into<usize>, const N: usize>(
+/// What is shown for each sample out of `all`, which has `N` places, one for each `T`.
+fn look_up<T: Sample + Into<usize>, O: Copy, const N: usize>(
     samples: &FrameSamples<'_>,
-    grays: &[u8],
-    out: &mut [u8],
+    all: &[O],
+    out: &mut [O],
 ) {
     // That the length is known spares a check for each pixel.
-    let Some(grays) = grays.first_chunk::<N>() else {
+    let Some(all) = all.first_chunk::<N>() else {
         return;
     };
     let mut places = out.chunks_mut(BLOCK);
     each_block(samples, |block: &[T]| {
-        for (stored, gray) in block.iter().zip(places.next().unwrap_or_default()) {
+        for (stored, place) in block.iter().zip(places.next().unwrap_or_default()) {
             let index: usize = (*stored).into();
-            *gray = grays[index % N];
+            *place = all[index % N];
         }
     });
 }

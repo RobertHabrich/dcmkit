@@ -2,7 +2,7 @@ use dcmkit_test_support::proptest_config;
 use proptest::prelude::*;
 use proptest::sample::select;
 
-use super::{Display, Input, Modality, Pipeline, Table};
+use super::{Display, Input, Modality, Pipeline, Table, show_each, show_with};
 use crate::codecs::render::attributes::{Attributes, Padding};
 use crate::codecs::render::lut::{InputSign, Lut};
 use crate::codecs::{FrameSamples, PixelDescription, SampleType, VoiLutFunction, Window};
@@ -99,10 +99,10 @@ proptest! {
         let pipeline = Pipeline { input, display, inverted };
 
         let mut each = vec![1; samples.sample_count()];
-        pipeline.render_each(&samples, &mut each);
+        show_each(&samples, &mut each, |stored| pipeline.gray(stored));
         let mut by_table = vec![2; samples.sample_count()];
         let table = Table::for_kind(samples.kind()).unwrap();
-        pipeline.render_with(table, &samples, &mut by_table);
+        show_with(table, &samples, &mut by_table, |stored| pipeline.gray(stored));
         prop_assert_eq!(each, by_table);
 
         prop_assert_eq!(

@@ -5,12 +5,15 @@ use std::cmp::Ordering;
 use std::io::{self, Read, Seek};
 
 use crate::codecs::description::is_empty;
-use crate::codecs::{RenderIssue, SampleType, VoiLutFunction, Window};
+use crate::codecs::{
+    PhotometricInterpretation, RenderError, RenderIssue, SampleType, VoiLutFunction, Window,
+};
 use crate::core::{Tag, Vr};
 use crate::dictionary::{tags, uids};
 use crate::object::{DataElement, Dataset};
 
-use super::lut::Lut;
+use super::lut::{Descriptor, Lut};
+use super::palette::{COLORS, Palette, Stored as StoredTable};
 
 /// The attributes of an image that its frames are rendered by.
 #[derive(Debug, Clone, Default)]
@@ -23,6 +26,10 @@ pub(super) struct Attributes {
     shared_items: usize,
     /// Those of each frame, by its index.
     frames: Vec<Steps>,
+    /// Whether the data set says that the image is one of color.
+    color: bool,
+    /// The tables of a `PALETTE COLOR` image, or why there are none; `None` for another image.
+    palette: Option<Box<Result<Palette, RenderError>>>,
 }
 
 /// The first two steps of the grayscale pipeline, those that are stated in one place. In a box,
@@ -401,6 +408,26 @@ impl Attributes {
         Some(voi)
     }
 
+    /// Whether the image is one of color by its Photometric Interpretation (0028,0004).
+    pub(super) const fn is_color(&self) -> bool {
+        self.color
+    }
+
+    /// The Palette Color Lookup Tables.
+    ///
+    /// # Errors
+    /// [`RenderError::NoPalette`] or [`RenderError::Unread`].
+    pub(super) fn palette(&self) -> Result<&Palette, RenderError> {
+        match self.palette.as_deref() {
+            Some(palette) => palette.as_ref().map_err(Clone::clone),
+            // The data set is not one of `PALETTE COLOR`, though the frame is.
+            None => Err(RenderError::NoPalette {
+                tag: tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DESCRIPTOR,
+                segmented: false,
+            }),
+        }
+    }
+
     /// The issue that the functional groups have no item for frame `index`, if so.
     pub(super) fn no_item(&self, index: usize) -> Option<RenderIssue> {
         let items = self.frames.len();
@@ -429,7 +456,19 @@ impl<S: Read + Seek> Reader<'_, S> {
         let shared_items = shared.len();
         let shared = shared.first().map(|item| self.groups(item));
         let frames = items(set, tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE).iter();
+        let interpretation = self.text(set, tags::PHOTOMETRIC_INTERPRETATION);
+        let interpretation = interpretation.map(|code| PhotometricInterpretation::from_code(&code));
+        let palette = match &interpretation {
+            Ok(PhotometricInterpretation::PaletteColor) => Some(self.palette(set)),
+            Ok(_) => None,
+            Err(tag) => Some(Err(RenderError::Unread { tag: *tag })),
+        };
         Attributes {
+            color: interpretation.is_ok_and(|interpretation| {
+                use PhotometricInterpretation::{Monochrome1, Monochrome2, Other};
+                !matches!(interpretation, Monochrome1 | Monochrome2 | Other(_))
+            }),
+            palette: palette.map(Box::new),
             padding: [
                 self.padding(
                     set,
@@ -684,6 +723,27 @@ impl<S: Read + Seek> Reader<'_, S> {
             }
             _ => Ok(None),
         })
+    }
+
+    /// The Palette Color Lookup Tables of `set`.
+    fn palette(&mut self, set: &Dataset<'_>) -> Result<Palette, RenderError> {
+        let mut table = |color: super::palette::Color| {
+            let unread = |tag| RenderError::Unread { tag };
+            let none = |tag| RenderError::NoPalette {
+                tag,
+                segmented: set
+                    .get(color.segmented_data)
+                    .is_some_and(|element| !is_empty(element)),
+            };
+            let descriptor = self.field(set, color.descriptor).map_err(unread)?;
+            let descriptor = descriptor.and_then(|(vr, value)| Descriptor::of((vr, &value)));
+            let descriptor = descriptor.ok_or_else(|| none(color.descriptor))?;
+            let data = self.field(set, color.data).map_err(unread)?;
+            let table = data.and_then(|(_, data)| StoredTable::of(descriptor, data));
+            table.ok_or_else(|| none(color.data))
+        };
+        let [red, green, blue] = COLORS;
+        Ok(Palette::of(&[table(red)?, table(green)?, table(blue)?]))
     }
 
     fn padding(&mut self, set: &Dataset<'_>, value: Tag, limit: Tag) -> Stated {

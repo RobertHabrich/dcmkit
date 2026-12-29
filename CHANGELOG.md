@@ -103,19 +103,28 @@ Each release names the edition of the DICOM standard its tables are generated fr
   stored, and floating-point samples. What cannot be given is a `SampleError`, such as a type that is
   too narrow, or `YBR_FULL_422` with Planar Configuration 1, whose layout the standard does not
   define (#682).
-- **codecs:** grayscale frames are rendered for display, as 8-bit pictures with 0 black and 255
-  white. `Renderer::of` reads what the data set says once, for all frames, and `render` or
-  `render_to`, into a buffer that is used again, applies the Modality LUT or rescale, the window or
-  VOI LUT, and the inversion of `MONOCHROME1`, taken for each frame from its functional groups where
-  the image has them. `Voi` selects a window or VOI LUT of the data set, a `Window` of yours with the
-  function `LINEAR`, `LINEAR_EXACT` or `SIGMOID`, the values of the frame, or its full range.
-  `Voi::Default` takes the first usable window, or else the first usable VOI LUT; without either, an
-  image of up to 8 bits is shown over its full range, and one of more bits or of floating-point
-  samples over the values of the frame, where the standard has the full range for all. Pixel padding
-  is black. The result says what was applied and, as `RenderIssue`s, what in the attributes
-  contradicts something or could not be used. Frames of color are a `RenderError` so far, and the
+- **codecs:** frames are rendered for display, as 8-bit pictures: of grayscale with 0 black and 255
+  white, and of color in RGB (`PixelFormat`). `Renderer::of` reads what the data set says once, for
+  all frames, and `render` or `render_to`, into a buffer that is used again, applies the Modality
+  LUT or rescale, the window or VOI LUT, and the inversion of `MONOCHROME1`, taken for each frame
+  from its functional groups where the image has them. `Voi` selects a window or VOI LUT of the data
+  set, a `Window` of yours with the function `LINEAR`, `LINEAR_EXACT` or `SIGMOID`, the values of
+  the frame, or its full range. `Voi::Default` takes the first usable window, or else the first
+  usable VOI LUT; without either, an image of up to 8 bits is shown over its full range, and one of
+  more bits or of floating-point samples over the values of the frame, where the standard has the
+  full range for all. Pixel padding is black. The result says what was applied and, as
+  `RenderIssue`s, what in the attributes contradicts something or could not be used. The
   Presentation LUT Shape is not looked at. `ImageFrame::index` tells which frame of the image one
   is, and two frames are equal only if it is the same (#704).
+- **codecs:** `Renderer` renders color as well, three bytes for each pixel. `PALETTE COLOR` goes
+  through the Palette Color Lookup Tables of the data set, of whose 16-bit entries the higher byte
+  is shown, or all of them as they are if none is above 255. `RGB` is scaled from the range of Bits
+  Stored, up to 64 bits, and `YBR_FULL` and `YBR_FULL_422` of up to 16 bits are converted as `to_rgb`
+  does. A window has no effect on color, whichever is asked for, and `Applied::voi` is `None`. Tables
+  that contradict their descriptors are used, and reported as `RenderIssue`s, as is an image declared
+  as `RGB` whose codestream says YCbCr. A palette that is missing or segmented is a
+  `RenderError::NoPalette`, and a frame of another kind, such as `CMYK`, a `RenderError::Unsupported`.
+  ICC profiles, alpha tables and Supplemental Palettes are not applied (#705).
 - **codecs:** JPEG Lossless is decoded, 1.2.840.10008.1.2.4.70 (first-order prediction, the usual
   one) and 1.2.840.10008.1.2.4.57 (any predictor), by the codec `JpegDecoder` that every
   `CodecRegistry` has: 2 to 16 bits a sample, one component or several, with restart intervals. A

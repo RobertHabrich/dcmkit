@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use crate::codecs::error::Named;
-use crate::codecs::{PhotometricInterpretation, SampleError};
+use crate::codecs::error::{Named, sample_kind};
+use crate::codecs::{PhotometricInterpretation, SampleError, SampleType};
 use crate::core::Tag;
 use crate::dictionary::tags;
 
@@ -156,6 +156,58 @@ pub enum RenderIssue {
         /// The value used.
         used: i32,
     },
+    /// The codestream of the frame has marker segments that say its samples are of another color space
+    /// than Photometric Interpretation (0028,0004)
+    /// ([`Contradiction::ColorSpace`](crate::codecs::Contradiction::ColorSpace)). It is shown by
+    /// Photometric Interpretation; if the markers are right, the colors are wrong.
+    ColorSpace {
+        /// Photometric Interpretation.
+        declared: PhotometricInterpretation,
+        /// What the marker segments say.
+        marked: PhotometricInterpretation,
+    },
+    /// The descriptors of the three Palette Color Lookup Tables, (0028,1101) to (0028,1103), are not
+    /// the same, as PS3.3 §C.7.6.3.1.5 has them. Each color is read by its own.
+    PaletteDescriptorsDiffer,
+    /// The data of a Palette Color Lookup Table has another number of entries than its descriptor
+    /// says. If it has fewer, its last entry goes for the rest; what is beyond the number stated is
+    /// ignored.
+    PaletteLength {
+        /// The data, such as Red Palette Color Lookup Table Data (0028,1201).
+        tag: Tag,
+        /// The number of entries by the descriptor, 65536 where that has a 0.
+        stated: usize,
+        /// The number of entries there are.
+        held: usize,
+    },
+    /// The descriptor of a Palette Color Lookup Table gives the entries a number of bits that they do
+    /// not have by the length of the data, or by the highest of them. Those used are 8, one byte for
+    /// each entry, or 16, of which the higher 8 are shown.
+    ///
+    /// Entries of 8 bits in 16 each, which PS3.3 §C.7.6.3.1.5 describes, are not reported.
+    PaletteBits {
+        /// The descriptor, such as Red Palette Color Lookup Table Descriptor (0028,1101).
+        tag: Tag,
+        /// The number of bits by the descriptor.
+        stated: u16,
+        /// The number used: 8 or 16.
+        used: u16,
+    },
+    /// The entries of the Palette Color Lookup Tables have 16 bits, and none of the three colors has
+    /// one above 255: they are not scaled to the whole range, as PS3.3 §C.7.6.3.1.6 asks. They are
+    /// taken for the intensities in 8 bits. Otherwise the image would be black.
+    PaletteNotScaled,
+    /// The first value mapped by the descriptor of a Palette Color Lookup Table is another number by
+    /// its VR than by the pixels, which are signed or not by Pixel Representation (0028,0103) (PS3.3
+    /// §C.7.6.3.1.5). It is read as [`LutFirstValue`](Self::LutFirstValue) says.
+    PaletteFirstValue {
+        /// The descriptor, such as Red Palette Color Lookup Table Descriptor (0028,1101).
+        tag: Tag,
+        /// The value by the VR.
+        stated: i32,
+        /// The value used.
+        used: i32,
+    },
 }
 
 impl fmt::Display for RenderIssue {
@@ -301,27 +353,89 @@ impl fmt::Display for RenderIssue {
                 Named(*tag),
                 Named(tags::BITS_STORED)
             ),
+            Self::ColorSpace { declared, marked } => write!(
+                f,
+                "a marker of the codestream says {marked}, and the frame is shown as {declared}, by \
+                 {}; its colors can be wrong",
+                Named(tags::PHOTOMETRIC_INTERPRETATION)
+            ),
+            Self::PaletteDescriptorsDiffer => f.write_str(
+                "the descriptors of the red, green and blue Palette Color Lookup Tables are not the \
+                 same; each color is read by its own",
+            ),
+            Self::PaletteLength { tag, stated, held } => write!(
+                f,
+                "{} has {held} entries, and its descriptor says {stated}",
+                Named(*tag)
+            ),
+            Self::PaletteBits { tag, stated, used } => write!(
+                f,
+                "{} says entries of {stated} bits, and they are read as {used} bits",
+                Named(*tag)
+            ),
+            Self::PaletteNotScaled => f.write_str(
+                "the Palette Color Lookup Tables have entries of 16 bits and none above 255; shown \
+                 as intensities in 8 bits",
+            ),
+            Self::PaletteFirstValue { tag, stated, used } if stated == used => write!(
+                f,
+                "the first value mapped by {} is {stated} by its VR, which is not the one for the \
+                 pixels; kept as it is, as the other number does not fit them better",
+                Named(*tag)
+            ),
+            Self::PaletteFirstValue { tag, stated, used } => write!(
+                f,
+                "the first value mapped by {} is {stated} by its VR; read as {used}, which fits the \
+                 pixels better",
+                Named(*tag)
+            ),
         }
     }
 }
 
-/// Why a [`Renderer`](crate::codecs::Renderer) does not render a frame: it is not one of
-/// grayscale, or what was asked for is not there.
+/// Why a [`Renderer`](crate::codecs::Renderer) does not render a frame: it is of a kind that is not
+/// shown, or what it takes or what was asked for is not there.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum RenderError {
-    /// The frame is not a grayscale one: by its Photometric Interpretation (0028,0004) it is one of
-    /// color, `PALETTE COLOR` included, or it has several samples per pixel. The library does not
-    /// render these yet.
+    /// The library does not show frames of this kind. It shows one sample per pixel in
+    /// `MONOCHROME1`, `MONOCHROME2`, `PALETTE COLOR` or a Photometric Interpretation (0028,0004) that
+    /// the standard does not define, integers in `RGB`, and unsigned ones of up to 16 bits, in cells
+    /// of whole bytes, in `YBR_FULL` and `YBR_FULL_422`.
     #[error(
-        "a frame of {photometric_interpretation} with {samples_per_pixel} samples per pixel is not \
-         grayscale"
+        "a frame of {photometric_interpretation} with {samples_per_pixel} samples per pixel, each \
+         one {}, cannot be shown",
+        sample_kind(*sample_type, *bits_stored)
     )]
-    NotGrayscale {
+    Unsupported {
         /// Photometric Interpretation.
         photometric_interpretation: PhotometricInterpretation,
         /// Samples per Pixel (0028,0002).
         samples_per_pixel: u16,
+        /// What the samples are.
+        sample_type: SampleType,
+        /// Bits Stored (0028,0101).
+        bits_stored: u16,
+    },
+
+    /// The frame is one of `PALETTE COLOR`, and the data set has no lookup table that can be used for
+    /// one of the three colors: a descriptor of three numbers, and data with an entry (PS3.3
+    /// §C.7.6.3.1.5, §C.7.6.3.1.6). It is also given, with the red descriptor, where only the frame
+    /// is one of `PALETTE COLOR` by its own description and the data set is not: its tables are not read
+    /// then.
+    #[error(
+        "{} gives no lookup table for the colors{}",
+        Named(*tag),
+        if *segmented { "; there is a segmented one, which is not supported" } else { "" }
+    )]
+    NoPalette {
+        /// The attribute that is missing or cannot be used: a descriptor, such as Red Palette Color
+        /// Lookup Table Descriptor (0028,1101), or data, such as Red Palette Color Lookup Table Data
+        /// (0028,1201).
+        tag: Tag,
+        /// Whether the color has a segmented table instead, such as Segmented Red Palette Color
+        /// Lookup Table Data (0028,1221), which the library does not read.
+        segmented: bool,
     },
 
     /// The frame has no samples that can be read as numbers.

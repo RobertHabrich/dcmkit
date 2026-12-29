@@ -213,7 +213,7 @@ pub(super) fn ybr_of(rgb: [u8; 3]) -> [u8; 3] {
 
 /// Red, green and blue of a pixel, from 0 to 2 · `half` - 1.
 #[inline]
-fn pixel_of([y, cb, cr]: [i64; 3], half: i64) -> [u16; 3] {
+pub(super) fn pixel_of([y, cb, cr]: [i64; 3], half: i64) -> [u16; 3] {
     let (cb, cr) = (cb - half, cr - half);
     FACTORS.map(|[blue, red]| {
         // Of samples of 16 bits, less than 2^42.

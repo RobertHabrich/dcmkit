@@ -22,7 +22,7 @@ pub struct Findings {
     images: usize,
     /// Their pictures, one for each frame and VOI LUT step.
     pictures: usize,
-    /// The images of color, which are not rendered yet.
+    /// The images of color, which are left out.
     color: usize,
     /// What the default came to for the first frame of each image.
     defaults: BTreeMap<&'static str, usize>,
@@ -93,8 +93,10 @@ impl Findings {
                 .chain(luts.map(|lut| Voi::LutAt(lut.index())));
             for voi in steps {
                 match renderer.render(&frame, &voi) {
-                    Ok(picture) => self.count(&picture, index == 0 && voi == Voi::Default),
-                    Err(RenderError::NotGrayscale { .. }) => {
+                    Ok(picture) if picture.applied().voi().is_some() => {
+                        self.count(&picture, index == 0 && voi == Voi::Default);
+                    }
+                    Ok(_) | Err(RenderError::NoPalette { .. }) => {
                         self.color += usize::from(index == 0);
                         return;
                     }
@@ -115,11 +117,11 @@ impl Findings {
         }
         self.images += 1;
         let step = match picture.applied().voi() {
-            AppliedVoi::WindowAt { .. } => "a window of the data set",
-            AppliedVoi::LutAt { .. } => "a VOI LUT",
-            AppliedVoi::Values(Some(_)) => "the values of the frame",
-            AppliedVoi::Values(None) => "no value at all",
-            AppliedVoi::FullRange(_) => "the full range",
+            Some(AppliedVoi::WindowAt { .. }) => "a window of the data set",
+            Some(AppliedVoi::LutAt { .. }) => "a VOI LUT",
+            Some(AppliedVoi::Values(Some(_))) => "the values of the frame",
+            Some(AppliedVoi::Values(None)) => "no value at all",
+            Some(AppliedVoi::FullRange(_)) => "the full range",
             _ => "something else",
         };
         *self.defaults.entry(step).or_default() += 1;
@@ -143,7 +145,7 @@ impl Findings {
         )];
         parts.extend(self.defaults.keys().map(|step| format!("by {step}")));
         if self.color > 0 {
-            parts.push(format!("{} of color not rendered", self.color));
+            parts.push(format!("{} of color left out", self.color));
         }
         parts.extend(self.issues.iter().cloned());
         parts.extend(self.problems.iter().cloned());
@@ -171,7 +173,7 @@ impl Tally {
         println!(
             "corpus: {} grayscale image(s) rendered in {} picture(s), by default {}; {} file(s) \
              with an attribute that contradicts another or cannot be used; {} image(s) of color \
-             not rendered",
+             left out",
             self.images,
             self.pictures,
             defaults.join(", "),
