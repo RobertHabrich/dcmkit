@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "The dcmkit command: dump, convert and validate DICOM files, and test, query and exchange files with DICOM nodes (C-ECHO, C-STORE, C-FIND, C-MOVE, C-GET)."
+description = "The dcmkit command: dump, convert, validate and render DICOM files, and test, query and exchange files with DICOM nodes (C-ECHO, C-STORE, C-FIND, C-MOVE, C-GET)."
 documentation = "https://roberthabrich.github.io/dcmkit/"
 readme = "README.md"
 keywords = ["dicom", "medical-imaging", "healthcare", "pacs", "cli"]
@@ -26,6 +26,9 @@ doc = false
 [dependencies]
 # `tokio` for the network commands: the associations, the server and the service classes on them.
 dcmkit = { workspace = true, features = ["tokio"] }
+# The PNG writer of `render`, which streams the rendered rows; the library renders, this only
+# encodes (MIT or Apache-2.0).
+png = { version = "0.18", default-features = false }
 # The runtime the network commands run on (`rt`), the TCP connection and the timeouts (`net`,
 # `time`), waiting for two things at once (`macros`), the signals that stop `listen` and cancel
 # `find`, `move` and `get` (`signal`), and the count of those signals (`sync`).
