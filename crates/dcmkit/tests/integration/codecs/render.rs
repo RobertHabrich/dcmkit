@@ -125,10 +125,27 @@ fn render_frame(set: &Dataset<'_>, index: usize, voi: &Voi) -> Result<Rendered, 
     let mut pixels = vec![77; frame.samples().unwrap().sample_count()];
     match (&result, renderer.render_to(&frame, voi, &mut pixels)) {
         (Ok(picture), Ok(applied)) => {
-            assert_eq!(
-                (picture.pixels(), picture.applied()),
-                (&pixels[..], &applied)
-            );
+            // Miri varies `exp` by a few ULP on purpose, and where a sigmoid is at one half (a
+            // width so large that every value is at the center, say) a gray can be 127 or 128 by
+            // chance: under Miri a gray of a sigmoid may differ by 1 between two calls. What was
+            // applied is the same.
+            let sigmoid = cfg!(miri)
+                && applied
+                    .voi()
+                    .and_then(AppliedVoi::window)
+                    .is_some_and(|window| window.function() == VoiLutFunction::Sigmoid);
+            if sigmoid {
+                assert_eq!(picture.applied(), &applied);
+                assert_eq!(picture.pixels().len(), pixels.len());
+                for (one, other) in picture.pixels().iter().zip(&pixels) {
+                    assert!(one.abs_diff(*other) <= 1, "{one} and {other}");
+                }
+            } else {
+                assert_eq!(
+                    (picture.pixels(), picture.applied()),
+                    (&pixels[..], &applied)
+                );
+            }
             assert_eq!(renderer.rendered_len(&frame), Ok(pixels.len()));
             assert_eq!(picture.format(), PixelFormat::Gray8);
             assert_eq!(picture.rows(), frame.description().rows());
