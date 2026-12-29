@@ -279,7 +279,9 @@ impl Read for Counting<'_> {
 fn results_are_read_as_they_are_taken() {
     // Covers: REQ-OBJ-0015
     let one = study("1.2.840.99999.1.2.3.4.5.6.7.8.9");
-    let count = 8 * BUFFER_SIZE / one.len();
+    // Under Miri three buffers' worth: a buffer's worth read is still a third of it.
+    let buffers = if cfg!(miri) { 3 } else { 8 };
+    let count = buffers * BUFFER_SIZE / one.len();
     let text = format!("[{}]", vec![one; count].join(","));
     let read = Cell::new(0);
     let mut results = JsonDecoder::new().read_results(Counting {
@@ -296,7 +298,7 @@ fn results_are_read_as_they_are_taken() {
         uid_of(&first),
         Some(&b"1.2.840.99999.1.2.3.4.5.6.7.8.9\0"[..])
     );
-    // A buffer's worth at most, of eight.
+    // A buffer's worth at most, of eight (of three under Miri).
     assert!(
         read.get() <= BUFFER_SIZE,
         "{} of {}",

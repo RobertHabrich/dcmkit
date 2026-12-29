@@ -1509,8 +1509,8 @@ mod tests {
         let mut seen = HashSet::new();
         let mut broken = Vec::new();
         // Walking every IOD takes the better part of an hour under Miri, so there it is every
-        // 16th: each still goes through the same code, and the others only add attributes.
-        let every = if cfg!(miri) { 16 } else { 1 };
+        // 32nd: each still goes through the same code, and the others only add attributes.
+        let every = if cfg!(miri) { 32 } else { 1 };
         for iod in crate::iod::iods().iter().step_by(every) {
             let scope = Scope::top(Some(iod));
             check_types(
