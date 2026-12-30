@@ -40,6 +40,8 @@
 //!   Every image among them whose frames the library decodes is rendered for display, its first,
 //!   middle and last frame, without an error, but for the three with segmented palettes
 //!   (REQ-CODEC-0012; see `render`).
+//!   The frames of the images in Deflated Image Frame Compression, which no peer decodes, must be
+//!   those of the uncompressed files they were made from (REQ-CODEC-0010; see `originals`).
 //!   Every native image of unsigned samples of 8 bits, grayscale or color, is encoded as JPEG
 //!   Baseline, and what the library decodes of it must be as near to the original as the
 //!   quantization permits, and under `--interop` within the tolerance of what DCMTK's `dcmdjpeg` and
@@ -110,6 +112,7 @@ mod json_trip;
 mod local;
 mod manifest;
 mod net;
+mod originals;
 mod parity;
 mod pixel_parity;
 mod pixels;
@@ -246,7 +249,7 @@ impl Cli {
 }
 
 /// The checks `--only` selects among.
-pub const CHECKS: [&str; 18] = [
+pub const CHECKS: [&str; 19] = [
     "parse",
     "recover",
     "edit",
@@ -255,6 +258,7 @@ pub const CHECKS: [&str; 18] = [
     "pixels",
     "render",
     "decoded",
+    "originals",
     "encoded",
     "refragment",
     "json",
@@ -1253,6 +1257,9 @@ fn test(
         if !stale.is_empty() {
             failures.push(("dciodvfy parity".into(), stale));
         }
+    }
+    if checks.has("originals") {
+        failures.extend(originals::run(manifest, &entries, dir, options.report));
     }
     // After every file, so that the DICOMDIRs join the outputs the readers read.
     if checks.has("fileset") {

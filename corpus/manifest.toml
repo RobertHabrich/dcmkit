@@ -47,6 +47,10 @@ mse = 0.0
 max_abs = 0
 mse = 0.0
 
+[decoded_tolerance.DeflatedImageFrameCompression]
+max_abs = 0
+mse = 0.0
+
 [decoded_tolerance.JPEGLossless]
 max_abs = 0
 mse = 0.0
