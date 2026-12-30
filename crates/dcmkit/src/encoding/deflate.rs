@@ -61,9 +61,45 @@ pub(crate) fn inflate_measured(deflated: &[u8], max_len: usize) -> Result<Inflat
             stream_len: 0,
         });
     }
+    let InflatedPart { bytes, end } = inflate_part(deflated, max_len);
+    match end {
+        InflateEnd::Complete { stream_len } => Ok(Inflated { bytes, stream_len }),
+        InflateEnd::Truncated => Err(DecodeError::TruncatedDeflateStream),
+        InflateEnd::Corrupt => Err(DecodeError::CorruptDeflateStream),
+        InflateEnd::TooLong => Err(DecodeError::InflatedSizeExceeded { limit: max_len }),
+    }
+}
+
+/// What [`inflate_part`] inflated, and why it stopped there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InflatedPart {
+    /// The inflated bytes, as far as the stream goes: at most one more than the limit.
+    pub(crate) bytes: Vec<u8>,
+    /// Where it stopped.
+    pub(crate) end: InflateEnd,
+}
+
+/// Why inflating a stream ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InflateEnd {
+    /// The stream is complete, and takes this many bytes of the input
+    /// ([`Inflated::stream_len`]).
+    Complete { stream_len: usize },
+    /// The input ends before the stream does. The bytes are all that it holds.
+    Truncated,
+    /// What follows the bytes is no `deflate` stream.
+    Corrupt,
+    /// The stream inflates to more than the limit.
+    TooLong,
+}
+
+/// Inflates a raw `deflate` stream as far as it goes, but not past `max_len` bytes and one more,
+/// which tells that there are more. The memory for the bytes is at most that, and grows with what
+/// the stream gives; while it grows, nearly all of it can be there a second time. Empty input is a
+/// stream that is truncated.
+pub(crate) fn inflate_part(deflated: &[u8], max_len: usize) -> InflatedPart {
     // One byte past the limit tells a stream of exactly `max_len` bytes from a longer one.
     let ceiling = max_len.saturating_add(1);
-    let exceeded = || DecodeError::InflatedSizeExceeded { limit: max_len };
     // `false`: raw deflate, no zlib header.
     let mut decoder = Decompress::new(false);
     let mut out = Vec::with_capacity(
@@ -73,7 +109,7 @@ pub(crate) fn inflate_measured(deflated: &[u8], max_len: usize) -> Result<Inflat
             .clamp(4096, INITIAL_CAPACITY_CAP)
             .min(ceiling),
     );
-    loop {
+    let end = loop {
         let consumed = total_in(&decoder);
         let produced = out.len();
         if produced == out.capacity() {
@@ -87,38 +123,40 @@ pub(crate) fn inflate_measured(deflated: &[u8], max_len: usize) -> Result<Inflat
         // by `StreamEnd` regardless of the flush mode. Once the input is used up, a call with
         // none left is how the decoder hands out what it still holds; with `None` it takes that
         // for input yet to come, not for an error.
-        let status = decoder
-            .decompress_vec(&deflated[consumed..], &mut out, FlushDecompress::None)
-            .map_err(|_| DecodeError::CorruptDeflateStream)?;
+        let Ok(status) =
+            decoder.decompress_vec(&deflated[consumed..], &mut out, FlushDecompress::None)
+        else {
+            break InflateEnd::Corrupt;
+        };
         if out.len() > max_len {
-            return Err(exceeded());
+            break InflateEnd::TooLong;
         }
         match status {
             // The decoder stops consuming at the end of the final block, so what it has taken is
             // the stream, and only the stream.
             Status::StreamEnd => {
-                return Ok(Inflated {
-                    bytes: out,
+                break InflateEnd::Complete {
                     stream_len: total_in(&decoder),
-                });
+                };
             }
             Status::Ok | Status::BufError => {
                 // Only a call that neither takes input nor writes output, with room to write,
                 // ends the loop. That all input is used is not enough: the decoder returns when
                 // it has taken the last byte, with output or the stream's end still to come.
                 if total_in(&decoder) == consumed && out.len() == produced {
-                    return Err(if consumed == deflated.len() {
+                    break if consumed == deflated.len() {
                         // Nothing left to read or to write, and no final block seen.
-                        DecodeError::TruncatedDeflateStream
+                        InflateEnd::Truncated
                     } else {
                         // Input remains: never expected from a working decoder; refuse rather
                         // than spin.
-                        DecodeError::CorruptDeflateStream
-                    });
+                        InflateEnd::Corrupt
+                    };
                 }
             }
         }
-    }
+    };
+    InflatedPart { bytes: out, end }
 }
 
 /// How hard [`deflate_with`] compresses: a level from 0, no compression (stored blocks), to 9,
@@ -211,7 +249,10 @@ fn total_in(decoder: &Decompress) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{DeflateLevel, Inflated, deflate, deflate_with, inflate_measured};
+    use super::{
+        DeflateLevel, InflateEnd, Inflated, InflatedPart, deflate, deflate_with, inflate_measured,
+        inflate_part,
+    };
 
     /// Inflates without a size limit, for the tests about something else.
     fn inflate(deflated: &[u8]) -> Result<Vec<u8>, DecodeError> {
@@ -635,6 +676,42 @@ mod tests {
         let measured = inflate_measured(&bomb, usize::MAX).unwrap();
         assert_eq!(measured.stream_len, bomb.len(), "a hand-built stream too");
         assert_eq!(measured.bytes.len(), 1 + 258 * 100);
+    }
+
+    #[test]
+    fn a_part_is_what_a_stream_gives_before_it_ends() {
+        // Covers: REQ-CODEC-0010, REQ-PARSE-0016
+        let bytes: Vec<u8> = (0..100).collect();
+        // Stored: 5 bytes for the block, and then the bytes themselves (RFC 1951 §3.2.4).
+        let stream = deflate_with(&bytes, DeflateLevel::NONE);
+        let part = |bytes: &[u8], end| InflatedPart {
+            bytes: bytes.to_vec(),
+            end,
+        };
+        let stream_len = stream.len();
+        let whole = part(&bytes, InflateEnd::Complete { stream_len });
+        assert_eq!(inflate_part(&stream, 100), whole);
+        assert_eq!(inflate_part(&[&stream[..], &[1; 9]].concat(), 100), whole);
+        for cut in 0..stream.len() {
+            let given = cut.saturating_sub(5);
+            assert_eq!(
+                inflate_part(&stream[..cut], 100),
+                part(&bytes[..given], InflateEnd::Truncated),
+                "{cut}"
+            );
+        }
+        let long = inflate_part(&stream, 99);
+        assert_eq!((long.bytes.len(), long.end), (100, InflateEnd::TooLong));
+        // However much there is, no more than one byte past the limit is held.
+        for limit in [0, 1, 4096, 5000] {
+            let long = inflate_part(&zero_bomb(100), limit);
+            assert_eq!(long.end, InflateEnd::TooLong);
+            assert_eq!(
+                (long.bytes.len(), long.bytes.capacity()),
+                (limit + 1, limit + 1)
+            );
+        }
+        assert_eq!(inflate_part(&[0x07], 100).end, InflateEnd::Corrupt);
     }
 
     #[test]
