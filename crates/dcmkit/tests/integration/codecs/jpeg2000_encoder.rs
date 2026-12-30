@@ -1,6 +1,8 @@
 //! JPEG 2000 codestreams for the tests of the decoder, encoded by `openjp2`, which the decoder uses too.
 //! What it decodes to is held against another decoder in the comparison of the conformance corpus.
 
+use std::ffi::c_char;
+
 use openjp2::{
     ColorSpace, CoreImage, CoreImageComp, EncodeParameters, EncoderParameters, Image,
     ProgressionOrder,
@@ -131,7 +133,7 @@ impl Encoder {
                 *ratio = f32::from(u8::try_from(10 * (layer + 1)).unwrap());
             }
         }
-        to.tcp_mct = i8::from(self.transformed);
+        to.tcp_mct = c_char::from(self.transformed);
         to.prog_order = self.order;
         if let Some(side) = self.tile {
             to.tile_size_on = true;
@@ -149,7 +151,7 @@ impl Encoder {
         }
         if self.in_parts {
             to.tp_on = 1;
-            to.tp_flag = b'R'.cast_signed();
+            to.tp_flag = c_char::from_ne_bytes([b'R']);
         }
     }
 }
