@@ -13,8 +13,9 @@
 use std::sync::OnceLock;
 
 use dcmkit::codecs::{
-    CodecError, CodecRegistry, Contradiction, DecodeLimits, ImageFrame, ImageFrameError,
-    ImageFrames, JpegDecoder, JpegLsDecoder, PlanarConfiguration, RleLossless, SampleValues,
+    CodecError, CodecRegistry, Contradiction, DecodeLimits, DeflatedImageFrame, ImageFrame,
+    ImageFrameError, ImageFrames, JpegDecoder, JpegLsDecoder, PlanarConfiguration, RleLossless,
+    SampleValues,
 };
 use dcmkit::dictionary::uids;
 use dcmkit::object::{DataElement, EncapsulatedPixelData};
@@ -74,6 +75,8 @@ fn lenient() -> &'static CodecRegistry {
         let rle = RleLossless::new().with_missing_filled(true);
         let jpeg = JpegDecoder::new().with_missing_filled(true);
         let codecs = registry().clone().with_decoder(uids::RLE_LOSSLESS, rle);
+        let deflated = DeflatedImageFrame::new().with_missing_filled(true);
+        let codecs = codecs.with_decoder(uids::DEFLATED_IMAGE_FRAME_COMPRESSION, deflated);
         let codecs = JPEG
             .into_iter()
             .fold(codecs, |codecs, uid| codecs.with_decoder(uid, jpeg));
@@ -131,8 +134,15 @@ pub fn check(input: &[u8]) -> Outcome {
         (Err(_), Ok(frame)) => {
             let len = u64::try_from(frame.data().len()).expect("64 bits");
             let missing = |found: &Contradiction| matches!(found, Contradiction::Missing { len: missing } if (1..=len).contains(missing));
+            // Of a deflated frame the stream can be cut after the last byte of the frame: that is said in
+            // words, as nothing is missing.
+            let cut_after = |found: &Contradiction| {
+                input.transfer_syntax_uid == uids::DEFLATED_IMAGE_FRAME_COMPRESSION
+                    && matches!(found, Contradiction::Other(_))
+            };
+            let says_it = |found: &Contradiction| missing(found) || cut_after(found);
             assert!(
-                frame.contradictions().iter().any(missing),
+                frame.contradictions().iter().any(says_it),
                 "it does not say what it filled: {:?}",
                 frame.contradictions()
             );

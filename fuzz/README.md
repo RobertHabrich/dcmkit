@@ -187,7 +187,7 @@ another number, here and in the workflow.
 - `seeds-codec/`, `seeds-transcode/`, `seeds-encapsulate/` — the seeds of the targets of the codecs,
   written by the same command from `crates/dcmkit/tests/integration/codecs/fuzz_seeds.rs`: the
   codestreams of `seeds-jpeg/` with the attributes that go with them, and others of JPEG-LS, RLE
-  Lossless and Encapsulated Uncompressed, and those of JPEG 2000, which `openjp2` encodes, one of them with
+  Lossless, Deflated Image Frame Compression and Encapsulated Uncompressed, and those of JPEG 2000, which `openjp2` encodes, one of them with
   the segments that it does not write itself: POC in the main header and in a tile, and COC; images to
   convert, from and to every transfer syntax with a codec; and JPEG files with the segments of JFIF, Exif, Adobe and ICC profiles, and comments. A codec that is
   added needs a seed that decodes and, with an encoder, one that is converted to it: the test that

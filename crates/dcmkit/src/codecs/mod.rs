@@ -203,6 +203,7 @@ mod codec;
 mod color;
 mod contradiction;
 mod decode;
+mod deflated;
 mod description;
 mod encapsulate;
 mod encode;
@@ -229,6 +230,7 @@ pub use codec::{
 };
 pub use color::to_rgb;
 pub use contradiction::Contradiction;
+pub use deflated::{DeflatedImageFrame, DeflatedImageFrameError};
 pub use description::{PixelDescription, PlanarConfiguration, SampleType};
 pub use encapsulate::{
     EncapsulateJpegError, EncapsulateJpegIssue, EncapsulatedJpeg, JpegEncapsulator, JpegMetadata,

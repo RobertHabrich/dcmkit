@@ -9,7 +9,7 @@
 use dcmkit::codecs::Jpeg2000Decoder;
 use dcmkit::codecs::{Decoder, JpegDecoder, JpegLsDecoder, PixelDescription};
 use dcmkit::dictionary::uids;
-use dcmkit::encoding::TransferSyntax;
+use dcmkit::encoding::{TransferSyntax, deflate};
 
 use super::jpeg_dct_encoder::{image as waves, seeds as dct_seeds};
 use super::jpeg_encoder::{Encoder, seeds as lossless_seeds, segment};
@@ -39,6 +39,7 @@ const LOSSLESS: TransferSyntax = compressed(uids::JPEG_LOSSLESS);
 const LOSSLESS_SV1: TransferSyntax = compressed(uids::JPEG_LOSSLESS_SV1);
 const LS_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_LOSSLESS);
 const LS_NEAR_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_NEAR_LOSSLESS);
+const DEFLATED_FRAMES: TransferSyntax = compressed(uids::DEFLATED_IMAGE_FRAME_COMPRESSION);
 const UNCOMPRESSED: TransferSyntax =
     compressed(uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN);
 
@@ -128,6 +129,11 @@ fn encoded(syntax: TransferSyntax, image: Image) -> Vec<u8> {
     let description = PixelDescription::of(&image.attributes()).unwrap();
     let encoded = checks::registry().encode(syntax.uid(), &frame(image), &description);
     encoded.unwrap().into_fragments().concat()
+}
+
+/// A frame of `image` deflated, which the library has no encoder for, without the byte that pads it.
+fn deflated_frame(image: Image) -> Vec<u8> {
+    deflate(&frame(image))
 }
 
 /// The transfer syntax and the attributes that go with the seed `name` of `fuzz/seeds-jpeg/`.
@@ -288,7 +294,20 @@ pub(crate) fn codec_seeds() -> Vec<Seed> {
         let stream = encoded(UNCOMPRESSED, image);
         (format!("uncompressed-{name}"), UNCOMPRESSED, image, stream)
     });
-    for (name, syntax, image, stream) in rle.into_iter().chain(uncompressed) {
+    let deflated = [
+        ("gray-16", GRAY16, deflated_frame(GRAY16)),
+        ("bits", BITS, deflated_frame(BITS)),
+        ("rgb-by-plane", RGB_BY_PLANE, deflated_frame(RGB_BY_PLANE)),
+        ("4-2-2", YBR422, deflated_frame(YBR422)),
+        ("ends-early", GRAY16, {
+            let mut stream = deflated_frame(GRAY16);
+            stream.truncate(stream.len() / 2);
+            stream
+        }),
+    ];
+    let deflated = deflated
+        .map(|(name, image, stream)| (format!("deflated-{name}"), DEFLATED_FRAMES, image, stream));
+    for (name, syntax, image, stream) in rle.into_iter().chain(uncompressed).chain(deflated) {
         seeds.push((format!("{name}.bin"), input(syntax.uid(), image, &stream)));
     }
     seeds
@@ -353,6 +372,12 @@ pub(crate) fn transcode_seeds() -> Vec<Seed> {
         ..plain.clone()
     };
     let table = |table, input| transcode::Input { table, ..input };
+    let even = |mut stream: Vec<u8>| {
+        if !stream.len().is_multiple_of(2) {
+            stream.push(0);
+        }
+        stream
+    };
     let big_endian = TransferSyntax::ExplicitVrBigEndian;
     let implicit = TransferSyntax::ImplicitVrLittleEndian;
     let deflated = TransferSyntax::DeflatedExplicitVrLittleEndian;
@@ -430,6 +455,19 @@ pub(crate) fn transcode_seeds() -> Vec<Seed> {
             "rle-bits-to-native",
             of(RLE, implicit, BITS, 3, REPEATED),
             encoded(RLE, BITS),
+        ),
+        (
+            "deflated-frames-to-native",
+            table(
+                Table::Basic,
+                of(DEFLATED_FRAMES, EXPLICIT, SIGNED12, 2, REPEATED | UNREAD),
+            ),
+            even(deflated_frame(SIGNED12)),
+        ),
+        (
+            "deflated-bits-to-rle",
+            of(DEFLATED_FRAMES, RLE, BITS, 3, REPEATED),
+            even(deflated_frame(BITS)),
         ),
         (
             "jpeg-baseline-color-to-rle",
