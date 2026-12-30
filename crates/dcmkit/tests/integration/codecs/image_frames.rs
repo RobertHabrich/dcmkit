@@ -619,6 +619,30 @@ fn a_frame_has_the_description_the_codec_gives() {
     assert_eq!(frame.contradictions(), [rows, own], "not the planes");
 }
 
+/// A decoder says that its frame was compressed with a loss, and the frame the reader gives has it.
+// Covers: REQ-CODEC-0004
+#[test]
+fn a_frame_has_the_loss_its_decoder_reports() {
+    let set = image(GRAY, (1, 2), 8, 2);
+    let description = PixelDescription::of(&set).unwrap();
+    let plain = Decoded::new(vec![1; 2], description.clone());
+    assert_eq!(plain.loss(), None);
+    let lossy = plain.clone().with_loss("MY_METHOD");
+    assert_eq!(lossy.loss(), Some("MY_METHOD"));
+    assert_ne!(lossy, plain);
+
+    let set = with_fragments(set, vec![], vec![vec![0; 2]; 2]);
+    for (decoded, expected) in [(lossy, Some("MY_METHOD")), (plain, None)] {
+        let stub = Stub {
+            decoded: Some(decoded),
+            ..Stub::default()
+        };
+        let codecs = stub.registry();
+        let frames = ImageFrames::of(&set, UNCOMPRESSED, &codecs).unwrap();
+        assert_eq!(frames.get(1).unwrap().loss(), expected);
+    }
+}
+
 /// A decoder that contradicts itself on the size; one that states none may return any.
 // Covers: REQ-CODEC-0004
 #[test]

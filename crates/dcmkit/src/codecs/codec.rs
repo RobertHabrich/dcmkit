@@ -21,6 +21,11 @@ use crate::codecs::{CodecError, Contradiction, PhotometricInterpretation, PixelD
 ///    bytes are as many as that asks for and within the limit;
 /// 6. clears the bits of the last byte that no pixel is in.
 ///
+/// A decoder of a format that can be lossless or lossy by its parameters says when a codestream was
+/// lossy, with [`Decoded::with_loss`]; the library passes it on to
+/// [`ImageFrame::loss`](crate::codecs::ImageFrame::loss) and the
+/// [`Transcoder`](crate::codecs::Transcoder).
+///
 /// Decoding can change the samples, so what else the header stated is not compared with the frame.
 /// Where the header states no size, that of the frame is taken as it is, also if it is not the data
 /// set's: a format whose header does not tell the size cheaply may state none, and the codestream is
@@ -332,11 +337,42 @@ impl Default for DecodeLimits {
 /// [`DecodeRequest`]. Otherwise it is made from that with the `with_*` functions of
 /// [`PixelDescription`], as for a codestream of another size, or one whose color transformation was
 /// undone.
+///
+/// # A loss
+/// A codestream can be compressed with a loss, as one of a format that is lossless or lossy by its
+/// parameters, such as JPEG-LS with a NEAR above 0. The transfer syntax does not say it then, and the
+/// data set may not either. A decoder that sees it says so with [`with_loss`](Self::with_loss). The
+/// [`Transcoder`](crate::codecs::Transcoder) treats the image as it does one of JPEG Baseline: it
+/// says in the result that it was compressed with a loss, if it does not (PS3.3 §C.7.6.1.1.5).
+///
+/// ```
+/// use dcmkit::codecs::{Decoded, PixelDescription};
+/// use dcmkit::dictionary::tags;
+/// use dcmkit::object::Dataset;
+///
+/// let mut image = Dataset::new();
+/// image.set_u16s(tags::SAMPLES_PER_PIXEL, &[1])?;
+/// image.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+/// image.set_u16s(tags::ROWS, &[1])?;
+/// image.set_u16s(tags::COLUMNS, &[2])?;
+/// image.set_u16s(tags::BITS_ALLOCATED, &[8])?;
+/// image.set_u16s(tags::BITS_STORED, &[8])?;
+/// image.set_u16s(tags::HIGH_BIT, &[7])?;
+/// image.set_u16s(tags::PIXEL_REPRESENTATION, &[0])?;
+/// let description = PixelDescription::of(&image)?;
+///
+/// let frame = Decoded::new(vec![1, 2], description);
+/// assert_eq!(frame.loss(), None);
+/// let frame = frame.with_loss("ISO_14495_1");
+/// assert_eq!(frame.loss(), Some("ISO_14495_1"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decoded {
     data: Vec<u8>,
     description: PixelDescription,
     contradictions: Vec<Contradiction>,
+    loss: Option<Cow<'static, str>>,
 }
 
 impl Decoded {
@@ -347,7 +383,24 @@ impl Decoded {
             data,
             description,
             contradictions: Vec::new(),
+            loss: None,
         }
+    }
+
+    /// This frame, said to be decoded from a codestream that was compressed with a loss, by
+    /// `method`: a Defined Term of Lossy Image Compression Method (0028,2114) (PS3.3
+    /// §C.7.6.1.1.5.1), such as `ISO_14495_1`, or a term of the codec's own. A term is of at most 16
+    /// characters of the Code String repertoire: upper case letters, digits, space and `_` (PS3.5
+    /// Table 6.2-1); a longer one, or one with others, is an error of the
+    /// [`Transcoder`](crate::codecs::Transcoder) where it needs to write it
+    /// ([`ImageTranscodeError::LossyMethod`](crate::codecs::ImageTranscodeError::LossyMethod)).
+    ///
+    /// Without it, the decoder says nothing of a loss, and the transfer syntax alone tells whether
+    /// there was one.
+    #[must_use]
+    pub fn with_loss(mut self, method: impl Into<Cow<'static, str>>) -> Self {
+        self.loss = Some(method.into());
+        self
     }
 
     /// This frame with a contradiction that the codec found while decoding. Those between the
@@ -374,6 +427,18 @@ impl Decoded {
     #[must_use]
     pub fn contradictions(&self) -> &[Contradiction] {
         &self.contradictions
+    }
+
+    /// The method of the loss that the codestream was compressed with, if the decoder said that it
+    /// was ([`with_loss`](Self::with_loss)).
+    #[must_use]
+    pub fn loss(&self) -> Option<&str> {
+        self.loss.as_deref()
+    }
+
+    /// The method of the loss, which is left to the caller.
+    pub(super) fn take_loss(&mut self) -> Option<Cow<'static, str>> {
+        self.loss.take()
     }
 
     /// The bytes, the description and the contradictions.
