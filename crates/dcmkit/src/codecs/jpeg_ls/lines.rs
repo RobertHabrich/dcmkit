@@ -2,18 +2,8 @@
 //! components, Annex B).
 
 use crate::codecs::jpeg_ls::bits::Bits;
-use crate::codecs::jpeg_ls::contexts::{Interruption, REGULAR, Regular};
+use crate::codecs::jpeg_ls::contexts::{Interruption, REGULAR, Regular, RunIndex, Sign};
 use crate::codecs::jpeg_ls::parameters::Coding;
-
-/// The logarithm of the length of a run that a bit stands for: the table J, by `RUNindex` (T.87
-/// §A.2.1).
-const RUNS: [u8; 32] = [
-    0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13,
-    14, 15,
-];
-
-/// The most samples that a bit can stand for: those of a run, by the last entry of [`RUNS`].
-pub(super) const MOST_IN_BIT: u32 = 1 << 15;
 
 /// Why there is no sample.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,24 +37,6 @@ pub(super) struct Lines {
     regular: [Regular; REGULAR],
     /// For a sample after which T.87 has `RItype` 0, and 1.
     interruptions: [Interruption; 2],
-}
-
-/// The index `RUNindex` into [`RUNS`], one for each component that is coded by itself.
-#[derive(Debug, Clone, Copy, Default)]
-pub(super) struct RunIndex(usize);
-
-impl RunIndex {
-    fn bits(self) -> u32 {
-        RUNS[self.0].into()
-    }
-
-    fn up(&mut self) {
-        self.0 = (self.0 + 1).min(RUNS.len() - 1);
-    }
-
-    fn down(&mut self) {
-        self.0 = self.0.saturating_sub(1);
-    }
 }
 
 impl Lines {
@@ -138,15 +110,20 @@ impl Lines {
             let mut over = above[at];
             // The gradients that the next pixel shares with this one.
             let mut second: [i32; N] = std::array::from_fn(|n| {
-                self.quantize(i32::from(over[n]) - i32::from(above_left[n]))
+                self.coding
+                    .region(i32::from(over[n]) - i32::from(above_left[n]))
             });
             loop {
                 let above_right = above[at + 1];
                 let mut contexts = [0; N];
                 let mut first = [0; N];
                 for n in 0..N {
-                    first[n] = self.quantize(i32::from(above_right[n]) - i32::from(over[n]));
-                    let third = self.quantize(i32::from(above_left[n]) - i32::from(left[n]));
+                    first[n] = self
+                        .coding
+                        .region(i32::from(above_right[n]) - i32::from(over[n]));
+                    let third = self
+                        .coding
+                        .region(i32::from(above_left[n]) - i32::from(left[n]));
                     contexts[n] = 81 * first[n] + 9 * second[n] + third;
                 }
                 if contexts == [0; N] {
@@ -174,18 +151,6 @@ impl Lines {
         Ok(())
     }
 
-    /// The number, from -4 to 4, of the region that a gradient is in (T.87 Code segment A.4).
-    #[inline]
-    fn quantize(&self, gradient: i32) -> i32 {
-        let size = gradient.abs();
-        let [first, second, third] = self.coding.thresholds;
-        let region = i32::from(size > self.coding.near)
-            + i32::from(size >= first)
-            + i32::from(size >= second)
-            + i32::from(size >= third);
-        if gradient < 0 { -region } else { region }
-    }
-
     /// The next sample in regular mode, of the context with the number `signed` or, with its sign the
     /// other way round, `-signed`: from -364 to 364. `around` are the reconstructed samples a, b and c.
     #[inline]
@@ -193,18 +158,12 @@ impl Lines {
         &mut self,
         bits: &mut Bits<'_>,
         signed: i32,
-        [left, over, above_left]: [i32; 3],
+        around: [i32; 3],
     ) -> Result<u16, Stop> {
         let coding = &self.coding;
         let context = &mut self.regular[signed.unsigned_abs() as usize];
-        // Either 0 or -1, with which a number is negated without a branch.
-        let sign = signed >> 31;
-        let negated = |number: i32| (number ^ sign) - sign;
-
-        // Of a, b and a + b - c, the one in the middle (T.87 Code segment A.5).
-        let (least, most) = (left.min(over), left.max(over));
-        let prediction = (left + over - above_left).clamp(least, most);
-        let prediction = (prediction + negated(context.correction)).clamp(0, coding.max);
+        let sign = Sign::of(signed);
+        let prediction = context.predict(around, sign, coding.max);
 
         let golomb = context.golomb();
         let escape = coding.limit - coding.error_bits - 1;
@@ -216,7 +175,7 @@ impl Lines {
         }
         let step = if LOSSLESS { 1 } else { coding.step() };
         context.update(error, step, coding.reset);
-        Ok(reconstructed(prediction + negated(error) * step, coding))
+        Ok(reconstructed(prediction + sign.apply(error) * step, coding))
     }
 
     /// Decodes a run from the pixel `at` on, and the one that ends it unless it goes to the end of the

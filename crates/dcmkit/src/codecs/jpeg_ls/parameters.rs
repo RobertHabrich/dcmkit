@@ -102,6 +102,18 @@ impl Coding {
         2 * self.near + 1
     }
 
+    /// The number, from -4 to 4, of the region that a gradient is in (T.87 Code segment A.4).
+    #[inline]
+    pub(super) fn region(&self, gradient: i32) -> i32 {
+        let size = gradient.abs();
+        let [first, second, third] = self.thresholds;
+        let region = i32::from(size > self.near)
+            + i32::from(size >= first)
+            + i32::from(size >= second)
+            + i32::from(size >= third);
+        if gradient < 0 { -region } else { region }
+    }
+
     /// What every A starts with.
     pub(super) fn first_sum(&self) -> i32 {
         ((self.range + 32) / 64).max(2)

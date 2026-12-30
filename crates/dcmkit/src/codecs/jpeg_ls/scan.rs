@@ -4,8 +4,9 @@ use crate::codecs::JpegLsError;
 use crate::codecs::decode::{count, put_cells};
 use crate::codecs::jpeg_ls::bits::{Bits, next_marker};
 use crate::codecs::jpeg_ls::color::Inverse;
+use crate::codecs::jpeg_ls::contexts::RunIndex;
 use crate::codecs::jpeg_ls::headers::{Frame, Interleave, Scan};
-use crate::codecs::jpeg_ls::lines::{Incomplete, Lines, RunIndex, Stop};
+use crate::codecs::jpeg_ls::lines::{Incomplete, Lines, Stop};
 use crate::codecs::jpeg_ls::parameters::Coding;
 use crate::codecs::markers::Segments;
 

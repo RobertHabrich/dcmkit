@@ -205,6 +205,7 @@ mod contradiction;
 mod decode;
 mod description;
 mod encapsulate;
+mod encode;
 mod error;
 mod image;
 mod jpeg;
@@ -219,6 +220,7 @@ mod samples;
 mod start;
 mod transcode;
 mod uncompressed;
+mod writer;
 
 pub use codec::{
     CodestreamHeader, Compression, DecodeLimits, DecodeRequest, Decoded, Decoder, Encoded, Encoder,

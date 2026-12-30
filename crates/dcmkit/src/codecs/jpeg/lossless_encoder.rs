@@ -1,11 +1,13 @@
 //! The encoder of JPEG Lossless, Process 14 with selection value 1 (T.81 Annex H; PS3.5 §8.2.1).
 
 use crate::codecs::decode::check_native;
-use crate::codecs::jpeg::writer::{Component, Symbols, Writer};
+use crate::codecs::encode::{check_permitted, components, described};
+use crate::codecs::jpeg::writer::Symbols;
 use crate::codecs::markers::marker;
+use crate::codecs::writer::Writer;
 use crate::codecs::{
-    CodecError, Compression, Encoded, Encoder, FrameSamples, JpegError, PhotometricInterpretation,
-    PixelDescription, PlanarConfiguration, SampleType,
+    CodecError, Compression, Encoded, Encoder, FrameSamples, JpegError, PixelDescription,
+    PlanarConfiguration,
 };
 
 /// The encoder of JPEG Lossless, Process 14 with selection value 1 (first-order prediction),
@@ -111,28 +113,16 @@ impl JpegLosslessEncoder {
 
 impl Encoder for JpegLosslessEncoder {
     fn encode(&self, frame: &[u8], description: &PixelDescription) -> Result<Encoded, CodecError> {
-        check_permitted(description).map_err(CodecError::unsupported)?;
+        check_permitted(description)
+            .map_err(JpegError::from)
+            .map_err(CodecError::unsupported)?;
         check_native(frame, description)?;
         let samples = FrameSamples::of(frame, description).map_err(CodecError::unsupported)?;
 
         let bits = description.bits_stored();
-        let allocated = if bits <= 8 { 8 } else { 16 };
-        let of_encoded = description
-            .clone()
-            .with_samples(
-                description.samples_per_pixel(),
-                description.photometric_interpretation().clone(),
-                Some(PlanarConfiguration::ColorByPixel),
-            )?
-            .with_cell(allocated, bits, bits - 1, description.sample_type())?;
+        let of_encoded = described(description)?;
 
-        let in_frame = description.samples_per_pixel();
-        let rgb = *description.photometric_interpretation() == PhotometricInterpretation::Rgb;
-        let components: &[Component] = match (in_frame, rgb) {
-            (1, _) => &GRAY,
-            (_, true) => &RGB,
-            _ => &YBR,
-        };
+        let components = components(description);
         let size = (description.rows(), description.columns());
         let symbols = symbols(&samples, description, bits)?;
         let tables = symbols.tables();
@@ -159,54 +149,6 @@ impl Encoder for JpegLosslessEncoder {
         false
     }
 }
-
-/// Checks that the lossless syntaxes may hold a frame of `description` as it is, by PS3.5 Table
-/// 8.2.1-2, and T.81 §B.2.2 for the precision.
-fn check_permitted(description: &PixelDescription) -> Result<(), JpegError> {
-    use PhotometricInterpretation::{Monochrome1, Monochrome2, PaletteColor, Rgb, YbrFull};
-    let sample_type = description.sample_type();
-    if let SampleType::Float | SampleType::Double = sample_type {
-        return Err(JpegError::FloatingPoint);
-    }
-    let (allocated, bits_stored) = (description.bits_allocated(), description.bits_stored());
-    if !matches!(allocated, 8 | 16) || !(2..=16).contains(&bits_stored) {
-        return Err(JpegError::Precision {
-            bits_allocated: allocated,
-            bits_stored,
-        });
-    }
-    let interpretation = description.photometric_interpretation();
-    let permitted = match interpretation {
-        Monochrome1 | Monochrome2 => description.samples_per_pixel() == 1,
-        PaletteColor => description.samples_per_pixel() == 1 && sample_type == SampleType::Unsigned,
-        Rgb | YbrFull => {
-            description.samples_per_pixel() == 3 && sample_type == SampleType::Unsigned
-        }
-        _ => false,
-    };
-    if permitted {
-        return Ok(());
-    }
-    Err(JpegError::NotPermitted {
-        photometric_interpretation: interpretation.clone(),
-        bits_stored,
-        sample_type,
-    })
-}
-
-const fn component(identifier: u8) -> Component {
-    // Tq of the frame header and Ta of the scan header are 0 in a lossless process (T.81 Table B.2,
-    // Table B.3). Td could be any of 0 to 3: all components sharing the table 0 is a choice.
-    Component {
-        identifier,
-        sampling: (1, 1),
-        destination: 0,
-    }
-}
-
-const GRAY: [Component; 1] = [component(1)];
-const YBR: [Component; 3] = [component(1), component(2), component(3)];
-const RGB: [Component; 3] = [component(b'R'), component(b'G'), component(b'B')];
 
 /// The category of each difference of the scan, in the one Huffman table (T.81 §H.1.2.2).
 fn symbols(
