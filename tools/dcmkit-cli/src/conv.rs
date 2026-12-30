@@ -27,8 +27,8 @@
 //! The Pixel Data is decoded where the input is compressed and the target is another transfer
 //! syntax, and encoded where the target is compressed, by the default
 //! `dcmkit::codecs::CodecRegistry`: Encapsulated Uncompressed, RLE Lossless, JPEG Lossless (both
-//! UIDs), JPEG-LS Lossless and JPEG Baseline are written, and JPEG Extended, JPEG-LS Near-Lossless and
-//! JPEG 2000 (both UIDs) are read besides them. Where input and target are the same compressed transfer syntax, the frames stay byte for
+//! UIDs), JPEG-LS Lossless and JPEG Baseline are written, and JPEG Extended, JPEG-LS Near-Lossless,
+//! JPEG 2000 (both UIDs) and Deflated Image Frame Compression are read besides them. Where input and target are the same compressed transfer syntax, the frames stay byte for
 //! byte, whatever `--jpeg-quality` says (a note on stderr tells so for JPEG Baseline).
 //!
 //! - **A lossy target needs `--allow-lossy`.** The library says before anything is encoded whether
@@ -49,7 +49,8 @@
 //!   `--lossy-uid` and `--allow-lossy` are never an error on their own: without a lossy
 //!   conversion they have no effect.
 //! - **What cannot be written is exit status 2**, as a usage error is: a target without an
-//!   encoder (such as JPEG 2000 and JPEG-LS Near-Lossless, which are read), and an image the target cannot hold
+//!   encoder (such as JPEG 2000, JPEG-LS Near-Lossless and Deflated Image Frame Compression,
+//!   which are read), and an image the target cannot hold
 //!   (16-bit samples in JPEG Baseline, floating-point Pixel Data, no Pixel Data, an overlay in the
 //!   unused bits that the target would lose; `ImageTranscodeError::NoEncoder`, `Encode`,
 //!   `NoPixelData`, `FloatingPoint`, `Overlay`), with the library's reason. Everything else
