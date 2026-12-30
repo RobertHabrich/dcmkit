@@ -32,7 +32,7 @@ use crate::pixel_parity::{self, Dcmtk, DcmtkTool, Found, Gdcm, Stats, Syntax};
 /// A toolkit that decodes what the library encodes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Reader {
-    /// DCMTK's `dcmdrle` and `dcmdjpeg`.
+    /// DCMTK's `dcmdrle`, `dcmdjpeg` and `dcmdjpls`.
     Dcmtk,
     /// GDCM, with `gdcm_decode.py`.
     Gdcm,
@@ -418,6 +418,15 @@ pub fn limit(
             Some("GDCM 3.2.6 aborts on RLE of 1-bit cells (gdcmRLECodec.cxx asserts 8, 16 or 32)")
         }
         Reader::Pydicom if one_bit => Some("pydicom cannot decode RLE with 1 bit allocated"),
+        // T.87 §4.3.2 has precisions from 2 bits on, and the presets are stated in the codestream; of 6
+        // and 7 bits it decodes such an image.
+        Reader::Dcmtk
+            if uid == uids::JPEGLS_LOSSLESS
+                && refused("unsupported compression parameters")
+                && description.bits_stored() < 6 =>
+        {
+            Some("DCMTK 3.7.0 does not support JPEG-LS of fewer than 6 bits a sample")
+        }
         // The manifest records the same of the corpus's own RLE images (pydicom/SC_rgb_rle_16bit.dcm).
         Reader::Gdcm
             if rle && differs && color && matches!(description.bits_allocated(), 16 | 32) =>
@@ -826,6 +835,19 @@ mod tests {
             let limited = limit(Reader::Gdcm, uids::JPEG_LOSSLESS, &refused("x"), &few);
             assert_eq!(limited.is_some(), stored < 8);
             assert_eq!(limit(Reader::Gdcm, rle, &layout, &few), None);
+        }
+        // Fewer than 6 bits are one in JPEG-LS, by what dcmdjpls says of them.
+        for stored in 2..=8 {
+            let few = description
+                .clone()
+                .with_cell(8, stored, stored - 1, dcmkit::codecs::SampleType::Unsigned)
+                .expect("describes");
+            let said =
+                "F: Codec received unsupported compression parameters: decompressing file: x";
+            let of = |uid, said| limit(Reader::Dcmtk, uid, &refused(said), &few);
+            assert_eq!(of(uids::JPEGLS_LOSSLESS, said).is_some(), stored < 6);
+            assert_eq!(of(uids::JPEGLS_LOSSLESS, "x"), None);
+            assert_eq!(of(uids::JPEG_LOSSLESS, said), None);
         }
         // A difference is not a refusal: this one is not listed.
         let differs = Found::Beyond(Stats::default());

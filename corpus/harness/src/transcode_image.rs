@@ -3,7 +3,7 @@
 //!
 //! Every file that parses is transcoded with `dcmkit::codecs::Transcoder` to each transfer syntax that
 //! the library has an encoder for ([`TARGETS`]: Encapsulated Uncompressed, RLE Lossless, JPEG Lossless
-//! `.57` and `.70`, and JPEG Baseline), from whatever transfer syntax it is in, and the result to
+//! `.57` and `.70`, JPEG-LS Lossless, and JPEG Baseline), from whatever transfer syntax it is in, and the result to
 //! Explicit VR Little Endian, all frames of it. A file is compared as what it is in Explicit VR
 //! Little Endian: an uncompressed one is taken there by the parser's transcoding, which is checked by
 //! itself (`transcode`).
@@ -29,7 +29,7 @@
 //!
 //! Where there is no result, the reason has to be the one expected of the file, which is worked out here:
 //! no Pixel Data, one run of bytes in place of fragments, a Media Storage Directory, a frame that cannot be had, or one that the target cannot
-//! hold by PS3.5 Tables 8.2.1-1, 8.2.1-2 and 8.2.2-1 (or §8.2, Annex A.4.11). Each is counted.
+//! hold by PS3.5 Tables 8.2.1-1, 8.2.1-2, 8.2.2-1 and 8.2.3-1 (or §8.2, Annex A.4.11). Each is counted.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -53,7 +53,7 @@ const NATIVE: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 /// but for the one it writes as it reads (`target`). A test asserts that the default registry has an
 /// encoder for no other, so that one added there fails until its row is here; the peers that decode it
 /// are in `pixel_parity::SYNTAXES` (`transcode_peers`).
-pub const TARGETS: [(&str, &str); 5] = [
+pub const TARGETS: [(&str, &str); 6] = [
     (
         "Encapsulated Uncompressed",
         uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
@@ -61,6 +61,7 @@ pub const TARGETS: [(&str, &str); 5] = [
     ("RLE Lossless", uids::RLE_LOSSLESS),
     ("JPEG Lossless", uids::JPEG_LOSSLESS),
     ("JPEG Lossless SV1", uids::JPEG_LOSSLESS_SV1),
+    ("JPEG-LS Lossless", uids::JPEGLS_LOSSLESS),
     ("JPEG Baseline", uids::JPEG_BASELINE8_BIT),
 ];
 
@@ -515,8 +516,8 @@ fn refusal(
 }
 
 /// Whether the transfer syntax `uid` can hold a frame that is native as `description` says, by PS3.5
-/// Tables 8.2.1-1 (JPEG Baseline), 8.2.1-2 (JPEG Lossless, whose precision is 2 to 16 bits) and
-/// 8.2.2-1 (RLE). `YBR_FULL_422` is `YBR_FULL` where it cannot be itself.
+/// Tables 8.2.1-1 (JPEG Baseline), 8.2.1-2 (JPEG Lossless, whose precision is 2 to 16 bits), 8.2.2-1
+/// (RLE) and 8.2.3-1 (JPEG-LS, which is as JPEG Lossless). `YBR_FULL_422` is `YBR_FULL` where it cannot be itself.
 fn holds(uid: &str, description: &PixelDescription) -> bool {
     use PhotometricInterpretation::{
         Monochrome1, Monochrome2, Other, PaletteColor, Rgb, YbrFull, YbrFull422,
@@ -693,7 +694,7 @@ impl Trip<'_> {
             if key(before) != key(now) || *now.photometric_interpretation() != interpretation {
                 return Err(format!("frame {index} was {before:?} and is {now:?}"));
             }
-            // RLE and the encapsulated native frame have the cells as they are; a JPEG codestream only
+            // RLE and the encapsulated native frame have the cells as they are; one of JPEG or JPEG-LS only
             // the samples, which are then the low bits of the smallest cell for them.
             let stored = now.bits_stored();
             let cell = match self.to {

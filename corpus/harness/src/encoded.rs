@@ -1,5 +1,5 @@
 //! The images of the corpus encoded as JPEG Baseline by the library (REQ-CODEC-0006, #692), and as
-//! JPEG Lossless, which is in [`lossless`] (#691).
+//! JPEG Lossless and JPEG-LS, which is in [`lossless`] (#691, #694).
 //!
 //! Of each data set with native pixel data that JPEG Baseline can hold, unsigned samples of 8 bits in
 //! grayscale, RGB or YCbCr, items included, the first frame, the one in the middle and the last are
@@ -43,7 +43,7 @@ mod lossless;
 
 use crate::interop;
 use crate::manifest::{Entry, Tolerance};
-use crate::pixel_parity::{self, DCMDJPEG_DCT, Dcmtk, Found, Frame, Gdcm, Stats};
+use crate::pixel_parity::{self, DCMDJPEG_DCT, DCMDJPLS, Dcmtk, Found, Frame, Gdcm, Stats};
 
 /// The transfer syntax encoded to.
 const SYNTAX: &str = uids::JPEG_BASELINE8_BIT;
@@ -130,7 +130,7 @@ impl Peers {
     ) -> Self {
         let work = interop::absolute(&root.join("target").join("corpus-encoded"));
         Self {
-            dcmtk: Dcmtk::find(tools, [&DCMDJPEG_DCT], &work),
+            dcmtk: Dcmtk::find(tools, [&DCMDJPEG_DCT, &DCMDJPLS], &work),
             gdcm: Gdcm::find(tools, root, &work),
             tolerance: tolerances.get(KEYWORD).copied(),
             dcmdump: tools.dcmdump.clone(),
@@ -235,13 +235,13 @@ pub struct Findings {
     kinds: BTreeMap<Kind, Encoded>,
     /// The images JPEG Baseline cannot hold.
     unsuitable: usize,
-    /// The same images as JPEG Lossless ([`lossless`]).
-    lossless: lossless::Tally,
+    /// The same images as each of [`lossless::CODECS`].
+    lossless: [lossless::Tally; lossless::CODECS.len()],
     pub problems: Vec<String>,
 }
 
 /// Encodes the images of `file`.
-// Covers: REQ-CODEC-0006
+// Covers: REQ-CODEC-0006, REQ-CODEC-0007
 pub fn run(entry: &Entry, file: &DicomFile<'_>, peers: Option<&Peers>) -> Findings {
     let mut findings = Findings::default();
     let syntax = file.meta.transfer_syntax_uid().unwrap_or_default();
@@ -279,14 +279,17 @@ impl Findings {
         };
         let mut chosen = vec![0, frames.len() / 2, frames.len() - 1];
         chosen.dedup();
-        lossless::run(
-            &frames,
-            &chosen,
-            dataset,
-            peers,
-            &mut self.lossless,
-            &mut self.problems,
-        );
+        for (codec, tally) in lossless::CODECS.iter().zip(&mut self.lossless) {
+            lossless::run(
+                codec,
+                &frames,
+                &chosen,
+                dataset,
+                peers,
+                tally,
+                &mut self.problems,
+            );
+        }
         let mut kinds = BTreeMap::<Kind, Encoded>::new();
         for index in chosen {
             let Ok(frame) = frames.get(index) else {
@@ -320,7 +323,9 @@ impl Findings {
             self.kinds.entry(*kind).or_default().join(encoded);
         }
         self.unsuitable += other.unsuitable;
-        self.lossless.join(&other.lossless);
+        for (tally, other) in self.lossless.iter_mut().zip(&other.lossless) {
+            tally.join(other);
+        }
     }
 
     /// For `--report`.
@@ -336,9 +341,15 @@ impl Findings {
                 self.unsuitable
             ));
         }
-        parts.push(self.lossless.describe());
+        parts.extend(self.lossless());
         parts.extend(self.problems.iter().cloned());
         parts.join("; ")
+    }
+
+    /// What came of each of the lossless codecs.
+    fn lossless(&self) -> impl Iterator<Item = String> {
+        let codecs = lossless::CODECS.iter().zip(&self.lossless);
+        codecs.map(|(codec, tally)| tally.describe(codec))
     }
 
     pub fn print(&self) {
@@ -349,7 +360,9 @@ impl Findings {
         for (kind, encoded) in &self.kinds {
             println!("  {}: {}", kind.name(), encoded.describe());
         }
-        println!("corpus: images encoded as {}", self.lossless.describe());
+        for described in self.lossless() {
+            println!("corpus: images encoded as {described}");
+        }
     }
 
     /// What a run over the whole corpus did not meet, so that it checked nothing of it.
@@ -358,7 +371,10 @@ impl Findings {
             .into_iter()
             .filter(|kind| !self.kinds.contains_key(kind))
             .map(|kind| format!("no image was encoded as {}", kind.name()))
-            .chain(self.lossless.vacuous())
+            .chain(
+                (lossless::CODECS.iter().zip(&self.lossless))
+                    .flat_map(|(codec, tally)| tally.vacuous(codec)),
+            )
             .collect()
     }
 }
