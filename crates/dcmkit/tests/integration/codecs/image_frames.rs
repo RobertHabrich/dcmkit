@@ -854,6 +854,10 @@ impl Encoder for Returns {
         let lossy = Compression::Lossy { method };
         Ok(Encoded::new(self.0.clone(), description.clone(), lossy))
     }
+
+    fn is_lossy(&self) -> bool {
+        true
+    }
 }
 
 // Covers: REQ-CODEC-0004

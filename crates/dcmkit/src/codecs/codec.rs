@@ -91,16 +91,16 @@ pub trait Encoder: Debug + Send + Sync {
     }
 
     /// Whether this encoder changes samples, so that decoding what it makes gives another image than
-    /// the one it was given (PS3.3 §C.7.6.1.1.5). `false` unless an encoder says otherwise.
+    /// the one it was given (PS3.3 §C.7.6.1.1.5). Every encoder has to say it.
     ///
     /// It lets a caller ask before encoding anything whether a transfer syntax is a lossy target
-    /// ([`CodecRegistry::is_lossy`](crate::codecs::CodecRegistry::is_lossy)), for instance to ask a
-    /// user's consent. What an encoder returns with a frame ([`Encoded`]'s compression) stays what
-    /// [`Transcoder`](crate::codecs::Transcoder) goes by to mark a result as lossy, so the two should
-    /// agree.
-    fn is_lossy(&self) -> bool {
-        false
-    }
+    /// ([`CodecRegistry::is_lossy`](crate::codecs::CodecRegistry::is_lossy),
+    /// [`Transcoder::adds_loss`](crate::codecs::Transcoder::adds_loss)), for instance to ask a user's
+    /// consent. What an encoder returns with a frame ([`Encoded`]'s compression) stays what
+    /// [`Transcoder`](crate::codecs::Transcoder) goes by to mark a result as lossy. An encoder that
+    /// says `false` here and returns a lossy frame all the same is at fault, and the frame is refused
+    /// ([`CodecError::UndeclaredLoss`]). One that says `true` may return a lossless frame.
+    fn is_lossy(&self) -> bool;
 }
 
 /// What the header of a codestream states of the image in it. `None` is what the codestream does

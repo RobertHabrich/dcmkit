@@ -258,6 +258,8 @@ impl CodecRegistry {
     /// - [`CodecError::Description`] if native pixel data cannot be as `description` says;
     /// - [`CodecError::WrongLength`] if `frame` has not the length `description` asks for;
     /// - those of the encoder ([`Encoder::encode`]);
+    /// - [`CodecError::UndeclaredLoss`] if the encoder returned a frame compressed with a loss, and
+    ///   says that it is lossless ([`Encoder::is_lossy`]);
     /// - [`CodecError::FragmentLength`] if what the encoder returned does not fit a fragment.
     pub fn encode(
         &self,
@@ -279,6 +281,13 @@ impl CodecRegistry {
 
         let (mut codestream, description, compression) =
             encoder.encode(&native, description)?.into_parts();
+        if let Compression::Lossy { method } = &compression
+            && !encoder.is_lossy()
+        {
+            return Err(CodecError::UndeclaredLoss {
+                method: method.clone().into_owned(),
+            });
+        }
         let codestream_len = fragment_len(len(&codestream))?;
         if !codestream.len().is_multiple_of(2) {
             codestream.push(0);

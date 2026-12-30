@@ -106,4 +106,8 @@ impl Encoder for EncapsulatedUncompressed {
     fn keeps_unused_bits(&self) -> bool {
         true
     }
+
+    fn is_lossy(&self) -> bool {
+        false
+    }
 }

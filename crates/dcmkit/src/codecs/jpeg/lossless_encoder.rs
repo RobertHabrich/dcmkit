@@ -154,6 +154,10 @@ impl Encoder for JpegLosslessEncoder {
             Compression::Lossless,
         ))
     }
+
+    fn is_lossy(&self) -> bool {
+        false
+    }
 }
 
 /// Checks that the lossless syntaxes may hold a frame of `description` as it is, by PS3.5 Table

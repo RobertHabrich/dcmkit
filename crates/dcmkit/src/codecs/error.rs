@@ -393,6 +393,18 @@ pub enum CodecError {
         len: u64,
     },
 
+    /// The encoder says that it is lossless ([`Encoder::is_lossy`](crate::codecs::Encoder::is_lossy)),
+    /// and returned a frame compressed with a loss: the encoder is at fault. The frame is not given,
+    /// as whoever asked beforehand was told that nothing would be lost.
+    #[error(
+        "the encoder says it is lossless, and returned a frame compressed with a loss, by {method}"
+    )]
+    UndeclaredLoss {
+        /// The method the encoder names, as in
+        /// [`Compression::Lossy`](crate::codecs::Compression::Lossy).
+        method: String,
+    },
+
     /// What the codestream says is no description, or the description of the frame is not one
     /// native pixel data can have.
     #[error(transparent)]

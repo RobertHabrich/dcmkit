@@ -269,18 +269,28 @@ as it is, and needs no codec. A compressed icon in an item is made native.
 `transcode_from` takes a source for the values left unread, and `transcode_dataset` a data set without a
 file around it.
 
-To know whether a target is lossy before anything is encoded, ask the registry. It says so for each
-transfer syntax that has an encoder, and `None` for one without (`Encoder::is_lossy` is what it asks):
+To know before anything is encoded whether a conversion loses something, ask the transcoder. It says
+no for the transfer syntax the image is in and for an uncompressed target, and `None` for a compressed
+one without an encoder:
 
 ```rust
-use dcmkit::codecs::CodecRegistry;
+use dcmkit::codecs::Transcoder;
 use dcmkit::dictionary::uids;
+use dcmkit::encoding::TransferSyntax;
 
-let codecs = CodecRegistry::new();
-assert_eq!(codecs.is_lossy(uids::JPEG_BASELINE8_BIT), Some(true));
-assert_eq!(codecs.is_lossy(uids::RLE_LOSSLESS), Some(false));
-assert_eq!(codecs.is_lossy(uids::JPEG2000), None);
+let transcoder = Transcoder::default();
+let native = TransferSyntax::ExplicitVrLittleEndian;
+let compressed = |uid| TransferSyntax::Encapsulated { uid };
+let baseline = compressed(uids::JPEG_BASELINE8_BIT);
+assert_eq!(transcoder.adds_loss(native, baseline), Some(true));
+assert_eq!(transcoder.adds_loss(baseline, baseline), Some(false));
+assert_eq!(transcoder.adds_loss(native, compressed(uids::RLE_LOSSLESS)), Some(false));
+assert_eq!(transcoder.adds_loss(native, compressed(uids::JPEG2000)), None);
 ```
+
+It goes by `Encoder::is_lossy`, which every encoder has to answer, one of your own too;
+`CodecRegistry::is_lossy` gives that answer by transfer syntax. An encoder that says it is lossless and
+then returns a lossy frame is refused with `CodecError::UndeclaredLoss`.
 
 ### From the command line
 

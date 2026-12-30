@@ -157,6 +157,10 @@
 //!         }
 //!         Ok(Encoded::new(codestream, description.clone(), Compression::Lossless))
 //!     }
+//!
+//!     fn is_lossy(&self) -> bool {
+//!         false
+//!     }
 //! }
 //!
 //! let mut image = Dataset::new();
