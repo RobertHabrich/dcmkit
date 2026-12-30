@@ -108,6 +108,7 @@ mod services {
     mod scp;
     mod storage;
     mod storage_scp;
+    mod storage_transcoding;
     mod verification;
 }
 

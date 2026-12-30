@@ -266,9 +266,9 @@ registry in every transfer syntax; `with_sop_classes`, `without_sop_class` and
 SOP Class and Instance UIDs and its Transfer Syntax UID (PS3.10 §7.1), and leaves the data set on
 disk; `run` proposes a presentation context for each SOP Class and transfer syntax among the
 instances, over as many associations as that takes, at most 128 contexts each (PS3.8 §9.3.2.2),
-and sends each data set as it is stored, byte for byte, never converted. `next` gives the
-`Outcome` of each instance in turn: the response, whatever its status, or why there is none, such
-as no context accepted for its SOP Class in its transfer syntax. A Media Storage SOP Instance
+and sends each data set as it is stored, byte for byte, converted only if you ask for it. `next`
+gives the `Outcome` of each instance in turn: the response, whatever its status, or why there is
+none, such as no context accepted for its SOP Class in its transfer syntax. A Media Storage SOP Instance
 UID that is malformed (PS3.5 §9.1) but still digits and periods, 64 at most, is sent as it is
 stored too: `Instance::sop_instance` is then a `Name::Invalid`, and the `Outcome`'s
 `malformed_sop_instance` says why it is malformed. `Instance::from_file` and `from_encoded` take
@@ -277,6 +277,70 @@ such a UID as a `Name`, for an application that keeps them in a database. `with_
 has too. An application with an association of its own sends on it with `storage::store`, and
 `storage::propose` gives the contexts to propose. [Storing from the command
 line](store-command.md) is the same SCU on the command line, with every outcome it reports.
+
+### Transcoding what the peer does not accept
+
+With a `Transcoding`, the SCU sends an instance whose own transfer syntax the peer does not accept
+as a copy in another one. It takes a `Transcoder` ([Compressing and
+decompressing](writing.md#compressing-and-decompressing-the-images-of-a-file)) and the transfer
+syntaxes to transcode into, the preferred one first. They are proposed for each SOP Class beside those
+the instances are stored in, one presentation context for each; an instance whose own is accepted
+still goes unchanged. The file is never changed:
+
+```rust
+use dcmkit::codecs::Transcoder;
+use dcmkit::dictionary::uids;
+use dcmkit::encoding::TransferSyntax;
+use dcmkit::parser::Implementation;
+use dcmkit::services::storage::{NotSent, Outcome, StoreScu, TranscodeRefusal, Transcoding};
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let transcoding = Transcoding::new(
+    Transcoder::default(),
+    [
+        TransferSyntax::Encapsulated { uid: uids::JPEG_LOSSLESS_SV1 },
+        // Takes nearly everything, structured reports too.
+        TransferSyntax::ExplicitVrLittleEndian,
+    ],
+)?;
+# let identity = Implementation::new("1.2.826.0.1.3680043.9.9999", "ACME_2.1")?;
+let scu = StoreScu::new(identity, "ACME".parse()?, "ARCHIVE".parse()?)
+    .with_transcoding(transcoding);
+# let _ = scu;
+
+// What to make of each outcome of `scu.run(...)`.
+fn report(outcome: &Outcome) {
+    match (&outcome.result, &outcome.transcoded) {
+        (Ok(_), Some(copy)) => println!("sent transcoded; new UID, if lossy: {:?}", copy.sop_instance),
+        (Ok(_), None) => println!("sent as it is stored"),
+        (Err(NotSent::Transcode(TranscodeRefusal::LossyNotAllowed { .. })), _) => {
+            println!("the peer takes it with a loss only");
+        }
+        (Err(why), _) => println!("not sent: {why}"),
+    }
+}
+# let _ = report;
+# Ok(())
+# }
+```
+
+- **Which one is taken.** The first the peer accepted for the SOP Class that can hold the image. JPEG
+  Baseline cannot hold 16 bits, and no compressed one a structured report, so those give way to the
+  next. A damaged image ends it at once, and so does one over the limit of the `Transcoder`.
+- **Loss** is not allowed unless `with_lossy(true)` says so. A lossy copy is another instance: it is
+  sent with a new SOP Instance UID, which `TranscodedCopy::sop_instance` tells, and names the original
+  as its source (PS3.3 §C.7.6.1.1.5). A structured report, a presentation state or a key object
+  selection that refers to the original still names the original, which that peer then does not have.
+- **What is not sent** has its reason in `NotSent::Transcode`: no transfer syntax accepted, only lossy
+  ones, one the library does not decode, or a conversion that failed.
+- **The peer waits** while an instance is transcoded, as what it accepts is known only once the
+  association is open. `storescp` gives up after 60 seconds of silence by default (`-ts`). If the
+  association has ended by the time the copy is ready, `StoreScu` opens it once more and sends the copy
+  there, and what comes after it. It does so once for each transcoded instance that needs it, and never
+  after it has begun to send the copy. For very large images, transcode the files beforehand.
+- **Memory:** a copy is held whole until it is sent. `Transcoder::with_max_pixel_data_len` limits
+  the Pixel Data that is decoded or encoded for it. Between two uncompressed transfer syntaxes nothing
+  is, so that limit does not bound the copy: it takes as much as the Pixel Data of the file.
 
 ## Querying and retrieving
 

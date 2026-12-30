@@ -10,8 +10,9 @@
 //!   request to the service of its SOP Class, with the hooks that decide how.
 //! - [`verification`]: the Verification Service Class (PS3.4 Annex A), C-ECHO.
 //! - [`storage`]: the Storage Service Class (PS3.4 Annex B), C-STORE, as SCU, stored data sets
-//!   sent as they are stored, and as SCP, received instances given to an asynchronous handler,
-//!   by default written into a directory as Part-10 files.
+//!   sent as they are stored, or transcoded where the caller asks for it, and as SCP, received
+//!   instances given to an asynchronous handler, by default written into a directory as Part-10
+//!   files.
 //! - [`query_retrieve`]: C-FIND, C-MOVE and C-GET of the Query/Retrieve Service Class (PS3.4
 //!   Annex C), for the Patient Root and Study Root models. C-FIND as SCU, the matches streamed as
 //!   they arrive, and as SCP, typed queries given to an asynchronous handler, by default one that

@@ -25,7 +25,7 @@ use dcmkit::net::association::{
     AssociateError, Association, AssociationOptions, Message, Received,
 };
 use dcmkit::net::dimse::{
-    CEchoRq, CEchoRsp, CStoreRsp, Command, CommandField, Priority, Status, StatusClass,
+    CEchoRq, CEchoRsp, CStoreRq, CStoreRsp, Command, CommandField, Priority, Status, StatusClass,
 };
 use dcmkit::net::negotiation::{Answer, AssociationRequest, Name};
 use dcmkit::net::server::{Connection, Handler, Server, ServerOptions, Shutdown};
@@ -43,20 +43,20 @@ use tokio::time::timeout;
 /// How long a test waits for what must happen soon, before it fails.
 const PATIENCE: Duration = Duration::from_secs(30);
 
-fn uid(uid: &str) -> Uid {
+pub(super) fn uid(uid: &str) -> Uid {
     Uid::new(uid).expect("a UID")
 }
 
 /// A made-up UID under a test root, numbered `n`.
-fn made_up(n: usize) -> Uid {
+pub(super) fn made_up(n: usize) -> Uid {
     uid(&format!("1.2.826.0.1.3680043.9.9999.540.{n}"))
 }
 
-fn identity() -> Implementation {
+pub(super) fn identity() -> Implementation {
     Implementation::new("1.2.3", "ACME_1").expect("an identity")
 }
 
-fn scu() -> StoreScu {
+pub(super) fn scu() -> StoreScu {
     StoreScu::new(
         identity(),
         "STORE_SCU".parse().expect("a title"),
@@ -65,34 +65,36 @@ fn scu() -> StoreScu {
 }
 
 /// Runs `future`, failing the test if it takes longer than [`PATIENCE`].
-async fn soon<F: Future>(future: F) -> F::Output {
+pub(super) async fn soon<F: Future>(future: F) -> F::Output {
     timeout(PATIENCE, future).await.expect("in time")
 }
 
 /// A C-STORE the SCP received.
 #[derive(Debug, Clone)]
-struct Stored {
+pub(super) struct Stored {
     /// The ID of the association it came on.
     association: u64,
     sop_class: Uid,
     /// As received: a UID, or a malformed one sent as it is stored.
-    sop_instance: Name,
+    pub(super) sop_instance: Name,
     /// The transfer syntax of its context.
-    transfer_syntax: Uid,
-    data: Vec<u8>,
+    pub(super) transfer_syntax: Uid,
+    pub(super) data: Vec<u8>,
+    /// The whole request.
+    pub(super) request: CStoreRq,
 }
 
 /// A Storage SCP that keeps what it receives, and answers each C-STORE with the status
 /// `status` gives for its SOP Instance UID, Success for a malformed one.
 #[derive(Clone)]
-struct Capture {
+pub(super) struct Capture {
     sop_classes: Vec<SopClass>,
     stored: Arc<Mutex<Vec<Stored>>>,
     status: Arc<dyn Fn(Uid) -> Status + Send + Sync>,
 }
 
 impl Capture {
-    fn new(pairs: impl IntoIterator<Item = (Uid, Uid)>) -> Self {
+    pub(super) fn new(pairs: impl IntoIterator<Item = (Uid, Uid)>) -> Self {
         let mut sop_classes: Vec<SopClass> = Vec::new();
         for (sop_class, transfer_syntax) in pairs {
             match sop_classes
@@ -115,7 +117,7 @@ impl Capture {
         self
     }
 
-    fn stored(&self) -> Vec<Stored> {
+    pub(super) fn stored(&self) -> Vec<Stored> {
         self.stored.lock().expect("not poisoned").clone()
     }
 }
@@ -147,6 +149,7 @@ impl Service for Capture {
             sop_instance: request.sop_instance.clone(),
             transfer_syntax: operation.context().transfer_syntax,
             data,
+            request: request.clone(),
         });
         let response = CStoreRsp::answering(&request, status);
         let _ = operation.respond(&response.into(), None::<&[u8]>).await;
@@ -154,14 +157,14 @@ impl Service for Capture {
 }
 
 /// A server running `handler` on 127.0.0.1, until the sender is used or dropped.
-struct Running {
-    address: SocketAddr,
+pub(super) struct Running {
+    pub(super) address: SocketAddr,
     stop: oneshot::Sender<()>,
     serving: JoinHandle<()>,
 }
 
 impl Running {
-    async fn start(handler: impl Handler) -> Self {
+    pub(super) async fn start(handler: impl Handler) -> Self {
         let server = Server::bind("127.0.0.1:0", ServerOptions::new())
             .await
             .expect("a port");
@@ -178,18 +181,22 @@ impl Running {
     }
 
     /// A server whose SCP has the service `capture`.
-    async fn capturing(capture: &Capture) -> Self {
+    pub(super) async fn capturing(capture: &Capture) -> Self {
         Self::start(Scp::new(identity()).with_service(capture.clone())).await
     }
 
-    async fn stop(self) {
+    pub(super) async fn stop(self) {
         let _ = self.stop.send(());
         soon(self.serving).await.expect("the server ends");
     }
 }
 
 /// Every outcome of sending `instances` with `scu` to `address`.
-async fn run(scu: &StoreScu, address: SocketAddr, instances: Vec<Instance>) -> Vec<Outcome> {
+pub(super) async fn run(
+    scu: &StoreScu,
+    address: SocketAddr,
+    instances: Vec<Instance>,
+) -> Vec<Outcome> {
     let mut run = scu.run(address, instances);
     let mut outcomes = Vec::new();
     while let Some(outcome) = soon(run.next()).await {
@@ -199,10 +206,10 @@ async fn run(scu: &StoreScu, address: SocketAddr, instances: Vec<Instance>) -> V
 }
 
 /// A file in the temporary directory, removed when dropped.
-struct TempFile(PathBuf);
+pub(super) struct TempFile(pub(super) PathBuf);
 
 impl TempFile {
-    fn with(name: &str, bytes: &[u8]) -> Self {
+    pub(super) fn with(name: &str, bytes: &[u8]) -> Self {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
         let name = format!("dcmkit-540-it-{}-{n}-{name}", std::process::id());
