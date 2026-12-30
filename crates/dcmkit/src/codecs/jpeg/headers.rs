@@ -9,7 +9,7 @@ use crate::codecs::{JpegError, PhotometricInterpretation};
 
 /// The process of a frame, of those that are decoded, all with Huffman coding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Process {
+pub(in crate::codecs) enum Process {
     /// Baseline DCT, process 1: SOF0.
     Baseline,
     /// Extended sequential DCT, processes 2 and 4: SOF1.
@@ -20,7 +20,7 @@ pub(super) enum Process {
 
 impl Process {
     /// The process of the frame header that a marker with the second byte `marker` starts.
-    fn of(marker: u8) -> Option<Self> {
+    pub(super) fn of(marker: u8) -> Option<Self> {
         match marker {
             marker::SOF0 => Some(Self::Baseline),
             marker::SOF1 => Some(Self::Extended),
@@ -67,7 +67,7 @@ pub(super) struct Component {
 
 impl Frame {
     /// The header of `process` in the segment that starts at its marker.
-    fn read(process: Process, mut header: Parameters<'_>) -> Result<Self, JpegError> {
+    pub(super) fn read(process: Process, mut header: Parameters<'_>) -> Result<Self, JpegError> {
         let at = header.at();
         let precision = header.byte("the precision P", 2..=16)?;
         let allowed = match process {

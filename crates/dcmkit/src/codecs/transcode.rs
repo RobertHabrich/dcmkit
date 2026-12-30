@@ -22,9 +22,11 @@ mod tables;
 mod view;
 
 use attributes::{describe, set_encapsulated, set_native};
-use derivation::{Loss, Original, is_marked, method_of};
+use derivation::{Loss, Original};
+pub(super) use derivation::{is_marked, method_of, state_loss};
 pub use error::{ImageTranscodeError, TranscodeIssue};
-use images::{Work, ratio};
+use images::Work;
+pub(super) use images::ratio;
 use view::{PixelData, view};
 
 /// Converts a file, or a bare data set, from any transfer syntax whose images the library or a codec

@@ -14,6 +14,7 @@ mod idct;
 mod lines;
 mod lossless;
 mod lossless_encoder;
+mod outline;
 mod planes;
 mod quantization;
 mod segments;
@@ -21,11 +22,13 @@ mod writer;
 
 pub use baseline::{JpegBaselineEncoder, JpegColor};
 pub use error::JpegError;
+pub(in crate::codecs) use headers::Process;
 pub use lossless_encoder::JpegLosslessEncoder;
+pub(in crate::codecs) use outline::Outline;
 
 use crate::codecs::decode::{allocatable, count, len};
 use crate::codecs::jpeg::headers::{
-    Frame, InScan, Process, Scan, Tables, frame_header, lines_after_first_scan, number_of_lines,
+    Frame, InScan, Scan, Tables, frame_header, lines_after_first_scan, number_of_lines,
 };
 use crate::codecs::jpeg::lossless::Pixels;
 use crate::codecs::jpeg::planes::Planes;

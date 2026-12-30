@@ -200,6 +200,17 @@ Each release names the edition of the DICOM standard its tables are generated fr
   image the target cannot hold is a typed `ImageTranscodeError`, and `Transcoded::issues` tells what
   was changed on the way. The Pixel Data made for one result is limited, to 2 GiB by default
   (`with_max_pixel_data_len`), where a compressed frame counts for its bytes and 72 more (#699).
+- **codecs:** `JpegEncapsulator` makes a DICOM instance, a Secondary Capture Image, from a JPEG file
+  without encoding it again: Baseline in gray or color, Extended in gray, and Lossless. The Image
+  Pixel Module comes from the headers of the file, the UIDs are new, and the patient and study from
+  another data set (`with_patient_and_study_of`) or from you (`with_attributes`); where the two have
+  texts in different character sets that conflict, the texts become UTF-8, and where they have
+  another Patient ID, Issuer of Patient ID, Study Instance UID or Timezone Offset From UTC, that is
+  an error. What had to be assumed, and what a photo can give away, such as Exif with a place in it,
+  is in `EncapsulatedJpeg::issues`; `with_metadata` leaves such metadata out. A file of another
+  process, such as a progressive one, one that was cut off, and an attribute that contradicts the
+  file are a typed `EncapsulateJpegError`. `JpegError` has `NoEnd`, for a codestream without its end
+  marker, which decoding still accepts (#702).
 - **codecs:** `Encoder::keeps_unused_bits` tells whether an encoder keeps the bits of a cell outside
   Bits Stored, where older images have overlays. It is `false` unless an encoder says otherwise (#699).
 - **tools:** `dcmkit conv` writes the compressed transfer syntaxes the library has an encoder for,

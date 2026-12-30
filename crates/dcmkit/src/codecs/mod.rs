@@ -29,6 +29,8 @@
 //! [`Transcoder`] converts a whole file, or a bare data set, to another transfer syntax, compressed or
 //! not, and rewrites the attributes that say how its pixel data is encoded.
 //!
+//! [`JpegEncapsulator`] makes a DICOM file from a JPEG file, whose codestream stays as it is.
+//!
 //! # Examples
 //! ```
 //! use dcmkit::codecs::{PhotometricInterpretation, PixelDescription, PlanarConfiguration};
@@ -198,6 +200,7 @@ mod color;
 mod contradiction;
 mod decode;
 mod description;
+mod encapsulate;
 mod error;
 mod image;
 mod jpeg;
@@ -217,6 +220,9 @@ pub use codec::{
 pub use color::to_rgb;
 pub use contradiction::Contradiction;
 pub use description::{PixelDescription, PlanarConfiguration, SampleType};
+pub use encapsulate::{
+    EncapsulateJpegError, EncapsulateJpegIssue, EncapsulatedJpeg, JpegEncapsulator, JpegMetadata,
+};
 pub use error::{
     AttributeError, CodecError, ColorError, ImageFrameError, NativeFrameError,
     PixelDescriptionError, SampleError,

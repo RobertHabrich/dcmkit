@@ -346,6 +346,6 @@ impl<'c> Work<'c> {
     clippy::cast_precision_loss,
     reason = "exact below 2^53 bytes, and a ratio is an estimate"
 )]
-pub(super) fn ratio(native: u64, compressed: u64) -> f64 {
+pub(in crate::codecs) fn ratio(native: u64, compressed: u64) -> f64 {
     native as f64 / compressed.max(1) as f64
 }

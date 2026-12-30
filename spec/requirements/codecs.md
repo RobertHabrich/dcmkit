@@ -73,7 +73,7 @@
 - statement: The library shall render a frame to 8-bit grayscale or RGB for display: for grayscale, the Modality LUT or rescale, then the VOI LUT or window with its VOI LUT Function, chosen from the data set or the caller, taken per frame from the functional groups of a multi-frame instance, and MONOCHROME1 inverted; for color, PALETTE COLOR expanded through its lookup tables and YBR converted to RGB.
 
 ## REQ-CODEC-0013 — Encapsulating a JPEG image
-- status: draft
+- status: implemented
 - milestone: 0.6
 - reference: PS3.5 §8.2.1, Annex A.4.1; PS3.3 §A.8.1, §C.7.6.3
-- statement: The library shall make a DICOM instance from a JPEG file without decoding or re-encoding it: the codestream becomes the single fragment of the Pixel Data under the transfer syntax its frame header selects, the Image Pixel Module is filled from that header (photometric interpretation per PS3.5 §8.2.1), and the instance is a Secondary Capture Image with new UIDs (REQ-CORE-0004) and the patient and study attributes the caller supplies, so that it passes validation (REQ-VAL-0003) without findings of severity Error.
+- statement: The library shall make a DICOM instance from a JPEG file without decoding or re-encoding it: the codestream up to its end (EOI), without its metadata segments if the caller asks for that, becomes the single fragment of the Pixel Data under the transfer syntax its frame and scan headers select, the Image Pixel Module is filled from that header (photometric interpretation per PS3.5 §8.2.1), and the instance is a Secondary Capture Image with new UIDs (REQ-CORE-0004) and the patient and study attributes the caller supplies, so that it passes validation (REQ-VAL-0003) without findings of severity Error where the attributes the caller supplies are valid. A file that is no such JPEG, of another process or cut off, shall be refused with a typed error.

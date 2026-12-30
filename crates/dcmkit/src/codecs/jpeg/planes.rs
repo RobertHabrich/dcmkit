@@ -2,7 +2,7 @@
 //! sample of all (T.81 §A.1.1, §A.2.4).
 
 use crate::codecs::decode::count;
-use crate::codecs::jpeg::headers::Frame;
+use crate::codecs::jpeg::headers::{Frame, Process};
 use crate::codecs::jpeg::idct::Samples;
 
 /// The samples of a block in a line, and its lines.
@@ -67,6 +67,19 @@ pub(super) fn least_bits(frame: &Frame, rows: usize) -> u64 {
     let blocks = sizes(frame, rows)
         .map(|(columns, rows)| count(columns.div_ceil(SIDE)) * count(rows.div_ceil(SIDE)));
     2 * blocks.sum::<u64>()
+}
+
+/// The bits that the codes of the component at `place` of `frame` take at least, of `rows` lines: as
+/// [`least_bits`] counts them in a DCT process, and one for each sample in the lossless one.
+pub(super) fn least_bits_of(frame: &Frame, place: usize, rows: usize) -> u64 {
+    let Some((columns, rows)) = sizes(frame, rows).nth(place) else {
+        return 0;
+    };
+    if frame.process == Process::Lossless {
+        count(columns) * count(rows)
+    } else {
+        2 * count(columns.div_ceil(SIDE)) * count(rows.div_ceil(SIDE))
+    }
 }
 
 /// The samples of all components of `frame`, of `rows` lines.
