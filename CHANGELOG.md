@@ -220,6 +220,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `write_file`, `transcode` or `transcode_dataset`, which aborted the process. For a deflated target it
   is about the data set before it is deflated; what the deflated one needs beside it can still abort
   (#699).
+- **iod:** `Module::type_overrides` lists the attributes of a module whose Type counts instead of the
+  one another module gives them, each a `TypeOverride` with the attribute's place, the modules
+  overridden and the sentence of PS3.3 that says so. The `condition` of Frame Increment Pointer in the
+  SC Multi-frame Image Module no longer has that clause (#384).
 
 ### Changed
 - **parser:** `transcode` and `transcode_dataset` write a `US or SS` element from Implicit VR with the

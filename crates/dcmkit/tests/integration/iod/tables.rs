@@ -225,6 +225,94 @@ fn every_module_of_every_iod_is_found_by_its_section() {
     assert!(module_by_section("C.99.99").is_none());
 }
 
+/// The type of the attribute at `path` in `entries`, inclusions expanded, if they list it.
+fn type_at(entries: &'static [Entry], path: &[Tag]) -> Option<AttributeType> {
+    let (tag, inner) = path.split_first()?;
+    let attribute = flatten(entries)
+        .find(|a| a.depth == 0 && a.attribute.tag == *tag)?
+        .attribute;
+    if inner.is_empty() {
+        Some(attribute.kind)
+    } else {
+        type_at(attribute.items, inner)
+    }
+}
+
+#[test]
+fn the_type_overrides_are_the_standards() {
+    // Covers: REQ-VAL-0001
+    use AttributeType::{One, OneC, Three, Two};
+    // Per override: the module, the attribute, its type there, and the modules overridden, each
+    // with its type.
+    type Row = (
+        &'static str,
+        &'static [Tag],
+        AttributeType,
+        &'static str,
+        Option<AttributeType>,
+    );
+    let mut found: Vec<Row> = Vec::new();
+    let mut seen = HashSet::new();
+    for row in iods().iter().flat_map(|iod| iod.modules) {
+        let module = row.module;
+        if !seen.insert(module.section) {
+            continue;
+        }
+        for one in module.type_overrides {
+            let kind = type_at(module.entries, one.attribute)
+                .unwrap_or_else(|| panic!("{} lists {:?}", module.name, one.attribute));
+            assert!(one.text.contains("overrid"), "{}", one.text);
+            for &section in one.modules {
+                let other = module_by_section(section).expect("a module of an IOD");
+                found.push((
+                    module.section,
+                    one.attribute,
+                    kind,
+                    section,
+                    type_at(other.entries, one.attribute),
+                ));
+            }
+        }
+    }
+    found.sort_unstable_by_key(|&(section, attribute, _, other, _)| (section, attribute, other));
+    let value: &'static [Tag] = &[tags::SHUTTER_PRESENTATION_VALUE];
+    let color: &'static [Tag] = &[tags::SHUTTER_PRESENTATION_COLOR_CIE_LAB_VALUE];
+    let averaging: &'static [Tag] = &[
+        tags::MASK_SUBTRACTION_SEQUENCE,
+        tags::CONTRAST_FRAME_AVERAGING,
+    ];
+    let expected: [Row; 8] = [
+        ("C.11.12", value, OneC, "C.7.6.11", Some(Three)),
+        ("C.11.12", color, OneC, "C.7.6.11", Some(Three)),
+        ("C.11.12", color, OneC, "C.7.6.15", Some(Three)),
+        (
+            "C.11.13",
+            &[tags::RECOMMENDED_VIEWING_MODE],
+            OneC,
+            "C.7.6.10",
+            Some(Two),
+        ),
+        ("C.11.13", averaging, OneC, "C.7.6.10", Some(Three)),
+        ("C.24.1", &[tags::MODALITY], One, "C.8.6.1", Some(Three)),
+        ("C.8.6.1", &[tags::MODALITY], Three, "C.7.3.1", Some(One)),
+        (
+            "C.8.6.3",
+            &[tags::FRAME_INCREMENT_POINTER],
+            OneC,
+            "C.7.6.6",
+            Some(One),
+        ),
+    ];
+    assert_eq!(found, expected);
+
+    // The clause that says so is no part of the condition.
+    let sc_multi_frame = module_by_section("C.8.6.3").expect("the SC Multi-frame Image Module");
+    assert_eq!(
+        top_level(sc_multi_frame, tags::FRAME_INCREMENT_POINTER).condition,
+        Some("Shall be present if Number of Frames is greater than 1.")
+    );
+}
+
 /// Every attribute of every module, through every inclusion, is well formed: a sequence by the
 /// dictionary wherever it has item rows, a condition on every conditional one, and depths that
 /// grow by at most one level at a time.
