@@ -103,6 +103,11 @@ tokio = { version = "1", features = [
     "time",
 ] }
 
+# The seeds of every codec, also of the one behind a feature.
+[[example]]
+name = "codec_fuzz_seeds"
+required-features = ["jpeg2000"]
+
 [[example]]
 name = "query_retrieve_scp"
 required-features = ["tokio"]

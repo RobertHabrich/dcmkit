@@ -161,6 +161,9 @@ fn run_fuzz_seeds() -> ExitCode {
                 "--quiet",
                 "--package",
                 "dcmkit",
+                // The seeds of the codecs behind a feature are made only with it.
+                "--features",
+                "jpeg2000",
                 "--example",
                 example,
                 "--",

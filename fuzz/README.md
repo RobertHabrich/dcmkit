@@ -43,7 +43,9 @@ machine with the events all that stands for, as the driver of an association doe
   context.
 
 The targets of the codecs apply the checks in [`src/codecs/`](src/codecs/mod.rs), each to what the
-documentation promises. Nothing panics, every error is a typed one, and:
+documentation promises. Nothing panics, every error is a typed one, and none is one that stands for a
+panic: the decoder of JPEG 2000 catches those of `openjp2` and gives an error, which libFuzzer's hook and
+`show` in `src/codecs/mod.rs` make a finding all the same. And:
 
 - `codec`, of a frame that decodes: it is within the limit, and refused with a limit of one byte less;
   it is as long as its description says; its samples can be read; and a decoder told to fill what is
@@ -64,7 +66,7 @@ rest is by hand:
 
 - a codec behind a Cargo feature of `dcmkit` (ADR 0008, ADR 0009) is only there if the dependency in
   [`Cargo.toml`](Cargo.toml) enables the feature. Without it, the codec is not fuzzed, and nothing says
-  so;
+  so. It enables `jpeg2000`;
 - a decoder that can fill what is missing goes into `lenient` in `src/codecs/codec.rs`;
 - a transfer syntax that always loses something, as the library's own list has it, goes into
   `lossy_source` in `src/codecs/transcode.rs`; one that can be lossless too, as JPEG 2000 can, does
@@ -125,7 +127,7 @@ mkdir -p corpus/read_file corpus/structured corpus/net corpus/codec corpus/trans
 cargo +nightly-2026-10-01 fuzz run read_file corpus/read_file seeds regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
 cargo +nightly-2026-10-01 fuzz run structured corpus/structured -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
 cargo +nightly-2026-10-01 fuzz run net corpus/net seeds-net regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=64
-cargo +nightly-2026-10-01 fuzz run codec corpus/codec seeds-codec regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=5
+cargo +nightly-2026-10-01 fuzz run codec corpus/codec seeds-codec regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=34
 cargo +nightly-2026-10-01 fuzz run transcode corpus/transcode seeds-transcode regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=12
 cargo +nightly-2026-10-01 fuzz run encapsulate corpus/encapsulate seeds-jpeg seeds-encapsulate regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=4
 ```
@@ -160,8 +162,8 @@ document beside the frame:
 
 | Target | Limits it sets | Largest allocation | `-malloc_limit_mb` |
 |---|---|---|---|
-| `codec` | a frame of 4 MiB | the frame, 4 MiB; beside it at most as much again for subsampled components, and 3 MiB for some lines | 5 |
-| `transcode` | a frame of 1 MiB, 4 MiB of Pixel Data | of an encoder, 10 MiB for some lines, 8 bytes for each of up to a million samples, or a codestream of JPEG-LS as it grows, which has at most 4 times the bits of the frame, twice; and the result as it grows, twice the Pixel Data | 12 |
+| `codec` | a frame of 4 MiB | of the decoder of JPEG 2000, 33 MiB: 8 times the frame, and 1 MiB. The others take at most the frame at once, and 3 MiB for some lines | 34 |
+| `transcode` | a frame of 1 MiB, 4 MiB of Pixel Data | of the decoder of JPEG 2000, 9 MiB; of an encoder, 10 MiB for some lines, 8 bytes for each of up to a million samples, or a codestream of JPEG-LS as it grows, which has at most 4 times the bits of the frame, twice; and the result as it grows, twice the Pixel Data | 12 |
 | `encapsulate` | a frame of 1 MiB | 3 MiB for some lines | 4 |
 
 An allocation of exactly the limit counts as over it. A codec that is added and documents more needs
@@ -185,8 +187,9 @@ another number, here and in the workflow.
 - `seeds-codec/`, `seeds-transcode/`, `seeds-encapsulate/` — the seeds of the targets of the codecs,
   written by the same command from `crates/dcmkit/tests/integration/codecs/fuzz_seeds.rs`: the
   codestreams of `seeds-jpeg/` with the attributes that go with them, and others of JPEG-LS, RLE
-  Lossless and Encapsulated Uncompressed; images to convert, from and to every transfer syntax with a codec; and
-  JPEG files with the segments of JFIF, Exif, Adobe and ICC profiles, and comments. A codec that is
+  Lossless and Encapsulated Uncompressed, and those of JPEG 2000, which `openjp2` encodes, one of them with
+  the segments that it does not write itself: POC in the main header and in a tile, and COC; images to
+  convert, from and to every transfer syntax with a codec; and JPEG files with the segments of JFIF, Exif, Adobe and ICC profiles, and comments. A codec that is
   added needs a seed that decodes and, with an encoder, one that is converted to it: the test that
   replays them fails without. The generator does not delete a seed that is renamed or dropped, but the
   test finds it.
