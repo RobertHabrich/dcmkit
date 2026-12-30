@@ -18,7 +18,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `crates/dcmkit/src/encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
 | `crates/dcmkit/src/object` | In-memory model: data sets, file meta, files; their human-readable listing and DICOM JSON Model |
 | `crates/dcmkit/src/parser` | Reading Part-10 DICOM files |
-| `crates/dcmkit/src/codecs` | Pixel data: what the pixel data of an image is, by the attributes that describe it, checked (size, how samples are stored and what they mean, size of a frame), and the frames of uncompressed Pixel Data, in memory or left unread; the frames of any image through the codec for its transfer syntax, so far those of RLE Lossless, JPEG Baseline, Extended and Lossless, and Encapsulated Uncompressed, or one of your own; frames encoded as RLE Lossless, JPEG Baseline and JPEG Lossless; the samples of a frame as numbers, color by pixel or by plane; YCbCr converted to RGB; frames, grayscale and color, rendered for display; whole files and data sets transcoded to and from the compressed transfer syntaxes |
+| `crates/dcmkit/src/codecs` | Pixel data: what the pixel data of an image is, by the attributes that describe it, checked (size, how samples are stored and what they mean, size of a frame), and the frames of uncompressed Pixel Data, in memory or left unread; the frames of any image through the codec for its transfer syntax, so far those of RLE Lossless, JPEG Baseline, Extended and Lossless, JPEG-LS, and Encapsulated Uncompressed, or one of your own; frames encoded as RLE Lossless, JPEG Baseline and JPEG Lossless; the samples of a frame as numbers, color by pixel or by plane; YCbCr converted to RGB; frames, grayscale and color, rendered for display; whole files and data sets transcoded to and from the compressed transfer syntaxes |
 | `crates/dcmkit/src/iod` | IOD, module and macro tables (PS3.3), SOP Class → IOD mapping and the keys of the Query/Retrieve Information Models (PS3.4), generated from the vendored standard |
 | `crates/dcmkit/src/query` | Queries of the Query/Retrieve Service Class (PS3.4 Annex C) without the network: the Patient and Study Root models with the keys of each level, typed matching keys read from and written to Identifiers, and an in-memory matcher |
 | `crates/dcmkit/src/validate` | Validation of a data set against the IOD of its SOP Class (PS3.3, PS3.5 §7.4), with findings by rule, severity and tag path, as JSON too |
@@ -208,7 +208,8 @@ Pixel Data is decoded or encoded where the transfer syntax asks for it. Nothing 
 when reading or converting fails.
 
 It also compresses, to the transfer syntaxes the library has an encoder for: Encapsulated
-Uncompressed, RLE Lossless, JPEG Lossless and JPEG Baseline, and reads compressed files:
+Uncompressed, RLE Lossless, JPEG Lossless and JPEG Baseline, and reads compressed files, those in
+JPEG Extended and JPEG-LS too:
 
 ```bash
 dcmkit conv --ts RLELossless in.dcm out.dcm
