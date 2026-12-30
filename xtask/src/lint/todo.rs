@@ -4,7 +4,7 @@
 //! markers out.
 
 use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 /// The markers as `git grep -E` finds them: standing alone, so that a run of letters such as the
 /// bytes `b"XXXX"` is not one.
@@ -40,10 +40,9 @@ pub fn run(root: &Path) -> ExitCode {
 /// searches the tracked files, and the untracked ones git does not ignore, so that a new file is
 /// linted before it is added.
 fn offenders(root: &Path) -> Result<Vec<String>, String> {
-    let output = Command::new("git")
+    let output = crate::git::command(root)
         .args(["grep", "--untracked", "-nIE", PATTERN, "--"])
         .args(EXEMPT)
-        .current_dir(root)
         .output()
         .map_err(|e| format!("cannot run git grep: {e}"))?;
     // git grep exits with 1 when nothing matches, and above 1 on an error.
@@ -76,10 +75,8 @@ fn references_issue(line: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::process::Command;
-
     use super::{offenders, unreferenced};
+    use std::fs;
 
     /// A marker stands alone, Markdown is prose, and a file not yet added is linted too.
     #[test]
@@ -87,9 +84,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("xtask-lint-todo-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("a scratch directory");
-        let init = Command::new("git")
+        let init = crate::git::command(&dir)
             .args(["init", "--quiet"])
-            .current_dir(&dir)
             .status()
             .expect("git runs");
         assert!(init.success());
