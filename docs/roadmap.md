@@ -234,14 +234,16 @@ to any user of the library: no application-specific hook or API.
 
 **Scope**
 - `dcmkit::codecs` ([ADR 0008](decisions/0008-codec-strategy.md),
-  [ADR 0009](decisions/0009-one-library-crate.md)): the pixel description of the
+  [ADR 0009](decisions/0009-one-library-crate.md),
+  [ADR 0013](decisions/0013-jpeg-2000-of-our-own.md)): the pixel description of the
   Image Pixel Module, frames of native Pixel Data (loaded or deferred), samples and planes
   (`REQ-CODEC-0001…0003`); frame boundaries from the Extended Offset Table (`REQ-OBJ-0010`).
 - A public codec interface with a registry by transfer syntax (`REQ-CODEC-0004`). Decoding of
   RLE, JPEG (Baseline, Extended 12-bit, Lossless), JPEG-LS, JPEG 2000 with HTJ2K, JPEG XL, and
   Deflated Image Frame; encoding of RLE, JPEG Lossless SV1, JPEG-LS lossless, JPEG 2000
-  lossless and JPEG Baseline (`REQ-CODEC-0005…0010`). RLE, JPEG and JPEG-LS are our own; JPEG
-  2000 and JPEG XL come from pure-Rust crates; no C, and every codec builds for WASM.
+  lossless and JPEG Baseline (`REQ-CODEC-0005…0010`). All are our own but JPEG
+  XL and Deflate, which come from pure-Rust crates (JPEG 2000 too, until our decoder replaces it);
+  no C, and every codec builds for WASM.
 - Compressed transcoding and `dcmkit conv` to and from compressed syntaxes (`REQ-CODEC-0011`,
   `REQ-TOOL-0003`).
 - Transcoding while sending, as the caller opts in: the Storage SCU and
