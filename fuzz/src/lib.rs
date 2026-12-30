@@ -6,7 +6,12 @@
 //!
 //! [`net`] is the oracle of the `net` target (REQ-NET-0001 to REQ-NET-0005). Its file is shared
 //! rather than kept in step: `crates/dcmkit/tests/integration/net/fuzz_inputs.rs` includes it.
+//!
+//! [`codecs`] has the oracles of the targets `codec`, `transcode` and `encapsulate` (REQ-CODEC-0004,
+//! REQ-CODEC-0011, REQ-CODEC-0013), shared likewise with the tests in
+//! `crates/dcmkit/tests/integration/codecs/`.
 
+pub mod codecs;
 pub mod net;
 
 use arbitrary::Arbitrary;
