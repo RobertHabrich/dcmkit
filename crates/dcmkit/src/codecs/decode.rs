@@ -6,7 +6,8 @@ use crate::codecs::description::nonzero;
 use crate::codecs::native::clear_unused_bits;
 use crate::codecs::{
     CodecError, CodestreamHeader, Contradiction, DecodeRequest, Decoded, Decoder,
-    PhotometricInterpretation, PixelDescription,
+    PhotometricInterpretation, PixelDescription, PixelDescriptionError, PlanarConfiguration,
+    SampleType,
 };
 use crate::dictionary::tags;
 
@@ -32,6 +33,41 @@ pub(super) fn decode_frame(
     Ok(contradictions
         .into_iter()
         .fold(Decoded::new(data, description), Decoded::with_contradiction))
+}
+
+/// The description of the native frame that decoding a codestream of JPEG or JPEG-LS gives, where the
+/// data set has that of `declared`: color-by-pixel, of `precision` bits a sample, from 2 to 16.
+///
+/// The samples are the bits that were compressed, and what they are only the data set says. If they are
+/// unsigned and `all_count`, as a loss can carry one past what it was, Bits Stored is at least the
+/// precision.
+pub(super) fn of_precision(
+    declared: &PixelDescription,
+    (rows, columns): (u16, u16),
+    interpretation: PhotometricInterpretation,
+    precision: u16,
+    all_count: bool,
+) -> Result<PixelDescription, PixelDescriptionError> {
+    let sample_type = declared.sample_type();
+    let (allocated, stored) = (declared.bits_allocated(), declared.bits_stored());
+    let (allocated, stored, high_bit) = if precision > allocated {
+        (precision.next_multiple_of(8), precision, precision - 1)
+    } else if all_count && sample_type == SampleType::Unsigned && precision > stored {
+        (allocated, precision, precision - 1)
+    } else if declared.high_bit() < precision {
+        (allocated, stored, declared.high_bit())
+    } else {
+        (allocated, stored.min(precision), precision - 1)
+    };
+    declared
+        .clone()
+        .with_size(rows, columns)?
+        .with_samples(
+            declared.samples_per_pixel(),
+            interpretation,
+            Some(PlanarConfiguration::ColorByPixel),
+        )?
+        .with_cell(allocated, stored, high_bit, sample_type)
 }
 
 /// Checks that a frame of `description` has the size `header` states, as far as it states one.
@@ -134,4 +170,23 @@ fn expected_len(header: &CodestreamHeader, declared: &PixelDescription) -> Resul
     };
     // Three factors below 2^16 and one of at most 2^16, so the product is below 2^64.
     Ok((u64::from(height) * u64::from(width) * samples * cell).div_ceil(8))
+}
+
+/// Puts `samples` into the cells `to` of `cell` bytes, which are 0 or have the same samples,
+/// little-endian. A sample that does not fit its cell loses its top bits.
+pub(super) fn put_cells<'c>(
+    samples: impl Iterator<Item = &'c u16>,
+    to: impl Iterator<Item = &'c mut [u8]>,
+    shift: u8,
+    cell: usize,
+) {
+    if cell == 1 {
+        for (sample, to) in samples.zip(to) {
+            [to[0], _] = (sample << shift).to_le_bytes();
+        }
+    } else {
+        for (sample, to) in samples.zip(to) {
+            to[..2].copy_from_slice(&(sample << shift).to_le_bytes());
+        }
+    }
 }

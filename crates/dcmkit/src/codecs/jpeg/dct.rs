@@ -3,13 +3,13 @@
 
 use crate::codecs::JpegError;
 use crate::codecs::decode::count;
-use crate::codecs::jpeg::bits::Bits;
+use crate::codecs::jpeg::bits::{Bits, next_marker};
 use crate::codecs::jpeg::headers::{Frame, Scan, Tables};
 use crate::codecs::jpeg::huffman::Lookup;
 use crate::codecs::jpeg::idct::Coefficients;
 use crate::codecs::jpeg::lossless::Outcome;
 use crate::codecs::jpeg::planes::Planes;
-use crate::codecs::jpeg::segments::Segments;
+use crate::codecs::markers::Segments;
 
 /// The place in a block, line by line, of each coefficient in the order of the data (T.81 Figure
 /// A.6).
@@ -224,7 +224,7 @@ impl Reader<'_> {
             }
         }
         Ok(Outcome {
-            surplus: surplus + count(segments.skip_intervals()),
+            surplus: surplus + count(segments.skip_intervals(next_marker)),
             zeros_at_end: state.zeros_at_end,
             ..Outcome::default()
         })

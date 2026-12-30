@@ -17,7 +17,6 @@ mod lossless_encoder;
 mod outline;
 mod planes;
 mod quantization;
-mod segments;
 mod writer;
 
 pub use baseline::{JpegBaselineEncoder, JpegColor};
@@ -26,16 +25,16 @@ pub(in crate::codecs) use headers::Process;
 pub use lossless_encoder::JpegLosslessEncoder;
 pub(in crate::codecs) use outline::Outline;
 
-use crate::codecs::decode::{allocatable, count, len};
+use crate::codecs::decode::{allocatable, count, len, of_precision};
 use crate::codecs::jpeg::headers::{
     Frame, InScan, Scan, Tables, frame_header, lines_after_first_scan, number_of_lines,
 };
 use crate::codecs::jpeg::lossless::Pixels;
 use crate::codecs::jpeg::planes::Planes;
-use crate::codecs::jpeg::segments::{Segments, marker};
+use crate::codecs::markers::{Segments, marker};
 use crate::codecs::{
     CodecError, CodestreamHeader, Contradiction, DecodeRequest, Decoded, Decoder,
-    PhotometricInterpretation, PixelDescription, PlanarConfiguration, SampleType,
+    PhotometricInterpretation, PixelDescription, SampleType,
 };
 use crate::dictionary::uids;
 
@@ -264,7 +263,7 @@ impl Decoder for JpegDecoder {
     /// The size, the number of components and the precision. Not the number of rows where the frame
     /// header leaves it to the end of the first scan (T.81 §B.2.5).
     fn header(&self, codestream: &[u8]) -> Result<CodestreamHeader, CodecError> {
-        let mut segments = Segments::start(codestream)?;
+        let mut segments = Segments::start(codestream).map_err(JpegError::from)?;
         let frame = frame_header(&mut segments, &mut Tables::default())?;
         let header = CodestreamHeader::new()
             .with_columns(frame.columns.into())
@@ -281,7 +280,7 @@ impl Decoder for JpegDecoder {
         codestream: &[u8],
         request: &DecodeRequest<'_>,
     ) -> Result<Decoded, CodecError> {
-        let mut segments = Segments::start(codestream)?;
+        let mut segments = Segments::start(codestream).map_err(JpegError::from)?;
         let mut tables = Tables::default();
         let frame = frame_header(&mut segments, &mut tables)?;
 
@@ -390,26 +389,13 @@ fn describe(
         other => other.clone(),
     };
 
-    let precision = u16::from(frame.precision);
-    let (allocated, stored) = (declared.bits_allocated(), declared.bits_stored());
-    let (allocated, stored, high_bit) = if precision > allocated {
-        (precision.next_multiple_of(8), precision, precision - 1)
-    } else if !lossless && sample_type == SampleType::Unsigned && precision > stored {
-        (allocated, precision, precision - 1)
-    } else if declared.high_bit() < precision {
-        (allocated, stored, declared.high_bit())
-    } else {
-        (allocated, stored.min(precision), precision - 1)
-    };
-    Ok(declared
-        .clone()
-        .with_size(rows, frame.columns)?
-        .with_samples(
-            declared.samples_per_pixel(),
-            interpretation,
-            Some(PlanarConfiguration::ColorByPixel),
-        )?
-        .with_cell(allocated, stored, high_bit, sample_type)?)
+    Ok(of_precision(
+        declared,
+        (rows, frame.columns),
+        interpretation,
+        frame.precision.into(),
+        !lossless,
+    )?)
 }
 
 /// What the markers of `frame`, of which the last is read, say otherwise than `declared` of the color

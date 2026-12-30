@@ -1,5 +1,7 @@
 //! The bits of an entropy-coded segment (T.81 §B.1.1.5, §F.2.2.5).
 
+use crate::codecs::markers::has_ff;
+
 /// The bits of the entropy-coded segment that starts at a byte of a codestream: up to the next
 /// marker, a byte `FF` in it without the 0 that is stuffed after it.
 #[derive(Debug)]
@@ -126,15 +128,6 @@ impl<'c> Bits<'c> {
     }
 }
 
-/// Whether one of the bytes of `word` is `FF`.
-#[inline]
-fn has_ff(word: u64) -> bool {
-    const ONES: u64 = 0x0101_0101_0101_0101;
-    // The usual test for a byte that is 0: only that one borrows and had its top bit clear.
-    let zero = !word;
-    zero.wrapping_sub(ONES) & !zero & (ONES << 7) != 0
-}
-
 /// Where the next marker is in `codestream` from byte `at` on, which is in an entropy-coded segment
 /// or at its end: the first `FF` without a stuffed 0 after it. If there is none, the length of the
 /// codestream, also where the last byte is `FF`, which is no marker by itself.
@@ -154,20 +147,7 @@ pub(super) fn next_marker(codestream: &[u8], mut at: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bits, End, has_ff, next_marker};
-
-    // Covers: REQ-CODEC-0006
-    #[test]
-    fn a_byte_ff_is_found_wherever_it_is() {
-        for at in 0..8 {
-            for other in [0x00, 0x01, 0x7F, 0x80, 0xFE] {
-                let mut bytes = [other; 8];
-                assert!(!has_ff(u64::from_be_bytes(bytes)));
-                bytes[at] = 0xFF;
-                assert!(has_ff(u64::from_be_bytes(bytes)));
-            }
-        }
-    }
+    use super::{Bits, End, next_marker};
 
     /// Whatever the steps, the bits are those of the bytes without the stuffed ones, and the
     /// position is that of the byte the next bit is in.

@@ -1,5 +1,6 @@
 //! What is wrong with a JPEG codestream.
 
+use crate::codecs::markers::SyntaxError;
 use crate::codecs::{PhotometricInterpretation, SampleType};
 
 /// What [`JpegDecoder`](crate::codecs::JpegDecoder),
@@ -330,6 +331,37 @@ pub enum JpegError {
         /// The quality.
         quality: u8,
     },
+}
+
+impl From<SyntaxError> for JpegError {
+    fn from(error: SyntaxError) -> Self {
+        match error {
+            SyntaxError::NoStart => Self::NoStart,
+            SyntaxError::NoMarker { offset } => Self::NoMarker { offset },
+            SyntaxError::UnexpectedMarker { marker, offset } => {
+                Self::UnexpectedMarker { marker, offset }
+            }
+            SyntaxError::SegmentLength { marker, offset } => Self::SegmentLength { marker, offset },
+            SyntaxError::InvalidParameter {
+                parameter,
+                value,
+                offset,
+            } => Self::InvalidParameter {
+                parameter,
+                value,
+                offset,
+            },
+            SyntaxError::RestartOrder {
+                expected,
+                found,
+                offset,
+            } => Self::RestartOrder {
+                expected,
+                found,
+                offset,
+            },
+        }
+    }
 }
 
 /// The process that the marker with the second byte `marker` stands for, of those not decoded

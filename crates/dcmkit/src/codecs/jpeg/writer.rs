@@ -4,7 +4,7 @@
 use crate::codecs::CodecError;
 use crate::codecs::decode::reserve;
 use crate::codecs::jpeg::code_table::CodeTable;
-use crate::codecs::jpeg::segments::marker;
+use crate::codecs::markers::marker;
 
 /// A component in the frame header (T.81 §B.2.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

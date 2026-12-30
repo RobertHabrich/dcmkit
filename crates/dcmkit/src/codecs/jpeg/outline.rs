@@ -8,7 +8,7 @@ use crate::codecs::jpeg::bits::next_marker;
 use crate::codecs::jpeg::headers::{Frame, Process, Scan, Tables, number_of_lines};
 use crate::codecs::jpeg::lossless::{NO_EXTRA_BITS, rows_of_interval};
 use crate::codecs::jpeg::planes::{all_samples, least_bits_of};
-use crate::codecs::jpeg::segments::{Marker, Segments, marker};
+use crate::codecs::markers::{Marker, Segments, marker};
 use crate::codecs::{JpegError, PhotometricInterpretation};
 
 /// The image and the application data of a JPEG file.

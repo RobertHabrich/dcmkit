@@ -6,8 +6,8 @@ use crate::codecs::jpeg::dct::{END_OF_BLOCK, SIXTEEN_ZEROS, ZIGZAG};
 use crate::codecs::jpeg::fdct::quantized;
 use crate::codecs::jpeg::lines::{Lines, Strip};
 use crate::codecs::jpeg::quantization;
-use crate::codecs::jpeg::segments::marker;
 use crate::codecs::jpeg::writer::{Component, Symbols, Writer};
+use crate::codecs::markers::marker;
 use crate::codecs::{
     CodecError, Compression, Encoded, Encoder, FrameSamples, JpegError, PhotometricInterpretation,
     PixelDescription, PlanarConfiguration, SampleType, to_rgb,

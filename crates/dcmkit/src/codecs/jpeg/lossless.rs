@@ -1,11 +1,11 @@
 //! Scans of the lossless mode with Huffman coding, process 14 (T.81 Annex H).
 
 use crate::codecs::JpegError;
-use crate::codecs::decode::count;
-use crate::codecs::jpeg::bits::Bits;
+use crate::codecs::decode::{count, put_cells};
+use crate::codecs::jpeg::bits::{Bits, next_marker};
 use crate::codecs::jpeg::headers::{Frame, Scan, Tables};
 use crate::codecs::jpeg::huffman::Lookup;
-use crate::codecs::jpeg::segments::Segments;
+use crate::codecs::markers::Segments;
 
 /// The category of the difference 32768, which has no extra bits (T.81 Table H.2).
 pub(super) const NO_EXTRA_BITS: u8 = 16;
@@ -382,7 +382,7 @@ impl<'s> Reader<'s> {
             }
         }
 
-        outcome.surplus += count(segments.skip_intervals());
+        outcome.surplus += count(segments.skip_intervals(next_marker));
         outcome.missing = needed - actual;
         let bits = u32::from(self.precision - self.scan.low);
         outcome.over_precision = u32::from(all_bits) >> bits != 0;
@@ -512,25 +512,6 @@ impl<'s> Reader<'s> {
             }
         }
         all
-    }
-}
-
-/// Puts `samples` into the cells `to` of `cell` bytes, which are 0 or have the same samples,
-/// little-endian.
-fn put_cells<'c>(
-    samples: impl Iterator<Item = &'c u16>,
-    to: impl Iterator<Item = &'c mut [u8]>,
-    shift: u8,
-    cell: usize,
-) {
-    if cell == 1 {
-        for (sample, to) in samples.zip(to) {
-            [to[0], _] = (sample << shift).to_le_bytes();
-        }
-    } else {
-        for (sample, to) in samples.zip(to) {
-            to[..2].copy_from_slice(&(sample << shift).to_le_bytes());
-        }
     }
 }
 
