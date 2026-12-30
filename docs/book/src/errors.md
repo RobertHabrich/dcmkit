@@ -18,6 +18,7 @@ does not break it.
 | `WriteError` | `write_file` | why a file cannot be written |
 | `TranscodeError` | `transcode` | why a file cannot be converted |
 | `ImageTranscodeError` | `Transcoder` | why an image cannot be transcoded, and in which frame |
+| `EncapsulateJpegError` | `JpegEncapsulator` | why a JPEG file cannot become a DICOM instance, or which attribute contradicts it |
 | `EditError` | `edit_file`, `edit_file_with` | which edit cannot be applied, and why |
 | `JsonError`, `json::DecodeError` | `Json`, `JsonDecoder` | which attribute failed to encode or decode, and where in the JSON text |
 | `DirectoryDiagnostic` | `dicomdir::Directory` | what does not hold together in a DICOMDIR's directory |

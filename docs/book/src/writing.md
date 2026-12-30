@@ -417,6 +417,81 @@ and refuses any other frame instead of changing it. The Bits Stored of a frame a
 description of the result has them in cells of 8 bits or 16, ending at the High Bit one below them:
 take the attributes of the pixel data from it, as for JPEG Baseline.
 
+## Making a DICOM file from a JPEG file
+
+`dcmkit::codecs::JpegEncapsulator` makes a Secondary Capture Image from a JPEG file. The image is not
+decoded or encoded again: its codestream becomes the Pixel Data as it is. The size and the other
+attributes of the pixel data come from its headers, and the UIDs are new:
+
+```rust
+# use dcmkit::codecs::{CodecRegistry, PixelDescription};
+# use dcmkit::dictionary::uids;
+use dcmkit::codecs::{JpegEncapsulator, JpegMetadata};
+use dcmkit::dictionary::tags;
+use dcmkit::object::Dataset;
+use dcmkit::parser::{WriteOptions, read_file, write_file};
+
+# let mut image = Dataset::new();
+# for (tag, value) in [
+#     (tags::SAMPLES_PER_PIXEL, 1),
+#     (tags::ROWS, 16),
+#     (tags::COLUMNS, 16),
+#     (tags::BITS_ALLOCATED, 8),
+#     (tags::BITS_STORED, 8),
+#     (tags::HIGH_BIT, 7),
+#     (tags::PIXEL_REPRESENTATION, 0),
+# ] {
+#     image.set_u16s(tag, &[value])?;
+# }
+# image.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+# let description = PixelDescription::of(&image)?;
+# let encoded = CodecRegistry::new().encode(uids::JPEG_BASELINE8_BIT, &[90; 256], &description)?;
+# let jpeg = encoded.into_fragments().concat();
+# let mut other = Dataset::new();
+# other.set_str(tags::PATIENT_ID, "4711")?;
+# other.set_uid(tags::STUDY_INSTANCE_UID, "1.2.3.4")?;
+let mut attributes = Dataset::new();
+attributes.set_str(tags::MODALITY, "XC")?;
+
+// `jpeg` is the content of the file, and `other` the data set of an image of the patient.
+let made = JpegEncapsulator::new()
+    .with_patient_and_study_of(&other)
+    .with_attributes(attributes)
+    .with_metadata(JpegMetadata::Removed)
+    .encapsulate(&jpeg)?;
+for issue in &made.issues {
+    println!("{issue}");
+}
+
+let syntax = made.file.meta.transfer_syntax().ok_or("one is there")?;
+let bytes = write_file(&made.file, syntax, WriteOptions::new())?.bytes;
+let study = read_file(&bytes)?.dataset.get(tags::STUDY_INSTANCE_UID).cloned();
+assert_eq!(study.as_ref(), other.get(tags::STUDY_INSTANCE_UID));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+DICOM has a transfer syntax for Baseline JPEG in gray or color, Extended JPEG in gray, and Lossless JPEG.
+Any other file is refused with an `EncapsulateJpegError`, such as a progressive one, one in CMYK, or one that
+was cut off. Damage within the compressed data is not found without decoding the frame.
+
+`EncapsulatedJpeg::issues` tells what to know before the file is passed on:
+
+- **Metadata.** A photo can tell in its Exif data where and when it was taken. It stays in the image, where
+  de-identification does not find it, unless you ask for `JpegMetadata::Removed`.
+- **Orientation.** If Exif says that the picture is to be turned, DICOM viewers will show it as it is stored.
+- **Color.** Where the file does not say whether it has RGB or YCbCr, the usual is assumed. Give Photometric
+  Interpretation if you know better.
+
+The attributes you give win over those of the other data set. Both have to be of the same patient
+and study: two values of Patient ID, its issuer or Study Instance UID that differ are an error, and
+so are two of Timezone Offset From UTC. Where only one of the two has a Patient ID, nothing can be
+compared, so make sure yourself that they are of the same patient. For another study of the patient,
+give the patient's attributes yourself. Whether the other image was de-identified is not taken over,
+as it says nothing of this one.
+
+An attribute that contradicts the file, such as other Rows, is an error. Nothing is guessed: without a
+Modality from you there is none, which is allowed for this kind of image but not usual.
+
 ## Editing a file without rewriting it
 
 `edit_file` replaces, removes or inserts elements, at any depth, and leaves every other byte as
