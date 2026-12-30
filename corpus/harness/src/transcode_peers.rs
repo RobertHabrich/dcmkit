@@ -426,6 +426,13 @@ pub fn limit(
                 "GDCM 3.2.6 puts the bytes of a color RLE image of 16 or 32 bits in the wrong places",
             )
         }
+        // It aborts on such an image in any transfer syntax, on the native one too, and reads the same
+        // once Bits Stored says 8.
+        Reader::Gdcm
+            if is_refused && description.bits_allocated() == 8 && description.bits_stored() < 8 =>
+        {
+            Some("GDCM 3.2.6 aborts on fewer than 8 bits stored in cells of 8")
+        }
         // DCMTK's dcmcrle writes the same segments of the 3 by 3 RGB image, which it refuses as well.
         Reader::Gdcm
             if rle
@@ -799,6 +806,27 @@ mod tests {
             limit(Reader::Gdcm, rle, &Found::Beyond(Stats::default()), &one),
             None
         );
+        // Fewer than 8 bits in a cell of 8 are a limit in any transfer syntax.
+        for stored in [7, 8] {
+            let mut set = dcmkit::object::Dataset::new();
+            for (tag, value) in [
+                (tags::SAMPLES_PER_PIXEL, 1),
+                (tags::ROWS, 2),
+                (tags::COLUMNS, 8),
+                (tags::BITS_ALLOCATED, 8),
+                (tags::BITS_STORED, stored),
+                (tags::HIGH_BIT, stored - 1),
+                (tags::PIXEL_REPRESENTATION, 0),
+            ] {
+                set.set_u16s(tag, &[value]).expect("US");
+            }
+            set.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")
+                .expect("CS");
+            let few = PixelDescription::of(&set).expect("describes");
+            let limited = limit(Reader::Gdcm, uids::JPEG_LOSSLESS, &refused("x"), &few);
+            assert_eq!(limited.is_some(), stored < 8);
+            assert_eq!(limit(Reader::Gdcm, rle, &layout, &few), None);
+        }
         // A difference is not a refusal: this one is not listed.
         let differs = Found::Beyond(Stats::default());
         assert_eq!(limit(Reader::Dcmtk, rle, &differs, &description), None);

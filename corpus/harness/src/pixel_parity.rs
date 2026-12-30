@@ -6,7 +6,8 @@
 //! peers decode the image of the instance). The library decodes every frame with [`registry`]; each
 //! peer decodes the file to native samples:
 //! - DCMTK with the decoder of the transfer syntax's [`Syntax`] row, to an Explicit VR Little
-//!   Endian file whose Pixel Data is read back (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG);
+//!   Endian file whose Pixel Data is read back (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG,
+//!   `dcmdjpls` for JPEG-LS);
 //! - GDCM with `gdcm_decode.py` (the `python-gdcm` wheel, `$PYTHON`), to the bytes of the Pixel
 //!   Data, as `gdcmconv --raw` does.
 //!
@@ -59,7 +60,8 @@ pub struct Syntax {
     /// decoders are plugins, of Pillow, pylibjpeg and GDCM; only GDCM is installed, and that is the
     /// other peer. Used by the comparison of what the library encodes (`transcode_peers`).
     pub pydicom: bool,
-    /// Whether the syntax is lossless, so that its tolerance is (0, 0) (`manifest` checks it).
+    /// Whether the syntax is lossless, or defines its loss so that all decoders have the same samples,
+    /// as JPEG-LS does. Its tolerance is (0, 0) (`manifest` checks it).
     pub lossless: bool,
 }
 
@@ -145,7 +147,32 @@ pub const SYNTAXES: &[Syntax] = &[
         pydicom: false,
         lossless: false,
     },
+    // PS3.5 Annex A.4.3. `dcmdjpls` has no conversion of color to turn off: it writes the components as
+    // they were encoded, and undoes the color transforms of Hewlett-Packard of interleaved components as
+    // the library does (tried with generated images; the corpus has none).
+    // JPEG-LS Near-Lossless loses samples when it encodes, and none when it decodes: T.87 §A.4.4 says
+    // what the reconstructed value is, so every decoder has the same, and there is no tolerance.
+    Syntax {
+        uid: uids::JPEGLS_LOSSLESS,
+        dcmtk: Some(DCMDJPLS),
+        gdcm: true,
+        pydicom: false,
+        lossless: true,
+    },
+    Syntax {
+        uid: uids::JPEGLS_NEAR_LOSSLESS,
+        dcmtk: Some(DCMDJPLS),
+        gdcm: true,
+        pydicom: false,
+        lossless: true,
+    },
 ];
+
+/// DCMTK's decoder of JPEG-LS.
+const DCMDJPLS: DcmtkTool = DcmtkTool {
+    program: "dcmdjpls",
+    args: &[],
+};
 
 /// DCMTK's decoder of JPEG for the DCT processes: no colour conversion. Its default for the
 /// chrominance of fewer samples than there are pixels is interpolation, as the library does it.

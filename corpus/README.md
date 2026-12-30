@@ -771,7 +771,7 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   Lossless filling what a frame lacks (`RleLossless::with_missing_filled`): one corpus file lacks
   its last byte, and the library refuses it by default.
 - **The peers:** DCMTK with the decoder of the transfer syntax's row in `pixel_parity::SYNTAXES`
-  (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG, colour conversion off; `dcmdjpls` later),
+  (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG, colour conversion off, `dcmdjpls` for JPEG-LS),
   beside `$DCMTK_DCMDUMP`, to an Explicit VR Little Endian file whose Pixel Data is read back; GDCM
   with [`harness/gdcm_decode.py`](harness/gdcm_decode.py), the `python-gdcm` wheel in the Python of
   `$PYTHON`, which changes the transfer syntax to Explicit VR Little Endian as `gdcmconv --raw`
@@ -808,7 +808,14 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   refuses one more, for a Huffman table it calls bogus. Three small images are exact against both.
   The four the library does not decode declare one sample per pixel for three components, lack the
   attributes that describe an image (two), and have 12 bits allocated.
-- **Needs:** DCMTK's `dcmdrle` and `dcmdjpeg` beside `dcmdump`, and a Python that imports `gdcm`.
+- Of the **JPEG-LS** files, 22 Lossless and 18 Near-Lossless, the library decodes all, every one
+  exact against DCMTK and GDCM but for three (#693). The loss of a near-lossless image is in its
+  codestream, and T.87 §A.4.4 says what each sample decodes to, so the tolerance is 0 for both. Two
+  images both peers refuse: one of 7 bits a sample, for which they work out other default thresholds
+  than T.87 has below 8 bits, and one whose coded data is padded with bits of 1 instead of 0. For
+  one of signed samples of 15 bits, GDCM fills the bit above with the sign as it changes the transfer
+  syntax.
+- **Needs:** DCMTK's `dcmdrle`, `dcmdjpeg` and `dcmdjpls` beside `dcmdump`, and a Python that imports `gdcm`.
   Without them `--interop` runs the rest and prints that the comparison is skipped; where `CI` is
   set, as it is in GitHub Actions, that fails the run. The step is part of
   `corpus test --parity --interop`, run by the `corpus` job in every run.
@@ -836,7 +843,7 @@ REQ-CODEC-0006, ADR 0008 decision 6), `harness/src/transcode_peers.rs`, as part 
   transfer syntax: exact. For JPEG Baseline, with what the library decodes from the result, within
   `[decoded_tolerance.JPEGBaseline8Bit]`: T.81 leaves the rounding of the inverse transform and the
   interpolation of subsampled chrominance to the decoder (#690), and the library's Baseline color is
-  `YBR_FULL_422`. In the public corpus the largest difference of any sample of 80 images is 1, with a
+  `YBR_FULL_422`. In the public corpus the largest difference of any sample of 87 images is 1, with a
   mean squared error of 0.02 at most, against both DCMTK and GDCM, within the 2 and 0.06 of the manifest.
 - **Unsupported pairs are listed, not failed:** the summary has a line for each peer and transfer
   syntax, with its counts, and says `no decoder` where the table says the peer has none. In the
@@ -847,7 +854,8 @@ REQ-CODEC-0006, ADR 0008 decision 6), `harness/src/transcode_peers.rs`, as part 
   RLE with 1-bit cells, as a refusal (`dcmdrle`; GDCM aborts; pydicom refuses); GDCM's RLE of a color image of 16 or
   32 bits, whose bytes it puts in the wrong places (samples that differ), as for the corpus's own RLE images; GDCM's RLE of a
   frame of an odd number of bytes ("cannot change the transfer syntax", which DCMTK's own `dcmcrle`
-  output of the same 3 by 3 image gets too); and pydicom's refusal of a Photometric Interpretation that
+  output of the same 3 by 3 image gets too); an image of fewer than 8 bits stored in cells of 8, on which
+  GDCM aborts in any transfer syntax, native too; and pydicom's refusal of a Photometric Interpretation that
   is not a defined term.
 - **Outcome:** any other refusal of an image the library encoded, and any difference beyond the
   tolerance, fails the run. A run over the whole corpus fails if a pair that the table says decodes a
