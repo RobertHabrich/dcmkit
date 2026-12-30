@@ -130,6 +130,8 @@ line](probe-command.md)); `dcmkit store` sends files to one by C-STORE, and `dcm
 `dcmkit find` queries one by C-FIND, `dcmkit move` has it send what a query selects to an AE
 title by C-MOVE, and `dcmkit get` retrieves that by C-GET into a directory ([Querying and
 retrieving from the command line](query-retrieve-commands.md)).
+`dcmkit encapsulate` makes a DICOM file of a JPEG file ([With dcmkit
+encapsulate](writing.md#with-dcmkit-encapsulate)).
 `dcmkit help` lists them, and `dcmkit help <command>` gives the
 options of one.
 
