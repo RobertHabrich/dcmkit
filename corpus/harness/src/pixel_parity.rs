@@ -169,7 +169,7 @@ pub const SYNTAXES: &[Syntax] = &[
 ];
 
 /// DCMTK's decoder of JPEG-LS.
-const DCMDJPLS: DcmtkTool = DcmtkTool {
+pub const DCMDJPLS: DcmtkTool = DcmtkTool {
     program: "dcmdjpls",
     args: &[],
 };
