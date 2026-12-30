@@ -140,8 +140,9 @@ jobs:
         leg: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, doc]
     env:
       PARTITIONS: 16
-      # With tokio, which the associations and the services need.
-      MIRI_PACKAGES: -p dcmkit --features tokio
+      # With tokio, which the associations and the services need, and jpeg2000, whose tests read
+      # headers there and do not run `openjp2`.
+      MIRI_PACKAGES: -p dcmkit --features jpeg2000,tokio
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned nightly + Miri

@@ -11,7 +11,7 @@
 #     doc-test crate or the helpers of the tests: none is a library to use. `--no-deps` leaves
 #     out the third-party crates, whose docs are on docs.rs. Warnings fail the build, a broken
 #     intra-doc link among them. `--all-features` documents what the optional features add
-#     (`jiff` and `tokio`).
+#     (`jiff`, `jpeg2000` and `tokio`).
 #   - Two jobs, each with only the permissions it needs: `build` reads the repository (and the
 #     Pages settings, which `configure-pages` checks) and uploads the site as an artifact;
 #     `deploy` publishes that artifact with GitHub's Pages actions, which need `pages: write` and
