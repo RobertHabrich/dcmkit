@@ -259,7 +259,8 @@ pub enum Rule {
     /// attribute at its level, it is reported only when each of them forbids it: a Type 1, 2 or 3
     /// row, or a conditional one whose condition holds, is not known or allows it otherwise, allows
     /// it. At the top level of the data set, that is every module of the IOD that lists the
-    /// attribute at its top level, present or not. A Type 1C attribute so forbidden is reported as
+    /// attribute at its top level, present or not. A row whose Type another module's overrides
+    /// ([`iod::TypeOverride`](crate::iod::TypeOverride), PS3.3 §C.1.2.3) allows nothing. A Type 1C attribute so forbidden is reported as
     /// this, not as [`Rule::TypeOneEmpty`], when it is also empty. Also, in the [File Meta
     /// Information](Part::FileMeta), Private Information (0002,0102) present without Private
     /// Information Creator UID (0002,0100) (PS3.10 Table 7.1-1), with the clause `PS3.10 §7.1`.

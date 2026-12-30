@@ -254,6 +254,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
   ([ADR 0012](docs/decisions/0012-pixel-data-not-examined.md), #862).
 
 ### Fixed
+- **validate:** an attribute whose row in one module says that its Type overrides another module's is
+  no longer held to the Type overridden. A Secondary Capture image, single-frame or multi-frame,
+  without Modality (0008,0060) has no `V0101` for it, and one with an empty Modality no `V0102`
+  (PS3.3 §C.8.6.1); a multi-frame one with a Number of Frames of 1 has no `V0101` for a missing
+  Frame Increment Pointer (0028,0009), which is required with more than one frame only (§C.8.6.3).
+  One frame with the pointer is now a `V0108`, as its condition does not hold; and so is Recommended
+  Viewing Mode (0028,1090) without a Mask Subtraction Sequence (0028,6100) in a grayscale,
+  pseudo-color or variable Modality LUT presentation state (§C.11.13) (#384).
 - **deid:** with the Retain Safe Private Option, a private sequence that PS3.15 Table E.3.10-1
   lists and that was not read as items, as UN bytes or a value left unread, is removed, at any
   depth, with its Private Creator if nothing else of the block stays. It was kept as it was,

@@ -278,7 +278,7 @@ path = "SC_jpeg_no_color_transform.dcm"
 sha256 = "0c9a6d9fea4e4bef22daedd3ab1bfbabebeec18c3296c7e0c8ec3f6a9f42474b"
 class = "good"
 transfer_syntax = "JPEGBaseline8Bit"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/SC_jpeg_no_color_transform_2.dcm"
@@ -287,7 +287,7 @@ path = "SC_jpeg_no_color_transform_2.dcm"
 sha256 = "17f1a680703d86dc337ededf4412157163b041aa6f9f55b77c715d1b4f494344"
 class = "good"
 transfer_syntax = "JPEGBaseline8Bit"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" } }
 
 [[file]]
 id = "pydicom/SC_rgb_dcmtk_+eb+cr.dcm"
@@ -2791,7 +2791,7 @@ path = "DCMTK_JPEGExt_12Bits.dcm"
 sha256 = "733b4901d663ae4c36a3f9a0f7cf2934912a350d7a0bb384e198360436bee9e1"
 class = "good"
 transfer_syntax = "JPEGExtended12Bit"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0101"], fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" }, pixels = { error = "BitsAllocated", why = "Bits Allocated (0028,0100) is 12, neither 1 nor a multiple of 8 (PS3.5 §8.1.1)" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", fileset = { refused = "MissingKey", why = "Patient ID (0010,0020) absent or empty: a Type 1 key of the PATIENT record (PS3.3 §F.5.1)" }, pixels = { error = "BitsAllocated", why = "Bits Allocated (0028,0100) is 12, neither 1 nor a multiple of 8 (PS3.5 §8.1.1)" } }
 
 [[file]]
 id = "gdcm/DICOMDIR"

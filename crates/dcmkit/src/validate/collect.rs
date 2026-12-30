@@ -138,7 +138,8 @@ impl<'a> Collector<'a> {
     /// Adds a finding of `rule` about the attribute at `key`, in `module`, with the message
     /// `message` makes, at the path `path` makes, if it is kept.
     ///
-    /// An attribute is reported once (a policy of this validator, not a rule of the standard):
+    /// An attribute is reported once, by a policy of this validator; that the strictest of its
+    /// Types counts is the standard's rule (PS3.3 §C.1.2.3):
     /// when it already has a finding, the stricter of the two is kept, in the place of the first
     /// — the more severe, and of equal severities the rule with the lower number, as Type 1
     /// before Type 2. A replacement does not count against the bound, and keeps the path.
