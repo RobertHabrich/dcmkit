@@ -807,7 +807,8 @@ fn encapsulated_pixel_data_needs_an_encapsulated_transfer_syntax() {
         assert!(!out.exists(), "nothing written");
     }
 
-    // A Part-10 input still converts between the uncompressed transfer syntaxes only.
+    // A Part-10 input is converted by the rules of REQ-TOOL-0003, not these: from the transfer
+    // syntax it is in to itself, the frames stay as they are.
     let out = dir.join("part10.dcm");
     let output = dcmkit(&[
         "conv".as_ref(),
@@ -816,7 +817,8 @@ fn encapsulated_pixel_data_needs_an_encapsulated_transfer_syntax() {
         source.as_os_str(),
         out.as_os_str(),
     ]);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(std::fs::read(&out).expect("written"), source_file);
 }
 
 #[test]
