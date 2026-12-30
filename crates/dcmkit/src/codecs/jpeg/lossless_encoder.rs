@@ -1,8 +1,8 @@
 //! The encoder of JPEG Lossless, Process 14 with selection value 1 (T.81 Annex H; PS3.5 §8.2.1).
 
 use crate::codecs::decode::check_native;
-use crate::codecs::jpeg::segments::marker;
 use crate::codecs::jpeg::writer::{Component, Symbols, Writer};
+use crate::codecs::markers::marker;
 use crate::codecs::{
     CodecError, Compression, Encoded, Encoder, FrameSamples, JpegError, PhotometricInterpretation,
     PixelDescription, PlanarConfiguration, SampleType,

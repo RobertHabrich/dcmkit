@@ -4,7 +4,7 @@
 use crate::codecs::decode::{count, len};
 use crate::codecs::jpeg::error::process_name;
 use crate::codecs::jpeg::huffman::HuffmanTable;
-use crate::codecs::jpeg::segments::{Marker, Parameters, Segments, check, marker};
+use crate::codecs::markers::{Marker, Parameters, Segments, check, marker};
 use crate::codecs::{JpegError, PhotometricInterpretation};
 
 /// The process of a frame, of those that are decoded, all with Huffman coding.
@@ -203,7 +203,7 @@ impl Tables {
                     offset: count(marker.at),
                 });
             }
-            _ => return Err(marker.unexpected()),
+            _ => return Err(marker.unexpected().into()),
         }
         let Some(mut parameters) = segments.segment(marker)? else {
             return Ok(None);

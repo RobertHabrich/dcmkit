@@ -208,6 +208,7 @@ mod encapsulate;
 mod error;
 mod image;
 mod jpeg;
+mod markers;
 mod native;
 mod photometric;
 mod registry;
