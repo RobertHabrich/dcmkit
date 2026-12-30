@@ -227,7 +227,7 @@ fn decimal(ratio: f64) -> String {
 }
 
 /// Whether a value of VR CS can be `method` (PS3.5 Table 6.2-1).
-fn check_method(method: &str) -> Result<(), ImageTranscodeError> {
+pub(super) fn check_method(method: &str) -> Result<(), ImageTranscodeError> {
     let allowed = |byte: u8| {
         byte.is_ascii_uppercase() || byte.is_ascii_digit() || matches!(byte, b' ' | b'_')
     };

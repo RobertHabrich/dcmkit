@@ -35,6 +35,7 @@ mod codecs {
     mod transcode;
     mod transcode_lossless;
     mod transcode_lossy;
+    mod transcode_reported_loss;
     mod transcoded_images;
 }
 

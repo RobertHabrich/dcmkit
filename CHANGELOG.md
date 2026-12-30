@@ -44,6 +44,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   | the number of entries of a LUT descriptor, `as_u16s()?[0]` | `as_i16s()?[0] as u16`: its first and third values are unsigned whatever the VR |
 
 ### Added
+- **codecs:** a decoder can say that the codestream of a frame was compressed with a loss:
+  `Decoded::with_loss(method)`, with the Defined Term of Lossy Image Compression Method (0028,2114)
+  or a term of its own, and `Decoded::loss`. `ImageFrame::loss` gives it for a frame of
+  `ImageFrames`, and `Transcoder` treats an image with such a frame as one in JPEG Baseline (#940).
 - **codecs:** a new module for pixel data. `PixelDescription::of` gives what the attributes of a
   data set, or of an item such as an icon, say of the pixel data it holds: size, samples per pixel,
   Photometric Interpretation (`PhotometricInterpretation`, a value the standard does not define kept
@@ -305,6 +309,12 @@ Each release names the edition of the DICOM standard its tables are generated fr
   ([ADR 0012](docs/decisions/0012-pixel-data-not-examined.md), #862).
 
 ### Fixed
+- **codecs:** `Transcoder` notices a JPEG-LS image that was compressed with a loss, a scan with a
+  NEAR above 0, in JPEG-LS Near-Lossless and in JPEG-LS Lossless. Where it decodes the frames and the
+  image does not say so, it sets Lossy Image Compression (0028,2110) to 01, with the ratio and
+  `ISO_14495_1` as the method, and reports `TranscodeIssue::LossNotStated`, as it does for JPEG
+  Baseline. It left such an image as it was. A source in a transfer syntax whose decoder reports
+  no loss is as before (#940).
 - **validate:** an attribute whose row in one module says that its Type overrides another module's is
   no longer held to the Type overridden. A Secondary Capture image, single-frame or multi-frame,
   without Modality (0008,0060) has no `V0101` for it, and one with an empty Modality no `V0102`

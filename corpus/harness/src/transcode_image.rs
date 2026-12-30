@@ -573,6 +573,8 @@ struct Image {
     frames: Vec<Frame>,
     /// Whether a frame says something else than the attributes.
     corrected: bool,
+    /// Whether the decoder reported a loss of a frame.
+    lossy: bool,
 }
 
 impl Image {
@@ -595,7 +597,7 @@ impl Image {
             Ok(frames) => frames,
             Err(error) => return Some(Err(reason(&error))),
         };
-        let mut corrected = false;
+        let (mut corrected, mut lossy) = (false, false);
         let mut all = Vec::with_capacity(frames.len());
         for frame in frames.iter() {
             let frame = match frame {
@@ -603,6 +605,7 @@ impl Image {
                 Err(error) => return Some(Err(reason(&error))),
             };
             corrected |= frame.description() != frames.description();
+            lossy |= frame.loss().is_some();
             let samples = FrameSamples::of(frame.data(), frame.description())
                 .and_then(|samples| samples.to_vec(PlanarConfiguration::ColorByPixel));
             all.push(Frame {
@@ -613,6 +616,7 @@ impl Image {
         Some(Ok(Self {
             frames: all,
             corrected,
+            lossy,
         }))
     }
 }
@@ -712,14 +716,15 @@ impl Trip<'_> {
     }
 
     /// Checks that `dataset`, that of the lossless `result`, says of a loss what the source does. One
-    /// that does not say it is lossy, though its transfer syntax always is, gets the mark and what is
-    /// missing.
+    /// that does not say it is lossy, though its transfer syntax always is or its decoder reported a
+    /// loss of a frame, gets the mark and what is missing.
     fn same_loss(&self, result: &Transcoded, dataset: &Dataset<'_>) -> Result<(), String> {
         let stated = result.issues.contains(&TranscodeIssue::LossNotStated);
         let always = [uids::JPEG_BASELINE8_BIT, uids::JPEG_EXTENDED12_BIT];
         let mark = |dataset: &Dataset<'_>| bytes(dataset, tags::LOSSY_IMAGE_COMPRESSION);
         let is_marked = mark(self.baseline).is_some_and(|value| value.trim() == "01");
-        if stated != (always.contains(&self.from.uid()) && !is_marked) {
+        let lossy = always.contains(&self.from.uid()) || self.image.lossy;
+        if stated != (lossy && !is_marked) {
             return Err("a loss that is not stated is not reported as one".to_owned());
         }
         for tag in [
