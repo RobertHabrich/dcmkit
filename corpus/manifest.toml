@@ -74,6 +74,16 @@ mse = 0.0
 max_abs = 0
 mse = 0.0
 
+[decoded_tolerance.JPEG2000Lossless]
+max_abs = 0
+mse = 0.0
+
+# T.800 leaves the rounding of the irreversible transformation to the decoder, but the library's is a port
+# of GDCM's, OpenJPEG, and rounds as it does (#695).
+[decoded_tolerance.JPEG2000]
+max_abs = 0
+mse = 0.0
+
 
 # --- pydicom ---------------------------------------------------------------------------------
 
@@ -161,7 +171,7 @@ path = "JPEG2000-embedded-sequence-delimiter.dcm"
 sha256 = "b1fd9301d9d0cbe03ee35843b1c192d040eee7dc43bf97bb1e96ba3ad602d87f"
 class = "good"
 transfer_syntax = "JPEG2000"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact" }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", pixels = { error = "Malformed", why = "The bytes of a Sequence Delimitation Item overwrote part of the codestream's SIZ segment (ITU-T T.800 §A.5.1), so that its width, Xsiz, is over 3 billion, of which there would be more tiles than the 65535 there can be" } }
 
 [[file]]
 id = "pydicom/JPEG2000.dcm"
@@ -4583,3 +4593,23 @@ gdcm = { outcome = "differs", nature = "samples", max_abs = 32768, why = "Signed
 [decoded."gdcm/JPEG_LS_InvalidEscapeSequence_COM_padding.dcm"]
 dcmtk = { outcome = "refuses", why = "The coded data is padded with two bits of 1, where T.87 §A.1 has 0. dcmdjpls 3.7.0 finds data left over and refuses the image; with the two bits made 0, and nothing else changed, it has the samples the library has" }
 gdcm = { outcome = "refuses", why = "As DCMTK: GDCM 3.2.6 refuses the two padding bits of 1, and has the samples the library has once they are 0" }
+
+[decoded."pydicom/JPEG2000-embedded-sequence-delimiter.dcm"]
+ours = { outcome = "refuses", why = "The SIZ segment of the codestream is overwritten (see its expect.pixels); GDCM 3.2.6 refuses it as well" }
+
+[decoded."gdcm/FUJI-ffff-MONO1-J2K.dcm"]
+ours = { outcome = "refuses", why = "Bits Allocated (0028,0100) is 65535 (see its expect.pixels), so the image has no description" }
+
+[decoded."pydicom/J2K_pixelrep_mismatch.dcm"]
+gdcm = { outcome = "differs", nature = "samples", max_abs = 8192, why = "The codestream says its samples of 13 bits are unsigned, and Pixel Representation (0028,0103) that they are signed. The 13 bits of every sample are the same. The library takes them as signed, as the data set declares them, and repeats the sign in the bits above; GDCM 3.2.6 leaves these 0. The difference is 2 to the power of 13, that of the two readings" }
+
+[decoded."gdcm/SC16BitsAllocated_8BitsStoredJ2K.dcm"]
+gdcm = { outcome = "differs", nature = "layout", why = "The codestream has a precision of 8 and Bits Allocated (0028,0100) is 16: GDCM 3.2.6 returns cells of 8 bits, the library those of the data set, which the samples fit; the values are the same" }
+
+[decoded."pydicom-data/liver_j2k.dcm"]
+gdcm = { outcome = "refuses", why = "GDCM 3.2.6 crashes on it, without a message; its codestream has a precision of 1, and Bits Allocated is 1" }
+original = "pydicom-data/liver.dcm"
+
+[decoded."pydicom-data/liver_nonbyte_aligned_j2k.dcm"]
+gdcm = { outcome = "refuses", why = "GDCM 3.2.6 crashes on it, without a message; its codestream has a precision of 1, and Bits Allocated is 1" }
+original = "pydicom-data/liver_nonbyte_aligned.dcm"
