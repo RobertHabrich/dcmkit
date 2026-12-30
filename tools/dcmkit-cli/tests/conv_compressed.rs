@@ -13,7 +13,7 @@ use std::process::{Command, Output};
 use dcmkit::codecs::Transcoder;
 use dcmkit::core::Vr;
 use dcmkit::dictionary::{tags, uids};
-use dcmkit::encoding::TransferSyntax;
+use dcmkit::encoding::{TransferSyntax, deflate};
 use dcmkit::object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta};
 use dcmkit::parser::{WriteOptions, read_file, write_file};
 
@@ -604,6 +604,43 @@ fn a_lossy_source_goes_to_a_lossless_target_without_a_gate_or_a_new_uid() {
 }
 
 #[test]
+fn a_deflated_frame_goes_to_the_other_transfer_syntaxes() {
+    // Covers: REQ-TOOL-0003, REQ-CODEC-0010
+    // One deflate stream for the frame (PS3.5 Annex A.4.13), padded to an even length.
+    let mut set = image(16, 1);
+    let bytes = std::fs::read(fixture("deflated-frame-native", set.clone(), explicit())).unwrap();
+    let original = native(&read_back(&bytes));
+    let mut stream = deflate(&original);
+    if !stream.len().is_multiple_of(2) {
+        stream.push(0);
+    }
+    set.insert(DataElement::encapsulated_pixel_data(
+        EncapsulatedPixelData::new(Vec::new(), [stream]),
+    ));
+    let source = fixture(
+        "deflated-frame-in",
+        set,
+        syntax(uids::DEFLATED_IMAGE_FRAME_COMPRESSION),
+    );
+    for (name, target) in [
+        ("ExplicitVRLittleEndian", uids::EXPLICIT_VR_LITTLE_ENDIAN),
+        ("RLELossless", uids::RLE_LOSSLESS),
+        ("JPEGLSLossless", uids::JPEGLS_LOSSLESS),
+    ] {
+        let out = scratch(&format!("deflated-frame-{name}"));
+        let output = conv(&["--ts", name], &source, &out);
+        assert!(output.status.success(), "{name}: {output:?}");
+        assert_eq!(stderr(&output), "", "{name}");
+        let bytes = std::fs::read(&out).unwrap();
+        let file = read_back(&bytes);
+        assert_eq!(file.meta.transfer_syntax(), Some(syntax(target)));
+        assert_eq!(native(&file), original, "{name}");
+        assert_eq!(text(&file.dataset, tags::SOP_INSTANCE_UID), [ORIGINAL_UID]);
+        assert_eq!(file.dataset.get(tags::LOSSY_IMAGE_COMPRESSION), None);
+    }
+}
+
+#[test]
 fn a_second_loss_needs_allow_lossy_too() {
     // Covers: REQ-TOOL-0003
     // A JPEG Extended source: the same codestream under the transfer syntax that PS3.5 Table
@@ -678,9 +715,14 @@ fn a_target_that_cannot_be_written_is_status_2_with_the_reason_and_no_file() {
     let input = fixture("refuse-in", image(8, 1), explicit());
     let out = scratch("refuse-out");
 
-    // No encoder, though there are decoders: JPEG 2000 and JPEG-LS Near-Lossless (PS3.6 Table A-1), even
-    // with --allow-lossy.
-    for name in ["JPEG2000", "JPEG2000Lossless", "JPEGLSNearLossless"] {
+    // No encoder, though there are decoders: JPEG 2000, JPEG-LS Near-Lossless and Deflated Image Frame
+    // Compression (PS3.6 Table A-1), even with --allow-lossy.
+    for name in [
+        "JPEG2000",
+        "JPEG2000Lossless",
+        "JPEGLSNearLossless",
+        "DeflatedImageFrameCompression",
+    ] {
         let output = conv(&["--allow-lossy", "--ts", name], &input, &out);
         assert_eq!(output.status.code(), Some(2), "{name}: {output:?}");
         let message = stderr(&output);

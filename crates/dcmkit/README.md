@@ -15,9 +15,10 @@ A correctness-first DICOM library in Rust, implemented from the standard.
 - **DICOMDIRs:** read as a tree of records, and written from a set of files.
 - **Network,** with the feature `tokio`: C-ECHO, C-STORE, C-FIND, C-MOVE and C-GET as SCU and SCP,
   with your own async handlers.
-- **Images:** the frames of uncompressed Pixel Data, of RLE Lossless, JPEG, JPEG-LS and, with the feature
-  `jpeg2000`, JPEG 2000 are decoded, and rendered for display; no other compression yet. Encoded are RLE
-  Lossless, JPEG Baseline, JPEG Lossless and JPEG-LS Lossless.
+- **Images:** the frames of uncompressed Pixel Data, of RLE Lossless, JPEG, JPEG-LS, Deflated Image
+  Frame Compression and, with the feature `jpeg2000`, JPEG 2000 are decoded, and rendered for
+  display; no other compression yet. Encoded are RLE Lossless, JPEG Baseline, JPEG Lossless and JPEG-LS
+  Lossless.
 
 Before 1.0 a release may break the API; the
 [changelog](https://github.com/RobertHabrich/dcmkit/blob/main/CHANGELOG.md) lists each break.

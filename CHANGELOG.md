@@ -176,6 +176,13 @@ Each release names the edition of the DICOM standard its tables are generated fr
   components that differ and regions of interest are not decoded (#695).
 - **tools:** `dcmkit conv` and `render` decode JPEG 2000 images, and so does `store` to send them in another
   transfer syntax (#695).
+- **codecs:** Deflated Image Frame Compression (1.2.840.10008.1.2.8.1), which 1-bit Segmentation
+  images use, is decoded, by the codec `DeflatedImageFrame` that every `CodecRegistry` has. So
+  `dcmkit conv` and `Transcoder` convert such files too, but not to it, as there is no encoder. A frame
+  is inflated to at most its size by the attributes and the byte that can pad it to an even length. A
+  stream that inflates to more, to less, that is cut or that is damaged is a `CodecError::Malformed`
+  with a `DeflatedImageFrameError` that says which. For an image whose stream lacks a part of the
+  frame, register `DeflatedImageFrame::new().with_missing_filled(true)` (#688).
 - **codecs:** JPEG Baseline (1.2.840.10008.1.2.4.50) is encoded, by `JpegBaselineEncoder`, which every
   `CodecRegistry` has with its defaults: the quality 90, and color as YCbCr with chrominance shared by
   two pixels. `with_quality` takes 1 to 100, and `with_color` a `JpegColor`: `Ybr422`, `Ybr420` for a
