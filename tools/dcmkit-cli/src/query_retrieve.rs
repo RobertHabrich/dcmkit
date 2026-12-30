@@ -87,7 +87,7 @@ struct KeyArg {
 
 /// The tag `name` names: a keyword of the dictionary, or a tag as `gggg,eeee`, `(gggg,eeee)` or
 /// `ggggeeee` in hexadecimal digits.
-fn parse_attribute(name: &str) -> Option<Tag> {
+pub(crate) fn parse_attribute(name: &str) -> Option<Tag> {
     let hex = |digits: &str| {
         (digits.len() == 4 && digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
             .then(|| u16::from_str_radix(digits, 16).ok())
