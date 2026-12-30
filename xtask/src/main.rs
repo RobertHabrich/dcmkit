@@ -37,8 +37,10 @@
 //!   is not installed unless `--require-peers` is given (`corpus/README.md`, "Network interoperability").
 //! - `fuzz-seeds` — regenerate the fuzzers' seed inputs (`fuzz/README.md`): those of the reader in
 //!   `fuzz/seeds/` with the example `fuzz_seeds` of `dcmkit`, those of the network protocol in
-//!   `fuzz/seeds-net/` with its example `net_fuzz_seeds`, and JPEG codestreams in
-//!   `fuzz/seeds-jpeg/` with its example `jpeg_fuzz_seeds`: examples, for the same reason.
+//!   `fuzz/seeds-net/` with its example `net_fuzz_seeds`, JPEG codestreams in
+//!   `fuzz/seeds-jpeg/` with its example `jpeg_fuzz_seeds`, and those of the targets of the codecs in
+//!   `fuzz/seeds-codec/`, `fuzz/seeds-transcode/` and `fuzz/seeds-encapsulate/` with its example
+//!   `codec_fuzz_seeds`: examples, for the same reason.
 //! - `dist <target>` — build the `dcmkit` command for one target and pack it with the notices of
 //!   everything linked into it, as a release carries it (`dist.rs`), into `target/dist/`.
 //! - `lint-todo` — fail on a deferred-work marker that references no issue (`lint/todo.rs`).
@@ -139,13 +141,16 @@ fn run_corpus(args: &[String]) -> ExitCode {
 }
 
 /// Regenerates `fuzz/seeds/` with the example `fuzz_seeds` of `dcmkit`, `fuzz/seeds-net/` with its
-/// example `net_fuzz_seeds`, and `fuzz/seeds-jpeg/` with its example `jpeg_fuzz_seeds`.
+/// example `net_fuzz_seeds`, `fuzz/seeds-jpeg/` with its example `jpeg_fuzz_seeds`, and those of the
+/// targets of the codecs with its example `codec_fuzz_seeds`.
 fn run_fuzz_seeds() -> ExitCode {
     let fuzz = repo_root().join("fuzz");
     for (example, dir) in [
         ("fuzz_seeds", "seeds"),
         ("net_fuzz_seeds", "seeds-net"),
         ("jpeg_fuzz_seeds", "seeds-jpeg"),
+        // Directories of its own in there, one for each target.
+        ("codec_fuzz_seeds", ""),
     ] {
         let dir = fuzz.join(dir);
         let dir = dir.to_string_lossy();

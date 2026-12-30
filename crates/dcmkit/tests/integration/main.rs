@@ -16,6 +16,8 @@ mod codecs {
     mod encapsulate;
     mod frame_len;
     mod frame_starts;
+    mod fuzz_inputs;
+    mod fuzz_seeds;
     mod image_frames;
     mod jpeg;
     mod jpeg_baseline_encoder;
