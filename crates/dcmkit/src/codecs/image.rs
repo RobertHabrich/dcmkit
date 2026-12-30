@@ -146,6 +146,7 @@ pub struct ImageFrame<'d> {
     data: Cow<'d, [u8]>,
     description: PixelDescription,
     contradictions: Vec<Contradiction>,
+    loss: Option<Cow<'static, str>>,
 }
 
 impl<'d> ImageFrame<'d> {
@@ -224,6 +225,16 @@ impl<'d> ImageFrame<'d> {
     #[must_use]
     pub fn contradictions(&self) -> &[Contradiction] {
         &self.contradictions
+    }
+
+    /// The method of the loss that the codestream of this frame was compressed with, if its decoder
+    /// said so ([`Decoded::with_loss`](crate::codecs::Decoded::with_loss)): a Defined Term of Lossy
+    /// Image Compression Method (0028,2114) (PS3.3 §C.7.6.1.1.5.1), such as `ISO_14495_1`. `None`
+    /// where the decoder says nothing, and for every native frame. A transfer syntax that always
+    /// loses something, as JPEG Baseline does, is no loss that a decoder has to report.
+    #[must_use]
+    pub fn loss(&self) -> Option<&str> {
+        self.loss.as_deref()
     }
 }
 
@@ -584,13 +595,15 @@ impl<'d> ImageFrames<'d> {
     ) -> Result<ImageFrame<'d>, CodecError> {
         let request = DecodeRequest::new(&compressed.description, &compressed.transfer_syntax_uid)
             .with_limits(self.limits);
-        let (data, description, contradictions) =
-            decode_frame(decoder, codestream, &request)?.into_parts();
+        let mut frame = decode_frame(decoder, codestream, &request)?;
+        let loss = frame.take_loss();
+        let (data, description, contradictions) = frame.into_parts();
         Ok(ImageFrame {
             index,
             data: Cow::Owned(data),
             description,
             contradictions,
+            loss,
         })
     }
 }
@@ -657,6 +670,7 @@ fn native<'d>(frames: &NativeFrames<'d>, index: usize, data: Cow<'d, [u8]>) -> I
         data,
         description: frames.description().clone(),
         contradictions: Vec::new(),
+        loss: None,
     }
 }
 

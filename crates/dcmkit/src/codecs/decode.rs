@@ -23,16 +23,22 @@ pub(super) fn decode_frame(
         .limits()
         .check_frame(expected_len(&header, request.description())?)?;
 
-    let (data, description, found) = decoder.decode(codestream, request)?.into_parts();
+    let mut frame = decoder.decode(codestream, request)?;
+    let loss = frame.take_loss();
+    let (data, description, found) = frame.into_parts();
     check_size(&header, &description)?;
     check_native(&data, &description)?;
     request.limits().check_frame(len(&data))?;
     contradictions.extend(found);
 
     let data = clear_unused_bits(Cow::Owned(data), description.native_frame_bits()?).into_owned();
-    Ok(contradictions
+    let frame = contradictions
         .into_iter()
-        .fold(Decoded::new(data, description), Decoded::with_contradiction))
+        .fold(Decoded::new(data, description), Decoded::with_contradiction);
+    Ok(match loss {
+        Some(method) => frame.with_loss(method),
+        None => frame,
+    })
 }
 
 /// The description of the native frame that decoding a codestream of JPEG or JPEG-LS gives, where the
