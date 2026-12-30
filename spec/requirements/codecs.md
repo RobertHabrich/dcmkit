@@ -55,10 +55,10 @@
 - statement: The library shall decode JPEG XL Lossless, JPEG XL JPEG Recompression, and JPEG XL (1.2.840.10008.1.2.4.110, .111 and .112).
 
 ## REQ-CODEC-0010 — Deflated Image Frame and Encapsulated Uncompressed
-- status: draft
+- status: implemented
 - milestone: 0.6
 - reference: PS3.5 §8.2.16, §10.20, Annex A.4.11, Annex A.4.13
-- statement: The library shall decode Deflated Image Frame Compression (1.2.840.10008.1.2.8.1), inflating each frame to at most its declared size, and decode and encode Encapsulated Uncompressed Explicit VR Little Endian (1.2.840.10008.1.2.1.98).
+- statement: The library shall decode Deflated Image Frame Compression (1.2.840.10008.1.2.8.1), inflating each frame to at most its declared size and the byte that can pad it to an even length, and decode and encode Encapsulated Uncompressed Explicit VR Little Endian (1.2.840.10008.1.2.1.98).
 
 ## REQ-CODEC-0011 — Compressed transcoding
 - status: implemented

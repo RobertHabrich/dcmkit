@@ -5,6 +5,8 @@
 //! more memory than its limit allows, and gives an error where there is none (REQ-CODEC-0011). And, with
 //! the feature `jpeg2000`, that decoding JPEG 2000 takes no more than its documentation says, however
 //! finely the codestream cuts the image (REQ-CODEC-0004).
+//! And that a frame that is deflated takes at most twice its length, whatever its stream inflates to
+//! (REQ-CODEC-0010).
 //!
 //! A counting global allocator measures every byte allocated while the token loop runs; the loop
 //! must stay far below the size of the values it walks past. The counter is global, so the tests
@@ -21,10 +23,13 @@ use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use dcmkit::codecs::{CodecRegistry, ImageFrames, ImageTranscodeError, Transcoder};
+use dcmkit::codecs::{
+    CodecError, CodecRegistry, Contradiction, DecodeRequest, Decoder, DeflatedImageFrame,
+    DeflatedImageFrameError, ImageFrames, ImageTranscodeError, PixelDescription, Transcoder,
+};
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
-use dcmkit::encoding::{Length, TransferSyntax};
+use dcmkit::encoding::{Length, TransferSyntax, deflate};
 use dcmkit::object::json::JsonDecoder;
 use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta, SpecificCharacterSet};
 use dcmkit::parser::{
@@ -557,6 +562,143 @@ fn a_lack_of_memory_for_a_file_is_an_error() {
         ));
     }
     assert!(write_file(&file, EXPLICIT, options).is_ok());
+}
+
+/// The most that decoding a deflated frame takes beside the frame.
+const INFLATER: usize = 48 * 1024;
+
+/// The frame of `rows` by `rows` pixels of 8 bits that `codec` makes of `stream`, and the most memory
+/// that took.
+fn deflated_frame(
+    codec: DeflatedImageFrame,
+    rows: u16,
+    stream: &[u8],
+) -> (Result<Vec<Contradiction>, CodecError>, usize) {
+    let mut image = tiny_frames(1).dataset;
+    for (tag, value) in [
+        (tags::ROWS, rows),
+        (tags::COLUMNS, rows),
+        (tags::BITS_ALLOCATED, 8),
+        (tags::BITS_STORED, 8),
+        (tags::HIGH_BIT, 7),
+    ] {
+        image.set_u16s(tag, &[value]).unwrap();
+    }
+    let description = PixelDescription::of(&image).unwrap();
+    let request = DecodeRequest::new(&description, uids::DEFLATED_IMAGE_FRAME_COMPRESSION);
+    let (decoded, most) = most_in_use(|| codec.decode(stream, &request));
+    (
+        decoded.map(|decoded| decoded.contradictions().to_vec()),
+        most,
+    )
+}
+
+// Covers: REQ-CODEC-0010
+#[test]
+fn a_deflate_bomb_takes_at_most_twice_the_frame() {
+    // Zeros, which deflate a thousandfold; fewer under Miri.
+    const BOMB: usize = if cfg!(miri) {
+        256 * 1024
+    } else {
+        64 * 1024 * 1024
+    };
+    let _turn = one_at_a_time();
+    let bomb = deflate(&vec![0; BOMB]);
+    assert!(bomb.len() < BOMB / 500);
+    let filling = DeflatedImageFrame::new().with_missing_filled(true);
+    for codec in [DeflatedImageFrame::new(), filling] {
+        for rows in [1_u16, 100, 255] {
+            let (result, most) = deflated_frame(codec, rows, &bomb);
+            let Err(CodecError::Malformed(detail)) = result else {
+                panic!("{result:?}")
+            };
+            let needed = u64::from(rows) * u64::from(rows);
+            assert_eq!(
+                detail.downcast_ref(),
+                Some(&DeflatedImageFrameError::TooLong { needed })
+            );
+            let frame = usize::from(rows) * usize::from(rows);
+            let bound = 2 * frame + INFLATER;
+            assert!(most <= bound, "{most} bytes for a frame of {frame}");
+        }
+    }
+}
+
+// Covers: REQ-CODEC-0010
+#[test]
+fn a_frame_takes_memory_for_what_its_stream_gives_unless_it_is_filled() {
+    // 256 MiB is the default limit of a frame; this has 36 MiB, and 250 KB under Miri.
+    let rows = if cfg!(miri) { 500 } else { 6000_u16 };
+    let frame = usize::from(rows) * usize::from(rows);
+    let _turn = one_at_a_time();
+    let short = deflate(&[7; 100]);
+    for stream in [&short[..], &short[..4], &[]] {
+        let (result, most) = deflated_frame(DeflatedImageFrame::new(), rows, stream);
+        assert!(
+            matches!(result, Err(CodecError::Malformed(_))),
+            "{result:?}"
+        );
+        assert!(most <= INFLATER, "{most} bytes for {}", stream.len());
+
+        let filling = DeflatedImageFrame::new().with_missing_filled(true);
+        let (result, most) = deflated_frame(filling, rows, stream);
+        assert!(matches!(
+            result.unwrap()[..],
+            [Contradiction::Missing { len }] if len >= u64::try_from(frame - 100).unwrap()
+        ));
+        assert!(
+            (frame..=frame + INFLATER).contains(&most),
+            "{most} bytes for a frame of {frame}"
+        );
+    }
+}
+
+// Covers: REQ-CODEC-0010
+#[test]
+fn a_frame_whose_buffer_grows_takes_at_most_twice_its_length() {
+    // The buffer starts with 4 times the codestream, 4096 bytes at least, and doubles. A frame of 513
+    // by 513 is a little longer than 4096 * 64, so its last step has nearly the whole frame twice.
+    let all_rows: &[u16] = if cfg!(miri) { &[513] } else { &[513, 2000] };
+    let _turn = one_at_a_time();
+    for &rows in all_rows {
+        let frame = usize::from(rows) * usize::from(rows);
+        let stream = deflate(&vec![0; frame]);
+        assert!(
+            4 * stream.len() < frame,
+            "it starts with less than it needs"
+        );
+        // The step before the last one has at least half of the frame.
+        let least = if rows == 513 {
+            frame / 10 * 19
+        } else {
+            frame / 2 * 3
+        };
+        let bounds = least..=2 * frame + INFLATER;
+
+        let (result, most) = deflated_frame(DeflatedImageFrame::new(), rows, &stream);
+        assert_eq!(result.unwrap(), []);
+        assert!(
+            bounds.contains(&most),
+            "{most} bytes for a frame of {frame}"
+        );
+
+        // Cut a little before its end. With 513 rows, what is left has room in 4096 * 64 bytes, so
+        // the filling takes the last step.
+        let filling = DeflatedImageFrame::new().with_missing_filled(true);
+        let (result, most) = deflated_frame(filling, rows, &stream[..stream.len() - 8]);
+        let found = result.unwrap();
+        let [Contradiction::Missing { len }] = found[..] else {
+            panic!("{found:?}")
+        };
+        if rows == 513 {
+            let given = frame - usize::try_from(len).unwrap();
+            assert!((4096 * 32 + 1..4096 * 64).contains(&given), "{given}");
+        }
+        assert!(
+            bounds.contains(&most),
+            "{most} bytes, {len} filled, for {frame}"
+        );
+    }
 }
 
 #[cfg(feature = "jpeg2000")]

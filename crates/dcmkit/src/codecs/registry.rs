@@ -11,8 +11,9 @@ use crate::codecs::decode::{check_native, len};
 use crate::codecs::native::clear_unused_bits;
 use crate::codecs::start::STARTS;
 use crate::codecs::{
-    CodecError, Compression, Decoder, EncapsulatedUncompressed, Encoder, JpegBaselineEncoder,
-    JpegDecoder, JpegLosslessEncoder, JpegLsDecoder, JpegLsEncoder, PixelDescription, RleLossless,
+    CodecError, Compression, Decoder, DeflatedImageFrame, EncapsulatedUncompressed, Encoder,
+    JpegBaselineEncoder, JpegDecoder, JpegLosslessEncoder, JpegLsDecoder, JpegLsEncoder,
+    PixelDescription, RleLossless,
 };
 use crate::dictionary::uids;
 
@@ -24,6 +25,7 @@ use crate::dictionary::uids;
 /// | Transfer syntax | Decoder | Encoder | Feature | Start of a codestream |
 /// |---|---|---|---|---|
 /// | Encapsulated Uncompressed Explicit VR Little Endian, `1.2.840.10008.1.2.1.98` | [`EncapsulatedUncompressed`] | [`EncapsulatedUncompressed`] | none | not needed |
+/// | Deflated Image Frame Compression, `1.2.840.10008.1.2.8.1` | [`DeflatedImageFrame`] | none | none | not needed |
 /// | RLE Lossless, `1.2.840.10008.1.2.5` | [`RleLossless`] | [`RleLossless`] | none | not needed |
 /// | JPEG Baseline (Process 1), `1.2.840.10008.1.2.4.50` | [`JpegDecoder`] | [`JpegBaselineEncoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG Extended (Process 2 and 4), `1.2.840.10008.1.2.4.51` | [`JpegDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
@@ -134,6 +136,10 @@ impl CodecRegistry {
         let codecs = none
             .with_decoder(uncompressed, EncapsulatedUncompressed::new())
             .with_encoder(uncompressed, EncapsulatedUncompressed::new())
+            .with_decoder(
+                uids::DEFLATED_IMAGE_FRAME_COMPRESSION,
+                DeflatedImageFrame::new(),
+            )
             .with_decoder(uids::RLE_LOSSLESS, RleLossless::new())
             .with_encoder(uids::RLE_LOSSLESS, RleLossless::new())
             .with_decoder(uids::JPEG_BASELINE8_BIT, JpegDecoder::new())

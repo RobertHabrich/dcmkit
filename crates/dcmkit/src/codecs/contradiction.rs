@@ -70,6 +70,7 @@ pub enum Contradiction {
     /// The codestream ends before the frame does, or a part of it before its part of the frame. The
     /// bytes that are missing are 0 in the frame. A codec gives this only if it was asked to, as
     /// [`RleLossless::with_missing_filled`](crate::codecs::RleLossless::with_missing_filled),
+    /// [`DeflatedImageFrame::with_missing_filled`](crate::codecs::DeflatedImageFrame::with_missing_filled),
     /// [`JpegDecoder::with_missing_filled`](crate::codecs::JpegDecoder::with_missing_filled) and
     /// [`JpegLsDecoder::with_missing_filled`](crate::codecs::JpegLsDecoder::with_missing_filled) do;
     /// otherwise such a codestream is an error.

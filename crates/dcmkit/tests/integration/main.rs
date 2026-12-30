@@ -12,6 +12,7 @@ mod common;
 
 mod codecs {
     mod color;
+    mod deflated;
     mod description;
     mod encapsulate;
     mod frame_len;
