@@ -240,9 +240,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **codecs:** `Encoder::keeps_unused_bits` tells whether an encoder keeps the bits of a cell outside
   Bits Stored, where older images have overlays. It is `false` unless an encoder says otherwise (#699).
 - **tools:** `dcmkit conv` writes the compressed transfer syntaxes the library has an encoder for,
-  Encapsulated Uncompressed, RLE Lossless, JPEG Lossless and JPEG Baseline, and reads compressed
-  files for any target, by `Transcoder` (#701). A lossy target, JPEG Baseline, needs `--allow-lossy`:
-  without it exit status 2, nothing written. The result is a new instance with a new SOP Instance UID,
+  Encapsulated Uncompressed, RLE Lossless, JPEG Lossless, JPEG-LS Lossless and JPEG Baseline, and reads
+  compressed files for any target, by `Transcoder` (#701). A lossy target, JPEG Baseline, needs
+  `--allow-lossy`: without it exit status 2, nothing written. The result is a new instance with a new SOP Instance UID,
   which stderr gives with the original, unless `--lossy-uid keep` keeps the old one;
   `--jpeg-quality 1-100` sets the quality. A file already in the target syntax keeps its frames; a lossy
   image converted to a lossless target is decoded exactly, with no new loss and no new UID. A target
