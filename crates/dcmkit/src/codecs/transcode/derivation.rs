@@ -31,7 +31,7 @@ const ALWAYS_LOSSY: [(&str, &str); 2] = [
 ];
 
 /// The method of the transfer syntax `uid`, if it always loses something.
-pub(super) fn method_of(uid: &str) -> Option<&'static str> {
+pub(in crate::codecs) fn method_of(uid: &str) -> Option<&'static str> {
     ALWAYS_LOSSY
         .iter()
         .find_map(|(lossy, method)| (*lossy == uid).then_some(*method))
@@ -80,7 +80,7 @@ fn trimmed(value: &[u8]) -> &[u8] {
 }
 
 /// Whether `dataset` says that its image was compressed with a loss.
-pub(super) fn is_marked(dataset: &Dataset<'_>) -> bool {
+pub(in crate::codecs) fn is_marked(dataset: &Dataset<'_>) -> bool {
     bare(dataset, tags::LOSSY_IMAGE_COMPRESSION).is_some_and(|value| {
         value
             .iter()
@@ -102,7 +102,7 @@ fn mark(dataset: &mut Dataset<'_>) {
 /// Makes a data set whose image was compressed by `method` say so, which it did not, with the
 /// measured `ratio`. A method or a ratio it has stays, and only one that is missing for the one
 /// compression is added.
-pub(super) fn state_loss(dataset: &mut Dataset<'_>, method: &str, ratio: f64) {
+pub(in crate::codecs) fn state_loss(dataset: &mut Dataset<'_>, method: &str, ratio: f64) {
     mark(dataset);
     let methods = values(dataset, tags::LOSSY_IMAGE_COMPRESSION_METHOD).len();
     let ratios = values(dataset, tags::LOSSY_IMAGE_COMPRESSION_RATIO).len();

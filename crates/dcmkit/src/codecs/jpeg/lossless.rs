@@ -8,7 +8,7 @@ use crate::codecs::jpeg::huffman::Lookup;
 use crate::codecs::jpeg::segments::Segments;
 
 /// The category of the difference 32768, which has no extra bits (T.81 Table H.2).
-const NO_EXTRA_BITS: u8 = 16;
+pub(super) const NO_EXTRA_BITS: u8 = 16;
 
 /// The 16 bits that some encoders write after that category all the same: the lowest ones of
 /// -32768 - 1, as the extra bits of a negative difference are those of the difference minus 1 (T.81
@@ -237,6 +237,41 @@ struct Lines {
     lines: Vec<u16>,
 }
 
+/// The samples of a component in an MCU, in a line and lines. A scan of one component has a sample for
+/// each MCU whatever the factors (T.81 §A.2.2).
+fn unit(scan: &Scan, frame: &Frame) -> (usize, usize) {
+    match (scan.components.as_slice(), frame.components.first()) {
+        ([_, _, ..], Some(component)) => (component.sampling.0.into(), component.sampling.1.into()),
+        _ => (1, 1),
+    }
+}
+
+/// The rows of MCUs in a restart interval of the scan whose marker is at byte `at`, all of them if it
+/// has no more than one, of an image of `rows` lines.
+pub(super) fn rows_of_interval(
+    scan: &Scan,
+    frame: &Frame,
+    (restart_interval, at): (u16, usize),
+    rows: usize,
+) -> Result<usize, JpegError> {
+    let unit = unit(scan, frame);
+    let units = usize::from(frame.columns).div_ceil(unit.0);
+    let all = rows.div_ceil(unit.1);
+    let interval = usize::from(restart_interval);
+    if interval == 0 || interval >= units * all {
+        Ok(all)
+    } else if interval.is_multiple_of(units) {
+        Ok(interval / units)
+    } else {
+        Err(JpegError::RestartInterval {
+            interval: restart_interval,
+            // At most 65535.
+            row: u32::try_from(units).unwrap_or(u32::MAX),
+            offset: count(at),
+        })
+    }
+}
+
 impl<'s> Reader<'s> {
     /// `at` is where the marker of the scan is.
     fn new(
@@ -246,29 +281,9 @@ impl<'s> Reader<'s> {
         codes: Vec<&'s Categories<'s>>,
         rows: usize,
     ) -> Result<Self, JpegError> {
-        // A scan of one component has a sample for each MCU whatever the factors (T.81 §A.2.2).
-        let unit = match (scan.components.as_slice(), frame.components.first()) {
-            ([_, _, ..], Some(component)) => {
-                (component.sampling.0.into(), component.sampling.1.into())
-            }
-            _ => (1, 1),
-        };
+        let unit = unit(scan, frame);
         let columns = usize::from(frame.columns);
-        let units = columns.div_ceil(unit.0);
-        let all = rows.div_ceil(unit.1);
-        let interval = usize::from(restart_interval);
-        let interval = if interval == 0 || interval >= units * all {
-            all
-        } else if interval.is_multiple_of(units) {
-            interval / units
-        } else {
-            return Err(JpegError::RestartInterval {
-                interval: restart_interval,
-                // At most 65535.
-                row: u32::try_from(units).unwrap_or(u32::MAX),
-                offset: count(at),
-            });
-        };
+        let interval = rows_of_interval(scan, frame, (restart_interval, at), rows)?;
         Ok(Self {
             scan,
             codes,

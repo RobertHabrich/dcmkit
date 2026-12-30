@@ -23,6 +23,8 @@ pub(super) mod marker {
     pub(in crate::codecs::jpeg) const DNL: u8 = 0xDC;
     pub(in crate::codecs::jpeg) const DRI: u8 = 0xDD;
     pub(in crate::codecs::jpeg) const APP0: u8 = 0xE0;
+    pub(in crate::codecs::jpeg) const APP1: u8 = 0xE1;
+    pub(in crate::codecs::jpeg) const APP2: u8 = 0xE2;
     pub(in crate::codecs::jpeg) const APP14: u8 = 0xEE;
     pub(in crate::codecs::jpeg) const APP15: u8 = 0xEF;
     pub(in crate::codecs::jpeg) const COM: u8 = 0xFE;

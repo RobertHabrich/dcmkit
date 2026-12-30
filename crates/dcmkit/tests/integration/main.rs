@@ -13,6 +13,7 @@ mod common;
 mod codecs {
     mod color;
     mod description;
+    mod encapsulate;
     mod frame_len;
     mod frame_starts;
     mod image_frames;

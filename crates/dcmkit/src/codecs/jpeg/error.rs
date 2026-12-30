@@ -5,8 +5,10 @@ use crate::codecs::{PhotometricInterpretation, SampleType};
 /// What [`JpegDecoder`](crate::codecs::JpegDecoder),
 /// [`JpegBaselineEncoder`](crate::codecs::JpegBaselineEncoder) and
 /// [`JpegLosslessEncoder`](crate::codecs::JpegLosslessEncoder) put into a
-/// [`CodecError`](crate::codecs::CodecError). An `offset` is that of a byte of the codestream,
-/// counted from 0; of a marker, that of its byte `FF`.
+/// [`CodecError`](crate::codecs::CodecError), and
+/// [`JpegEncapsulator`](crate::codecs::JpegEncapsulator) into an
+/// [`EncapsulateJpegError`](crate::codecs::EncapsulateJpegError). An `offset` is that of a byte of the
+/// codestream, counted from 0; of a marker, that of its byte `FF`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum JpegError {
@@ -27,6 +29,16 @@ pub enum JpegError {
     /// components were in a scan: in [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
     #[error("the codestream of {codestream_len} bytes ends before the scans of all components")]
     Truncated {
+        /// The bytes of the codestream.
+        codestream_len: u64,
+    },
+
+    /// All components are in a scan, and the codestream ends without the marker EOI, as one that was cut
+    /// off in its last scan does: what
+    /// [`JpegEncapsulator`](crate::codecs::JpegEncapsulator) refuses. The decoder takes such a
+    /// codestream, if its image is complete.
+    #[error("the codestream of {codestream_len} bytes ends without its end of image (EOI, FFD9)")]
+    NoEnd {
         /// The bytes of the codestream.
         codestream_len: u64,
     },
