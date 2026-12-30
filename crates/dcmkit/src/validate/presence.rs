@@ -97,11 +97,42 @@
 //! content item of a Structured Report is so checked against the Document Content Macro (PS3.3
 //! Table C.17-5) when it is by-value, and against the macro of its Value Type (0040,A040) alone.
 //!
+//! A row whose description says that its Type counts instead of another module's
+//! ([`iod::TypeOverride`], PS3.3 §C.1.2.3) replaces that module's row for the attribute, in an IOD
+//! that has both and where the module of the overriding row is checked: the row overridden
+//! requires nothing, forbids nothing and allows nothing, while its value lists and the rows of its
+//! items are checked as any other. The rows of PS3.3 2026e that say so:
+//! - Modality (0008,0060), Type 3 in the SC Equipment Module (§C.8.6.1), instead of Type 1 in the
+//!   General Series Module: a Secondary Capture image without it, or with an empty one, conforms.
+//!   Type 1 in the Encapsulated Document Series Module (§C.24.1), instead of the SC Equipment
+//!   Module's Type 3: an Encapsulated PDF or CDA needs it;
+//! - Frame Increment Pointer (0028,0009), Type 1C in the SC Multi-frame Image Module (§C.8.6.3),
+//!   "Shall be present if Number of Frames is greater than 1", instead of Type 1 in the Multi-frame
+//!   Module: a multi-frame Secondary Capture image of one frame has none. One that has it is a
+//!   [`Rule::PresentConditionFalse`], as of any Type 1C attribute. The Multi-frame Module's text
+//!   says otherwise, "Even if only a single Frame is present, Frame Increment Pointer (0028,0009)
+//!   is still required to be present" (§C.7.6.6.1.2); that explains the requirement that the SC
+//!   row, of the more specific module, says it overrides, so the SC row wins;
+//! - Shutter Presentation Value (0018,1622) and Shutter Presentation Color `CIELab` Value
+//!   (0018,1624), Type 1C in the Presentation State Shutter Module (§C.11.12), and Contrast Frame
+//!   Averaging (0028,6112) and Recommended Viewing Mode (0028,1090), Type 1C in the Presentation
+//!   State Mask Module (§C.11.13), instead of Types 3 and 2 in the shutter and mask modules. So a
+//!   Recommended Viewing Mode without a Mask Subtraction Sequence (0028,6100) is a
+//!   [`Rule::PresentConditionFalse`]. The three others are not reported so:
+//!   the Bitmap Display Shutter Module (§C.7.6.15), Type 1 and not overridden, allows Shutter
+//!   Presentation Value, and the conditions of the other two are of no form read.
+//!
+//! What else PS3.3 says to override is not read, and is listed in the tables' `UNPARSED.md`: the
+//! values an attribute may have, what its value means, and the Types of the General Series and
+//! General Equipment Modules that their enhanced modules (§C.7.3.3, §C.7.5.2) make Type 1, which
+//! the strictest finding (below) gives.
+//!
 //! An attribute some modules of the IOD list more than once (the same attribute in two modules,
-//! or one sequence whose items two modules describe) is reported once per path. That is a policy
-//! of this validator, not a rule of the standard: the strictest finding wins (the most serious,
-//! and of equal severities the rule with the lowest number, Type 1 before Type 2), in the place
-//! of the first finding about the attribute. A present conditional attribute is the exception
+//! or one sequence whose items two modules describe) has the strictest of its Types, "the lowest
+//! Type value" (PS3.3 §C.1.2.3), but for the overrides above. It is reported once per path, by a
+//! policy of this validator: the strictest finding wins (the most serious, and of equal severities
+//! the rule with the lowest number, Type 1 before Type 2), in the place of the first finding about
+//! the attribute. A present conditional attribute is the exception
 //! (above): it is a [`Rule::PresentConditionFalse`] only when every row forbids it, the most
 //! permissive row winning.
 //!
@@ -164,6 +195,7 @@
 //! [`iod::Attribute::condition`]: crate::iod::Attribute::condition
 //! [`iod::Inclusion::condition`]: crate::iod::Inclusion::condition
 //! [`iod::Attribute::matches`]: crate::iod::Attribute::matches
+//! [`iod::TypeOverride`]: crate::iod::TypeOverride
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -219,7 +251,7 @@ pub(in crate::validate) fn check(
         root: dataset,
         unread_from,
     };
-    let is_top_level = |tag| listed.contains_key(&tag);
+    let overridden = modules.overridden();
     let mut levels = HashMap::new();
     let mut empty = EmptySequences::default();
     let mut present = PresentAttributes::default();
@@ -235,28 +267,15 @@ pub(in crate::validate) fn check(
             Usage::Mandatory => {}
             Usage::Conditional(condition) => {
                 if !is_present(module, &listed, dataset) {
-                    let context = Context {
-                        here: dataset,
-                        is_of_level: &is_top_level,
-                        root: dataset,
-                        is_top_level: &is_top_level,
-                        modules: &modules,
-                        named: &|name| only_named(name, listed.keys().copied()),
-                        item: None,
-                        frame: None,
-                        row: None,
-                        forbidding: false,
-                        stopped_before: unread_from,
-                    };
-                    match truth(condition, &context) {
-                        (Truth::True, _) => required_by = Some(condition),
-                        (Truth::False, _) => {
+                    match modules.condition(condition) {
+                        Truth::True => required_by = Some(condition),
+                        Truth::False => {
                             if modules.may_be_there(module) {
                                 unseen.push(module);
                             }
                             continue;
                         }
-                        (condition_holds @ (Truth::Unknown | Truth::CutShort), _) => {
+                        condition_holds @ (Truth::Unknown | Truth::CutShort) => {
                             let may_be_there = modules.may_be_there(module);
                             if may_be_there || condition_holds == Truth::CutShort {
                                 unseen.push(module);
@@ -284,6 +303,7 @@ pub(in crate::validate) fn check(
                 listed: &listed,
                 root: dataset,
                 modules: &modules,
+                overridden: &overridden,
                 levels: &mut levels,
                 empty: &mut empty,
                 present: &mut present,
@@ -604,6 +624,10 @@ fn modules_listing(tag: Tag) -> &'static [&'static Module] {
     index.get(&tag).map_or(&[], Vec::as_slice)
 }
 
+/// The rows of the modules of an IOD whose Type a row of another module replaces
+/// ([`crate::iod::TypeOverride`]), each by its module's section and its place in the module.
+type Overridden = HashSet<(&'static str, &'static [Tag])>;
+
 /// The walk of one module's table over a data set, whose elements borrow for `'d`.
 struct Walk<'f, 'd, 'a, 'c> {
     found: &'f mut Collector<'c>,
@@ -617,6 +641,8 @@ struct Walk<'f, 'd, 'a, 'c> {
     root: &'d Dataset<'a>,
     /// The IOD's modules in the data set.
     modules: &'f IodModules<'f, 'd, 'a>,
+    /// The rows whose Type another module's replaces.
+    overridden: &'f Overridden,
     /// The attributes of the levels of sequence items met, by the address and length of the
     /// rows of the level ([`level_tags`]).
     levels: &'f mut HashMap<(usize, usize), HashSet<Tag>>,
@@ -854,6 +880,21 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         (own, forbids)
     }
 
+    /// Whether the Type of the row of the attribute `tag`, as the tables give it, where the walk is,
+    /// does not count, a row of another module replacing it.
+    fn is_overridden(&self, tag: Tag) -> bool {
+        !self.overridden.is_empty() && {
+            let path: Vec<Tag> = self
+                .items
+                .iter()
+                .map(|&(sequence, ..)| sequence)
+                .chain(std::iter::once(tag))
+                .collect();
+            self.overridden
+                .contains(&(self.module.section, path.as_slice()))
+        }
+    }
+
     /// Whether one module of the IOD alone describes the attribute `tag` where the walk is: lists it
     /// at its top level, or there the outermost sequence the walk is in. Empty, a Type 1C attribute
     /// of which it may be unread whether its condition forbids it is then at fault either way
@@ -873,7 +914,8 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     /// an absent attribute is an unverified condition whatever its type, but for Type 3 and a
     /// conditional one whose own condition does not hold; in an optional macro
     /// (`scope.optional`), an absent attribute is no finding, nor is one that may be unread
-    /// ([`Walk::is_unread`]). Present, it is checked as any other, but that a sequence read in
+    /// ([`Walk::is_unread`]), nor one whose Type another module's row replaces
+    /// ([`Walk::is_overridden`]). Present, it is checked as any other, but that a sequence read in
     /// part has no item is no finding ([`unread::is_partial`]), nor is what depends on a condition
     /// that what was not read decides ([`Truth::CutShort`]): a Type 1C or 2C one whose own condition
     /// forbids it ([`Walk::forbids`]) is noted, to be reported if no other row allows it
@@ -886,7 +928,9 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         let (own, forbids) = self.conditions(attribute, tag, dataset, scope);
         // A row that may not apply, for what was not read, forbids nothing.
         let forbidden = forbids == Truth::True && !scope.cut_short;
+        let overridden = self.is_overridden(attribute.tag);
         let rule = match (attribute.kind, element) {
+            _ if overridden => None,
             (_, None) if scope.optional || self.is_unread(dataset, tag) => None,
             (AttributeType::OneC | AttributeType::TwoC, None) if own == Truth::False => None,
             (AttributeType::One, None) if uncertain.is_none() => Some(Rule::TypeOneAbsent),
@@ -940,9 +984,11 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
         }
 
         if let Some(element) = element {
-            self.present(attribute, dataset, tag, forbidden);
             self.values(attribute, tag, element, scope);
-            if !partial && element.items().is_some_and(<[_]>::is_empty) {
+            if !overridden {
+                self.present(attribute, dataset, tag, forbidden);
+            }
+            if !overridden && !partial && element.items().is_some_and(<[_]>::is_empty) {
                 self.empty_sequence(attribute, tag, forbidden, scope.cut_short);
             }
         }
@@ -1077,7 +1123,8 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
     /// level of the data set, macro inclusions expanded, whatever the module's usage and whether
     /// it counts as present: a Type 1, 2 or 3 row, or a Type 1C or 2C one whose condition does not
     /// forbid it there ([`Walk::forbids`]; the Image Pixel Module's rows of the palette data that
-    /// yield to the Palette Color Lookup Table Module forbid nothing). A policy of this validator:
+    /// yield to the Palette Color Lookup Table Module forbid nothing), but for a row whose Type
+    /// another module's replaces. A policy of this validator:
     /// the module of a row that allows the attribute may be the one it is there for, though the
     /// data set holds nothing else of it.
     fn allowed_at_top_level(&mut self, tag: Tag) -> bool {
@@ -1090,6 +1137,12 @@ impl<'d, 'a> Walk<'_, 'd, 'a, '_> {
             );
         for row in iod.modules {
             for attribute in top_level_attributes(row.module).filter(|row| row.matches(tag)) {
+                if self
+                    .overridden
+                    .contains(&(row.module.section, [attribute.tag].as_slice()))
+                {
+                    continue;
+                }
                 let allows = match (attribute.kind.is_conditional(), attribute.condition) {
                     (true, Some(_)) if palette && row.module.section == IMAGE_PIXEL_MODULE => true,
                     (true, Some(condition)) => {
@@ -1360,6 +1413,55 @@ struct IodModules<'x, 'd, 'a> {
 }
 
 impl IodModules<'_, '_, '_> {
+    /// What `condition`, of a Conditional module of the IOD, gives on the data set.
+    fn condition(&self, condition: &str) -> Truth {
+        let is_top_level = |tag| self.listed.contains_key(&tag);
+        let context = Context {
+            here: self.root,
+            is_of_level: &is_top_level,
+            root: self.root,
+            is_top_level: &is_top_level,
+            modules: self,
+            named: &|name| only_named(name, self.listed.keys().copied()),
+            item: None,
+            frame: None,
+            row: None,
+            forbidding: false,
+            stopped_before: self.unread_from,
+        };
+        truth(condition, &context).0
+    }
+
+    /// The rows whose Type a row of another module of the IOD replaces, that other module being
+    /// checked: Mandatory, present ([`is_present`]), or Conditional with a condition that holds. A
+    /// module that is not checked, or not known to be, replaces nothing: its rows are not asked.
+    fn overridden(&self) -> Overridden {
+        let mut overridden = Overridden::new();
+        for row in self.iod.modules {
+            let module = row.module;
+            if module.type_overrides.is_empty() {
+                continue;
+            }
+            let is_checked = match row.usage {
+                Usage::Mandatory => true,
+                Usage::UserOption => is_present(module, self.listed, self.root),
+                Usage::Conditional(condition) => {
+                    is_present(module, self.listed, self.root)
+                        || self.condition(condition) == Truth::True
+                }
+            };
+            if is_checked {
+                overridden.extend(module.type_overrides.iter().flat_map(|found| {
+                    found
+                        .modules
+                        .iter()
+                        .map(|&section| (section, found.attribute))
+                }));
+            }
+        }
+        overridden
+    }
+
     /// Whether the attribute `tag`, absent from the top level of the data set, may be there
     /// unread: it is at or after the tag from which on that may be.
     fn is_unread(&self, tag: Tag) -> bool {
@@ -2032,5 +2134,157 @@ mod tests {
         let groups = frame_groups(&several, tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE, 0)
             .expect("the shared groups");
         assert!(groups.shared.is_none());
+    }
+}
+
+#[cfg(test)]
+mod type_override_tests {
+    use crate::core::{Tag, Vr};
+    use crate::dictionary::tags;
+    use crate::iod::{
+        Attribute, AttributeType, Entry, Iod, Module, ModuleUse, TypeOverride, Usage,
+    };
+    use crate::object::{DataElement, Dataset};
+    use crate::validate::ValidateOptions;
+    use crate::validate::collect::Collector;
+    use crate::validate::finding::Rule;
+
+    use super::check;
+
+    const fn row(tag: Tag, kind: AttributeType, items: &'static [Entry]) -> Entry {
+        Entry::Attribute(Attribute {
+            tag,
+            kind,
+            condition: None,
+            items,
+            values: &[],
+        })
+    }
+
+    const fn module_use(module: &'static Module, usage: Usage) -> ModuleUse {
+        ModuleUse {
+            ie: "Image",
+            module,
+            usage,
+            note: None,
+        }
+    }
+
+    /// The module overridden: a Type 1 sequence, with a Type 1 attribute in its items.
+    static OVERRIDDEN: Module = Module {
+        name: "Overridden Module",
+        section: "C.1",
+        entries: &[row(
+            tags::MASK_SUBTRACTION_SEQUENCE,
+            AttributeType::One,
+            &[row(tags::MASK_OPERATION, AttributeType::One, &[])],
+        )],
+        type_overrides: &[],
+    };
+
+    /// The module that overrides both, with an attribute of its own.
+    static OVERRIDING: Module = Module {
+        name: "Overriding Module",
+        section: "C.2",
+        entries: &[
+            row(
+                tags::MASK_SUBTRACTION_SEQUENCE,
+                AttributeType::Three,
+                &[row(tags::MASK_OPERATION, AttributeType::Three, &[])],
+            ),
+            row(tags::RECOMMENDED_VIEWING_MODE, AttributeType::Three, &[]),
+        ],
+        type_overrides: &[
+            TypeOverride {
+                attribute: &[tags::MASK_SUBTRACTION_SEQUENCE],
+                modules: &["C.1"],
+                text: "",
+            },
+            TypeOverride {
+                attribute: &[tags::MASK_SUBTRACTION_SEQUENCE, tags::MASK_OPERATION],
+                modules: &["C.1"],
+                text: "",
+            },
+        ],
+    };
+
+    /// An IOD of both modules, the overriding one optional.
+    static OPTIONAL: Iod = Iod {
+        name: "Optional IOD",
+        section: "A.1",
+        modules: &[
+            module_use(&OVERRIDDEN, Usage::Mandatory),
+            module_use(&OVERRIDING, Usage::UserOption),
+        ],
+        functional_groups: &[],
+    };
+
+    /// An IOD of both, the overriding one required where the attribute it alone lists is absent.
+    static CONDITIONAL: Iod = Iod {
+        name: "Conditional IOD",
+        section: "A.2",
+        modules: &[
+            module_use(&OVERRIDDEN, Usage::Mandatory),
+            module_use(
+                &OVERRIDING,
+                Usage::Conditional("Required if Recommended Viewing Mode (0028,1090) is absent"),
+            ),
+        ],
+        functional_groups: &[],
+    };
+
+    /// The rules and paths of the presence findings of `dataset` against `iod`.
+    fn findings(dataset: &Dataset<'_>, iod: &'static Iod) -> Vec<(Rule, String)> {
+        let options = ValidateOptions::default();
+        let mut found = Collector::new(options);
+        check(dataset, iod, &mut found);
+        found
+            .into_findings()
+            .into_iter()
+            .map(|finding| (finding.rule, finding.path.to_string()))
+            .collect()
+    }
+
+    /// A module that is not checked overrides nothing; one that is does, at the top level and in
+    /// items.
+    #[test]
+    fn a_module_overrides_types_only_where_it_is_checked() {
+        // Covers: REQ-VAL-0003
+        let sequence = "(0028,6100)".to_owned();
+        let nested = "(0028,6100)[0].(0028,6101)".to_owned();
+        let mut empty = Dataset::new();
+        let mut item = Dataset::new();
+        item.insert(DataElement::sequence(
+            tags::MASK_SUBTRACTION_SEQUENCE,
+            vec![Dataset::new()],
+        ));
+        assert_eq!(
+            findings(&empty, &OPTIONAL),
+            [(Rule::TypeOneAbsent, sequence.clone())]
+        );
+        assert_eq!(findings(&item, &OPTIONAL), [(Rule::TypeOneAbsent, nested)]);
+        // Required by its condition, though the data set holds nothing of it.
+        assert_eq!(findings(&empty, &CONDITIONAL), []);
+
+        // Present, by the attribute that it alone lists.
+        for dataset in [&mut empty, &mut item] {
+            dataset.insert(DataElement::bytes(
+                tags::RECOMMENDED_VIEWING_MODE,
+                Vr::Cs,
+                b"SUB ".to_vec(),
+            ));
+            assert_eq!(findings(dataset, &OPTIONAL), []);
+            assert_eq!(findings(dataset, &CONDITIONAL), []);
+        }
+
+        // The Type that counts is 3: the sequence may be absent, but not without items.
+        empty.insert(DataElement::sequence(
+            tags::MASK_SUBTRACTION_SEQUENCE,
+            Vec::new(),
+        ));
+        assert_eq!(
+            findings(&empty, &OPTIONAL),
+            [(Rule::TypeThreeEmptySequence, sequence)]
+        );
     }
 }

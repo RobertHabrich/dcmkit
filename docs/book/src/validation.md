@@ -301,6 +301,20 @@ Green and Blue Palette Color Lookup Table Data (0028,1201-1203) take precedence 
 Pixel Module's, as §C.7.9 says: an image with segmented palettes (0028,1221-1223) alone is not
 short of them.
 
+An attribute that several modules of the IOD list has the strictest of its Types, "unless explicitly
+stated by the Attribute description" (PS3.3 §C.1.2.3). Where a module's row says that its Type
+overrides another module's, the other's does not count, in an IOD that has both. So a Secondary
+Capture image without Modality (0008,0060), or with an empty one, conforms: it is Type 1 in the
+General Series Module, but Type 3 in the SC Equipment Module, which overrides that (PS3.3 §C.8.6.1).
+And a multi-frame Secondary Capture image needs Frame Increment Pointer (0028,0009) only where
+Number of Frames is greater than 1 (§C.8.6.3); with one frame its condition does not hold, and the
+attribute present is a `V0108`. The Multi-frame Module's text requires the pointer "Even if only a
+single Frame is present" (§C.7.6.6.1.2), but the row of the more specific SC module says that it
+overrides that requirement, and wins. In a grayscale presentation state, Recommended Viewing Mode
+(0028,1090) without a Mask Subtraction Sequence (0028,6100) is a `V0108` in the same way (§C.11.13).
+`Module::type_overrides` of `dcmkit::iod` lists these rows, each with
+the sentence of the standard that says so.
+
 A Type 1C or 2C attribute whose condition holds is required as a Type 1 or 2 one (PS3.5 §7.4.2,
 §7.4.4), and a conditional module whose condition holds as a mandatory one (PS3.3 §A.1.3.2): an
 absent one is an error by the types of its attributes. One whose condition does not hold is not
@@ -630,6 +644,7 @@ data set or item, as the 2D and the 3D Spatial Coordinates Macros both describe 
 the lists of each: one of them may be the one that applies.
 
 By the presence checks, an attribute that several modules of the IOD list is reported once, with
-the strictest finding (the most serious; of equal severities, Type 1 before Type 2). That is a
-policy of the validator, not a rule of the standard. The VR and VM checks report apart from it:
+the strictest finding (the most serious; of equal severities, Type 1 before Type 2). That the
+strictest Type counts is the standard's rule (PS3.3 §C.1.2.3, see above for the overrides);
+reporting it once is a policy of the validator. The VR and VM checks report apart from it:
 an element can carry a presence finding and a `V02xx` finding both.

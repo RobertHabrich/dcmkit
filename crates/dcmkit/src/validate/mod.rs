@@ -53,10 +53,12 @@
 //! Table A.75-1). The rules and their numbers are listed at [`Rule`]; the details of the presence
 //! checks are those of the rules' documentation.
 //!
-//! An attribute that several modules of the IOD list is reported once, with the strictest
-//! finding: a policy of this validator, not a rule of the standard. A present conditional
-//! attribute is the exception: the most permissive row wins, and it is reported only when every
-//! row forbids it.
+//! An attribute that several modules of the IOD list has the strictest of its Types, "unless
+//! explicitly stated by the Attribute description" (PS3.3 §C.1.2.3): where a module's row says that
+//! its Type overrides another module's ([`iod::TypeOverride`](crate::iod::TypeOverride)), the row
+//! overridden does not count. Such an attribute is reported once, with the strictest finding, by a
+//! policy of this validator. A present conditional attribute is the exception: the most permissive
+//! row that counts wins, and it is reported only when every one forbids it.
 //!
 //! The Value Representation and Value Multiplicity of every data element, nested items included,
 //! against the data dictionary (PS3.5 §6.2, §6.4; PS3.6 §6), whatever the IOD lists and whether an

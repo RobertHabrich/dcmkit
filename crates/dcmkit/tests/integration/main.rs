@@ -125,6 +125,7 @@ mod validate {
     mod report;
     mod stopped_before;
     mod truncation;
+    mod type_overrides;
     mod unread_mark;
     mod values;
     mod vr_selected;
