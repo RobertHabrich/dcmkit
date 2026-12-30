@@ -16,6 +16,13 @@
 //!   or, where there is none, from the first of the other wordings of
 //!   [`OTHER_CONDITION_STARTS`]), and the nesting of a sequence's items from the `>` prefixes
 //!   (PS3.3 §5.2).
+//! - **Type overrides** — the sentence of a row's description that says its Type counts instead of
+//!   another module's for the same attribute (PS3.3 §C.1.2.3), in one of the wordings of
+//!   [`OVERRIDES`], with the modules it names ("This type definition shall override the definition
+//!   in the General Series Module", Table C.8-24). They are the module's, by the attribute's place
+//!   in it. Any other sentence of a row that says ([`OVERRIDE_VERBS`]) it overrides a section, a
+//!   module or a Type, and the text of a
+//!   module's section that says the whole module does ([`overrides_all`]), is a finding.
 //! - **Inclusions** — the table an "Include Table …" row references, with the condition the
 //!   inclusion is under, if any: the words from `if` on after the table reference in the row's
 //!   first cell ("if and only if Value Type (0040,A040) is NUM.", Table C.17-5), else the
@@ -192,6 +199,17 @@ const SUBHEADINGS: &[&str] = &["BASIC CODED ENTRY ATTRIBUTES", "ENHANCED ENCODIN
 const SELECTIONS: &[&str] = &["Include Record Selection Keys"];
 /// A finding's row or text is cut to this many characters in `UNPARSED.md`.
 const QUOTE_LIMIT: usize = 140;
+/// The wordings by which an attribute's row says that its Type counts instead of the one another
+/// module gives the attribute (PS3.3 §C.1.2.3), up to the modules it names, in small letters and
+/// with `#` for a Type: Tables C.8-24 and C.24-1, C.8-25b, C.11.12-1, and C.11.13-1 (the last two).
+const OVERRIDES: &[&str] = &[
+    "this type definition shall override the definition in the ",
+    "overriding (specializing) the type # requirement on this attribute in the ",
+    "the requirement in this module is type #, which overrides the type # in the ",
+    "the requirement in this module is conditional and overrides the optional requirements of the ",
+    "the requirements in this module are type # and a specified enumerated value, which override \
+     the requirements of the ",
+];
 
 /// What the generator needs of the dictionary: the constant names of tags and UIDs.
 pub(crate) struct Dictionary {
@@ -204,6 +222,18 @@ pub(crate) struct Dictionary {
     /// Tag and mask (`u32::MAX` for a literal tag) → the VRs of the tag ("US or SS": two).
     pub vrs: HashMap<(u32, u32), Vec<String>>,
 }
+
+/// How a sentence says that something overrides something else, in small letters: what
+/// [`states_override`] looks for, so that a wording not in [`OVERRIDES`] is a finding. One that has
+/// none of these ("in place of the Type 1 of …") is not seen.
+const OVERRIDE_VERBS: &[&str] = &[
+    "overrid",
+    "overrul",
+    "overwrit",
+    "supersed",
+    "take precedence",
+    "takes precedence",
+];
 
 /// The generated files.
 pub(crate) struct Output {
@@ -298,6 +328,7 @@ fn build<'a, 'input>(
     let retired = generator.read_retired_sop_classes(doc04, &sop_rows)?;
     generator.read_macros();
     generator.check_module_tables();
+    generator.check_overrides();
     generator.check_section_lists();
     Ok(Built {
         generator,
@@ -471,6 +502,7 @@ enum Item {
         condition: Option<String>,
         items: Vec<Item>,
         values: Vec<ValueList>,
+        overrides: Vec<Override>,
     },
     /// An inclusion (PS3.3 §5.4).
     Include {
@@ -530,6 +562,18 @@ enum AnyItem {
         section: String,
         except: Vec<u32>,
     },
+}
+
+/// What a row says of the other modules whose Type for its attribute its own replaces (PS3.3
+/// §C.1.2.3), see [`read_override`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Override {
+    /// The section labels of the modules, e.g. `C.7.3.1`.
+    sections: Vec<String>,
+    /// The sentence that says so.
+    text: String,
+    /// The part of the sentence that says so: all of it, or a clause at its end.
+    clause: String,
 }
 
 /// A list of Enumerated Values or Defined Terms of an attribute (PS3.5 §6.3), as generated.
@@ -686,6 +730,7 @@ enum Kind {
     ValuesSectionUnreferenced,
     UsageWithoutCondition,
     ConditionNotFound,
+    OverrideUnread,
     IncludeTypeSpecialized,
     IncludeConditionInlined,
     PlacementUnread,
@@ -779,6 +824,11 @@ impl Kind {
             Kind::ConditionNotFound => {
                 "Type 1C or 2C attributes whose condition was not found in the description: kept, \
                  condition None"
+            }
+            Kind::OverrideUnread => {
+                "Attributes and modules said to override another module's in words that are not \
+                 read as a Type override (of the values allowed, of the value's meaning, of every \
+                 attribute of a module): kept, without a type override"
             }
             Kind::IncludeTypeSpecialized => {
                 "Attribute types specialized in an inclusion's description (\"in this Module, \
@@ -1028,6 +1078,7 @@ impl<'a, 'input> Generator<'a, 'input> {
                     condition,
                     items,
                     values,
+                    overrides,
                 } => {
                     let tag_text = crate::codegen::fmt_pattern(*tag, *mask);
                     let key = unique_key(seen, format!("{parent} › {tag_text}"));
@@ -1040,7 +1091,8 @@ impl<'a, 'input> Generator<'a, 'input> {
                             .parent(parent)
                             .behavior_field("Type", type_text(kind))
                             .behavior_field("condition", condition.clone().unwrap_or_default())
-                            .behavior_field("values", values_text(values)),
+                            .behavior_field("values", values_text(values))
+                            .behavior_field("overrides", overrides_text(overrides)),
                     );
                     self.item_records(items, &key, names, seen, out);
                 }
@@ -1477,6 +1529,21 @@ impl<'a, 'input> Generator<'a, 'input> {
         };
         if let Some(table) = &table {
             self.read_table(table);
+        }
+        let paragraphs: Vec<String> = section
+            .children()
+            .filter(|n| !n.has_tag_name("section") && !n.has_tag_name("table"))
+            .flat_map(|n| n.descendants().filter(|n| n.has_tag_name("para")))
+            .map(|p| self.text(p))
+            .collect();
+        for sentence in paragraphs.iter().flat_map(|p| sentences(p)) {
+            if overrides_all(sentence) {
+                self.find(
+                    Kind::OverrideUnread,
+                    format!("Section {label}"),
+                    format!("{name}: {sentence}"),
+                );
+            }
         }
         self.modules.insert(
             section_id.to_owned(),
@@ -2041,6 +2108,7 @@ impl<'a, 'input> Generator<'a, 'input> {
             None
         };
         let name = texts[0].trim_start_matches(['>', ' ']);
+        let overrides = self.overrides(cells[3], name, &texts[1], place);
         let values = self.value_lists(cells[3], tag, mask, name, place);
         Some(Item::Attribute {
             tag,
@@ -2049,7 +2117,121 @@ impl<'a, 'input> Generator<'a, 'input> {
             condition,
             items: Vec::new(),
             values,
+            overrides,
         })
+    }
+
+    /// The type overrides that `description`, of the attribute `name` with the tag text `tag` in
+    /// the table `place`, states ([`read_override`]). A sentence that says it overrides a section in
+    /// other words is a finding.
+    fn overrides(
+        &mut self,
+        description: Node<'_, '_>,
+        name: &str,
+        tag: &str,
+        place: &str,
+    ) -> Vec<Override> {
+        let paragraphs: Vec<String> = description
+            .descendants()
+            .filter(|n| n.has_tag_name("para"))
+            .map(|p| self.text(p))
+            .collect();
+        let mut out = Vec::new();
+        for sentence in paragraphs.iter().flat_map(|p| sentences(p)) {
+            match read_override(sentence) {
+                Some(found) => out.push(found),
+                None if states_override(sentence) => {
+                    self.find(
+                        Kind::OverrideUnread,
+                        place,
+                        format!("{name} {tag} | {sentence}"),
+                    );
+                }
+                None => {}
+            }
+        }
+        out
+    }
+
+    /// The type overrides of the attributes of `items`, whose place in the module is under the
+    /// sequences `path`, each with the attribute's place.
+    fn placed_overrides<'i>(
+        items: &'i [Item],
+        path: &[(u32, u32)],
+        out: &mut Vec<(Vec<(u32, u32)>, &'i Override)>,
+    ) {
+        for item in items {
+            if let Item::Attribute {
+                tag,
+                mask,
+                items,
+                overrides,
+                ..
+            } = item
+            {
+                let mut path = path.to_vec();
+                path.push((*tag, *mask));
+                out.extend(overrides.iter().map(|found| (path.clone(), found)));
+                Self::placed_overrides(items, &path, out);
+            }
+        }
+    }
+
+    /// A type override is a module's, of modules of the tables: one in the table of a macro, or
+    /// that names a section which is no module of an IOD, is a finding and is left out.
+    ///
+    /// The clause of one that is kept is no part of the condition of its row, and is cut from it
+    /// ("Shall be present if …, overriding (specializing) the Type 1 requirement …", Table
+    /// C.8-25b).
+    fn check_overrides(&mut self) {
+        fn retain(items: &mut [Item], keep: &dyn Fn(&Override) -> bool, out: &mut Vec<String>) {
+            for item in items {
+                if let Item::Attribute {
+                    items,
+                    overrides,
+                    condition,
+                    ..
+                } = item
+                {
+                    overrides.retain(|found| {
+                        let kept = keep(found);
+                        if !kept {
+                            out.push(found.text.clone());
+                        }
+                        kept
+                    });
+                    if let Some(condition) = condition {
+                        for found in overrides.iter() {
+                            *condition = condition.replace(&format!(", {}", found.clause), "");
+                        }
+                    }
+                    retain(items, keep, out);
+                }
+            }
+        }
+        let sections: HashSet<&str> = self.modules.values().map(|m| m.section.as_str()).collect();
+        let of_modules: HashSet<&String> = self
+            .modules
+            .values()
+            .filter_map(|m| m.table.as_ref())
+            .collect();
+        let mut unread = Vec::new();
+        for (id, table) in &mut self.tables {
+            let keep = |found: &Override| {
+                of_modules.contains(id)
+                    && found.sections.iter().all(|s| sections.contains(s.as_str()))
+            };
+            let mut texts = Vec::new();
+            retain(&mut table.items, &keep, &mut texts);
+            unread.extend(
+                texts
+                    .into_iter()
+                    .map(|text| (format!("Table {}", table.label), text)),
+            );
+        }
+        for (place, what) in unread {
+            self.find(Kind::OverrideUnread, place, what);
+        }
     }
 
     // ---- Enumerated Values and Defined Terms (PS3.5 §6.3) ---------------------------------------
@@ -2464,6 +2646,7 @@ impl<'a, 'input> Generator<'a, 'input> {
                     condition,
                     items,
                     values,
+                    overrides,
                 } => Item::Attribute {
                     tag: *tag,
                     mask: *mask,
@@ -2475,6 +2658,7 @@ impl<'a, 'input> Generator<'a, 'input> {
                         .chain(children.iter().map(|c| build(arena, *c)))
                         .collect(),
                     values: values.clone(),
+                    overrides: overrides.clone(),
                 },
                 Item::Include { .. } | Item::Any { .. } | Item::Select { .. } => item.clone(),
             }
@@ -2609,14 +2793,32 @@ impl<'a, 'input> Generator<'a, 'input> {
 
         // The modules, and the index by section.
         body.push('\n');
+        let mut any_override = false;
         for (id, module) in &self.modules {
             let entries = module
                 .table
                 .as_ref()
                 .map_or_else(|| "&[]".to_owned(), |t| format!("&{}", entries_name(t)));
+            let overrides = module
+                .table
+                .as_ref()
+                .and_then(|id| self.tables.get(id))
+                .map_or_else(
+                    || "&[]".to_owned(),
+                    |table| {
+                        render_overrides(
+                            &table.items,
+                            dict,
+                            &format!("Table {}", table.label),
+                            &mut tag_findings,
+                            &mut literal_tags,
+                        )
+                    },
+                );
+            any_override |= overrides != "&[]";
             let _ = writeln!(
                 body,
-                "static {}: Module = Module {{ name: {:?}, section: {:?}, entries: {entries} }};",
+                "static {}: Module = Module {{ name: {:?}, section: {:?}, entries: {entries}, type_overrides: {overrides} }};",
                 static_name(id),
                 module.name,
                 module.section
@@ -2759,6 +2961,9 @@ impl<'a, 'input> Generator<'a, 'input> {
         if select {
             types.extend(["Selection", "SelectionCase"]);
         }
+        if any_override {
+            types.push("TypeOverride");
+        }
         types.sort_unstable();
         let _ = writeln!(
             out,
@@ -2842,6 +3047,7 @@ fn render_item(
             condition,
             items,
             values,
+            overrides: _,
         } => {
             let tag = render_tag(*tag, *mask, dict, place, findings, literal_tags);
             let condition = condition
@@ -2911,6 +3117,35 @@ fn render_item(
             let _ = writeln!(out, "{pad}] }}),");
         }
     }
+}
+
+/// The type overrides of a module's table, whose rows are `items`, as Rust: those of
+/// [`Generator::placed_overrides`].
+fn render_overrides(
+    items: &[Item],
+    dict: &Dictionary,
+    place: &str,
+    findings: &mut Vec<(Kind, String, String)>,
+    literal_tags: &mut bool,
+) -> String {
+    let mut placed = Vec::new();
+    Generator::placed_overrides(items, &[], &mut placed);
+    let overrides: Vec<String> = placed
+        .into_iter()
+        .map(|(path, found)| {
+            let path: Vec<String> = path
+                .into_iter()
+                .map(|(tag, mask)| render_tag(tag, mask, dict, place, findings, literal_tags))
+                .collect();
+            format!(
+                "TypeOverride {{ attribute: &[{}], modules: &{:?}, text: {:?} }}",
+                path.join(", "),
+                found.sections,
+                found.text
+            )
+        })
+        .collect();
+    format!("&[{}]", overrides.join(", "))
 }
 
 /// A tag, `tag` with `mask` (`u32::MAX` for a literal tag), as Rust: its `tags::` constant, or a
@@ -2996,6 +3231,87 @@ fn render_values(values: &[ValueList], dict: &Dictionary) -> String {
         })
         .collect();
     format!("&[{}]", lists.join(", "))
+}
+
+/// The type overrides of an attribute as text: their sentences; empty for none.
+fn overrides_text(overrides: &[Override]) -> String {
+    let texts: Vec<&str> = overrides.iter().map(|o| o.text.as_str()).collect();
+    texts.join(" ")
+}
+
+/// The sentences of a paragraph: apart after a full stop with a space (that of a section's label
+/// has none).
+fn sentences(paragraph: &str) -> impl Iterator<Item = &str> {
+    paragraph.split_inclusive(". ").map(str::trim)
+}
+
+/// Where in `sentence` a section is first named after a word that says something is overridden.
+fn overridden_section(sentence: &str) -> Option<usize> {
+    let verb = sentence.to_ascii_lowercase().find("overrid")?;
+    let section = sentence.get(verb..)?.find("Section ")?;
+    Some(verb + section)
+}
+
+/// Whether `sentence` says, in one of the [`OVERRIDE_VERBS`], that something overrides, or is
+/// overridden by, what a section or a module says, or a Type.
+fn states_override(sentence: &str) -> bool {
+    let text = sentence.to_ascii_lowercase();
+    OVERRIDE_VERBS
+        .iter()
+        .filter_map(|verb| text.split_once(verb))
+        .any(|(_, object)| {
+            object.contains("section ")
+                || object.contains(" module")
+                || ["type 1", "type 2", "type 3"]
+                    .iter()
+                    .any(|kind| object.contains(kind))
+        })
+}
+
+/// The type override `sentence` states: one of [`OVERRIDES`], at its start or after a comma,
+/// followed by the sections of the modules it names and nothing else.
+fn read_override(sentence: &str) -> Option<Override> {
+    let at = overridden_section(sentence)?;
+    let (lead, named) = (sentence.get(..at)?, sentence.get(at..)?);
+    // The lead as `OVERRIDES` has it. The clause's start is found from its words, as the Types are
+    // not all of one length.
+    let words: Vec<&str> = lead.split_inclusive(' ').collect();
+    let plain = |words: &[&str]| {
+        let mut text = words.concat().to_ascii_lowercase();
+        for kind in ["1c", "2c", "1", "2", "3"] {
+            text = text
+                .replace(&format!("type {kind} "), "type # ")
+                .replace(&format!("type {kind}, "), "type #, ");
+        }
+        text
+    };
+    let start = (0..words.len()).find(|&start| {
+        OVERRIDES.contains(&plain(&words[start..]).as_str())
+            && (start == 0 || words[start - 1].ends_with(", "))
+    })?;
+    let named = named.trim_end_matches('.');
+    let sections = named
+        .split(" and ")
+        .map(|section| {
+            section
+                .strip_prefix("Section ")
+                .filter(|label| !label.is_empty() && !label.contains([' ', ',', ';']))
+                .map(str::to_owned)
+        })
+        .collect::<Option<Vec<String>>>()?;
+    Some(Override {
+        sections,
+        text: sentence.to_owned(),
+        clause: format!("{}{named}", words[start..].concat()),
+    })
+}
+
+/// Whether `sentence`, of the text of a module's section, says that the module overrides the Types
+/// of another ("Including this Module in an IOD overwrites the Type designation of the …",
+/// §C.7.3.3 and §C.7.5.2).
+fn overrides_all(sentence: &str) -> bool {
+    let text = sentence.to_ascii_lowercase();
+    (text.contains("overwrites") || text.contains("overrides")) && text.contains("type designation")
 }
 
 /// The value lists of an attribute as text: `Enumerated Values: A, B; Defined Terms for Value
@@ -3719,8 +4035,9 @@ mod tests {
         ListTitle, Table, TermForm, UsageInfo, ValueList, any_row, find_condition_start,
         find_other_condition_start, find_tags, grid, ident, include_condition, includes,
         is_conditional_lead, is_functional_group_include, is_include, is_plain_term, lead_position,
-        list_scope, merge_lists, olink_label, parse_integer_term, parse_list_title,
-        parse_real_term, placement, quote, section_names, selected_by, specializes_type,
+        list_scope, merge_lists, olink_label, overrides_all, parse_integer_term, parse_list_title,
+        parse_real_term, placement, quote, read_override, section_names, selected_by, sentences,
+        specializes_type, states_override,
     };
     use super::{SopRow, pair_retired};
 
@@ -3995,6 +4312,7 @@ mod tests {
             condition: None,
             items,
             values: Vec::new(),
+            overrides: Vec::new(),
         }
     }
 
@@ -5028,5 +5346,155 @@ mod tests {
         ] {
             assert_eq!(any_row(other), None, "{other}");
         }
+    }
+
+    /// Each wording of [`super::OVERRIDES`] is read with the modules it names; other words, and
+    /// other things after the modules, are not.
+    #[test]
+    fn reads_the_wordings_of_type_overrides() {
+        for (sentence, sections, clause) in [
+            (
+                "This type definition shall override the definition in the Section C.7.3.1.",
+                &["C.7.3.1"][..],
+                "This type definition shall override the definition in the Section C.7.3.1",
+            ),
+            (
+                "Shall be present if Number of Frames is greater than 1, overriding (specializing) \
+                 the Type 1 requirement on this Attribute in the Section C.7.6.6.",
+                &["C.7.6.6"],
+                "overriding (specializing) the Type 1 requirement on this Attribute in the Section \
+                 C.7.6.6",
+            ),
+            (
+                "The requirement in this Module is Type 1C, which overrides the Type 3 in the \
+                 Section C.7.6.11 and Section C.7.6.15.",
+                &["C.7.6.11", "C.7.6.15"],
+                "The requirement in this Module is Type 1C, which overrides the Type 3 in the \
+                 Section C.7.6.11 and Section C.7.6.15",
+            ),
+            (
+                "The requirement in this Module is conditional and overrides the optional \
+                 requirements of the Section C.7.6.10.",
+                &["C.7.6.10"],
+                "The requirement in this Module is conditional and overrides the optional \
+                 requirements of the Section C.7.6.10",
+            ),
+            (
+                "The requirements in this Module are Type 1C and a specified Enumerated Value, \
+                 which override the requirements of the Section C.7.6.10.",
+                &["C.7.6.10"],
+                "The requirements in this Module are Type 1C and a specified Enumerated Value, \
+                 which override the requirements of the Section C.7.6.10",
+            ),
+        ] {
+            let found = read_override(sentence).expect(sentence);
+            assert_eq!(found.sections, sections);
+            assert_eq!(found.text, sentence);
+            assert_eq!(found.clause, clause);
+        }
+        for sentence in [
+            "The requirement in this Module is for Enumerated Values, which overrides the \
+             requirements of the Section C.7.6.10.",
+            "This Value shall override the Value specified in the Section C.7.6.10.",
+            "This type definition shall override the definition in the Section C.7.3.1 for CT.",
+            "Not so this type definition shall override the definition in the Section C.7.3.1.",
+        ] {
+            assert_eq!(read_override(sentence), None, "{sentence}");
+            assert!(states_override(sentence), "{sentence}");
+        }
+        let two = "Name of operator who authorized override. See Section C.8.8.21.1.";
+        assert!(!sentences(two).any(states_override));
+        for sentence in [
+            "This supersedes the Type 1 of this Attribute.",
+            "This definition overrides the one in the General Series Module.",
+            "This Type takes precedence over the Section C.7.3.1.",
+        ] {
+            assert!(states_override(sentence), "{sentence}");
+        }
+        assert!(overrides_all(
+            "Including this Module in an IOD overwrites the Type designation of the Section C.7.3.1."
+        ));
+        assert!(!overrides_all("This value overrides the size."));
+    }
+
+    /// A row's type override is kept with it and taken out of its condition; the module has it by
+    /// the attribute's place. One in a macro, or of a section that is no module, is a finding, as
+    /// is a sentence of other words.
+    #[test]
+    fn gives_each_module_its_type_overrides() {
+        let rows = |section: &str| {
+            format!(
+                r#"<tr><td>Mask Subtraction Sequence</td><td>(0028,6100)</td><td>1</td>
+                    <td><para>Masks.</para></td></tr>
+                <tr><td>&gt;Frame Increment Pointer</td><td>(0028,0009)</td><td>1C</td>
+                    <td><para>A pointer. Shall be present if Number of Frames is greater than 1,
+                    overriding (specializing) the Type 1 requirement on this Attribute in the
+                    <xref linkend="{section}"/>.</para></td></tr>
+                <tr><td>&gt;Mask Operation</td><td>(0028,6101)</td><td>1</td>
+                    <td><para>This list overrides the one of <xref linkend="{section}"/>.</para>
+                    </td></tr>"#
+            )
+        };
+        let xml = format!(
+            r#"<book xmlns:xml="http://www.w3.org/XML/1998/namespace">
+                <section label="C.8" xml:id="sect_C.8"><title>M Module</title>{}</section>
+                <section label="C.9" xml:id="sect_C.9"><title>N Module</title>{}
+                    <note><para>It overwrites the Type designation of the M Module.</para></note>
+                </section>
+                <section label="C.10" xml:id="sect_C.10"><title>No Module of an IOD</title></section>
+            </book>"#,
+            attribute_table("table_C.8-1", "C.8-1", &rows("sect_C.9")),
+            attribute_table("table_C.9-1", "C.9-1", &rows("sect_C.10"))
+        );
+        let doc = Document::parse(&xml).expect("XML");
+        let mut generator = Generator::new(&doc);
+        generator.add_module("sect_C.8");
+        generator.add_module("sect_C.9");
+        generator.check_overrides();
+
+        let items = &generator.tables["table_C.8-1"].items;
+        let [Item::Attribute { items: nested, .. }] = items.as_slice() else {
+            panic!("one sequence: {items:?}");
+        };
+        let Some(Item::Attribute { condition, .. }) = nested.first() else {
+            panic!("its rows: {nested:?}");
+        };
+        assert_eq!(
+            condition.as_deref(),
+            Some("Shall be present if Number of Frames is greater than 1.")
+        );
+        // The clause of an override that is left out stays in the condition.
+        let rejected = format!("{:?}", generator.tables["table_C.9-1"].items);
+        assert!(
+            rejected.contains("greater than 1, overriding (specializing) the Type 1 requirement"),
+            "{rejected}"
+        );
+        let mut placed = Vec::new();
+        Generator::placed_overrides(items, &[], &mut placed);
+        let [(path, found)] = placed.as_slice() else {
+            panic!("one override: {placed:?}");
+        };
+        assert_eq!(
+            path.as_slice(),
+            [(0x0028_6100, u32::MAX), (0x0028_0009, u32::MAX)]
+        );
+        assert_eq!(found.sections, ["C.9"]);
+
+        let found: Vec<(Kind, &str)> = generator
+            .findings
+            .iter()
+            .map(|f| (f.kind, f.place.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Kind::OverrideUnread, "Table C.8-1"),
+                // Of other words, and of the whole module.
+                (Kind::OverrideUnread, "Table C.9-1"),
+                (Kind::OverrideUnread, "Section C.9"),
+                // Of a section that is no module of an IOD.
+                (Kind::OverrideUnread, "Table C.9-1"),
+            ]
+        );
     }
 }

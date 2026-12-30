@@ -37,6 +37,11 @@
 //!   ENCODING MODE" (Table 8.8-1);
 //! - the Enumerated Values and Defined Terms a row gives its attribute are
 //!   [`Attribute::values`], each list a [`ValueSet`] (PS3.5 §6.3);
+//! - the rows of a module whose Type counts instead of the one another module gives the same
+//!   attribute, as the standard says there ("This type definition shall override the definition in
+//!   the General Series Module", PS3.3 Table C.8-24), are [`Module::type_overrides`], each a
+//!   [`TypeOverride`]. Every other attribute that several modules of an IOD list has the strictest
+//!   of its Types (PS3.3 §C.1.2.3);
 //! - [`Module::flatten`] (and [`Macro::flatten`], [`flatten`]) walks the attributes with the
 //!   inclusions expanded, each with its nesting depth and the condition of the conditional
 //!   inclusion it came through;
@@ -222,6 +227,48 @@ pub struct Module {
     /// modules whose section has no attribute table the generator could read (listed in
     /// `UNPARSED.md`).
     pub entries: &'static [Entry],
+    /// The attributes of the module whose Type here counts instead of the one another module gives
+    /// them, in an IOD that has both modules, in the standard's order; empty for most modules.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit::dictionary::tags;
+    /// use dcmkit::iod::{AttributeType, module_by_section};
+    ///
+    /// // A Secondary Capture Image needs no Modality, though the General Series Module has it as
+    /// // Type 1.
+    /// let sc_equipment = module_by_section("C.8.6.1").expect("the SC Equipment Module");
+    /// let modality = sc_equipment.attribute(tags::MODALITY).expect("Modality");
+    /// assert_eq!(modality.kind, AttributeType::Three);
+    /// assert_eq!(sc_equipment.type_overrides[0].attribute, [tags::MODALITY]);
+    /// assert_eq!(sc_equipment.type_overrides[0].modules, ["C.7.3.1"]);
+    /// ```
+    pub type_overrides: &'static [TypeOverride],
+}
+
+/// A row of a module that says its Type, with its condition, counts instead of the one that other
+/// modules give the same attribute (PS3.3 §C.1.2.3): "the Type designation applicable for the
+/// Attribute of the specific IOD is the lowest Type value […], unless explicitly stated by the
+/// Attribute description."
+///
+/// It may loosen the Type, as Modality (0008,0060), Type 3 in the SC Equipment Module (§C.8.6.1)
+/// and Type 1 in the General Series Module; or tighten it, as Shutter Presentation Value
+/// (0018,1622), Type 1C in the Presentation State Shutter Module (§C.11.12) and Type 3 in the
+/// Display Shutter Module. It says nothing of an IOD that has only one of the modules, nor of the
+/// attribute's [`Attribute::values`].
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TypeOverride {
+    /// The attribute, by its place in the module and in the others: its tag, after those of the
+    /// sequences whose items it is in, outermost first.
+    pub attribute: &'static [Tag],
+    /// The PS3.3 sections of the modules whose Type for the attribute does not count, e.g.
+    /// `"C.7.3.1"`.
+    pub modules: &'static [&'static str],
+    /// The sentence of the attribute's description that says so, as the standard words it, with its
+    /// cross-references spelled out: `"This type definition shall override the definition in the
+    /// Section C.7.3.1."`.
+    pub text: &'static str,
 }
 
 impl Module {
@@ -490,6 +537,7 @@ pub struct Attribute {
     /// words: `"Either one or both of … are required."`, `"Mutually exclusive with …"`, `"May be
     /// present if …"`. `None` for the other types, and for a conditional attribute whose
     /// condition the generator could not find (listed in `UNPARSED.md`; none in PS3.3 2026e).
+    /// Without the clause of a [`TypeOverride`] in its sentence, if there is one.
     pub condition: Option<&'static str>,
     /// For a sequence, the rows that describe its items (the rows of the table with one more `>`
     /// than this one); empty otherwise.

@@ -135,7 +135,18 @@ spelled out, cut at 140 characters.
 | Section C.32.1.2 | Measurement Equipment Type \| Enumerated Values for Measurement Equipment Type (0028,7014): |
 | Section C.32.2.1 | Display Function Type \| Enumerated Values for Display Function Type (0028,7019): |
 
-## Kept, simplified (31)
+## Kept, simplified (37)
+
+### Attributes and modules said to override another module's in words that are not read as a Type override (of the values allowed, of the value's meaning, of every attribute of a module): kept, without a type override (6)
+
+| Where | What |
+|---|---|
+| Table C.7.6.16-1 | In-concatenation Total Number (0020,9163) \| If present, shall have a Value greater than one, unless an IOD overrides this constraint to enum… |
+| Section C.7.5.2 | Enhanced General Equipment Module: Including this Module in an IOD overwrites the Type Designation of the Section C.7.5.1. |
+| Table C.11.13-1 | Mask Operation (0028,6101) \| The requirement in this Module is for Enumerated Values, which overrides the requirements of the Section C.7.6.… |
+| Table C.8.19.7-1 | Recommended Viewing Mode (0028,1090) \| When this Attribute is present with a Value, this Value shall override the Value of Recommended Viewi… |
+| Section C.7.3.3 | Enhanced Series Module: Including this Module in an IOD overwrites the Type designation of the Section C.7.3.1. |
+| Table C.7.6.29-1 | In-concatenation Total Number (0020,9163) \| If present, shall have a Value greater than one, unless an IOD overrides this constraint to enum… |
 
 ### Attribute types specialized in an inclusion's description ("in this Module, Attribute … is Type 1C", "specialized to be Type …", "shall be Type 3"): kept as the macro's type (13)
 
