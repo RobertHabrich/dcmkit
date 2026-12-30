@@ -51,9 +51,9 @@ handles the PR. You never talk to the owner directly.
 - No `unsafe` and no new dependency unless the issue says so; report the need under *Questions*.
 - Standard tags and UIDs come from `dcmkit::dictionary::tags` / `::uids`, never literals
   (`cargo xtask lint-tags`, `lint-uids`). Respect the module layering: core → dictionary →
-  encoding → object → parser → net → services, and core → dictionary → iod beside them; parser →
-  codecs → services; object and iod → validate and → query, and query → services; parser and iod →
-  deid and → fileset.
+  encoding → object → parser → net → services, and core → dictionary → iod beside them; parser and
+  iod → codecs → services; object and iod → validate and → query, and query → services; parser and
+  iod → deid and → fileset.
   `cargo xtask lint-layers` gates this.
 - Every public item is documented; prefer zero-copy where it does not hurt clarity; `Dataset` is
   one word in code.
