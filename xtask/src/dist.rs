@@ -14,7 +14,8 @@
 //! - for Linux, whose binaries are static, LLVM's libunwind and musl.
 //!
 //! A crate without a license file, or under none of the licenses `deny.toml` allows, fails the
-//! command, as does a missing notice: an archive is complete or not there.
+//! command, as does a missing notice: an archive is complete or not there. The crates of
+//! [`LICENSED_WITH`] take the file of another crate of their repository.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -59,6 +60,12 @@ const LIBUNWIND: &str = "lib/rustlib/src/rust/src/llvm-project/libunwind/LICENSE
 
 /// `COPYRIGHT` of musl 1.2.5, the version in the musl targets of Rust 1.95, which ships no copy.
 const MUSL: &str = "xtask/licenses/musl-COPYRIGHT";
+
+/// Crates whose package has no license file, each with one of the same repository and license whose file
+/// has the text for both. With the versions, as an update can bring other copyright holders: an entry is
+/// for the two that were read. Those that `openjp2-ctypes` names, only in its `src/lib.rs`, are all in the
+/// `LICENSE` of `openjp2`.
+const LICENSED_WITH: [(&str, &str); 1] = [("openjp2-ctypes-0.7.2", "openjp2-0.7.2")];
 
 pub fn run(root: &Path, args: &[String]) -> ExitCode {
     let [target] = args else {
@@ -230,7 +237,8 @@ fn children(dir: &Path) -> Result<Vec<PathBuf>, String> {
         .map_err(|e| format!("cannot list {}: {e}", dir.display()))
 }
 
-/// Copies the license files of `krate`, which `cargo tree` has made Cargo unpack, into `to`.
+/// Copies the license files of `krate`, which `cargo tree` has made Cargo unpack, into `to`: its own, or
+/// if it has none, those of the crate that [`LICENSED_WITH`] has for it.
 fn copy_crate_licenses(sources: &[PathBuf], krate: &str, to: &Path) -> Result<(), String> {
     let package = sources
         .iter()
@@ -252,9 +260,12 @@ fn copy_crate_licenses(sources: &[PathBuf], krate: &str, to: &Path) -> Result<()
         found |= !name.to_ascii_uppercase().starts_with("NOTICE");
     }
     if found {
-        Ok(())
-    } else {
-        Err(format!("{krate} has no license file"))
+        return Ok(());
+    }
+    let other = LICENSED_WITH.iter().find(|(name, _)| *name == krate);
+    match other {
+        Some((_, other)) => copy_crate_licenses(sources, other, to),
+        None => Err(format!("{krate} has no license file")),
     }
 }
 
@@ -367,8 +378,8 @@ mod tests {
     use std::fs;
 
     use super::{
-        MUSL, TOP_FILES, allowed_licenses, copy_crate_licenses, dynamic_runtime, is_allowed,
-        is_license_file, linked_crates, read,
+        LICENSED_WITH, MUSL, TOP_FILES, allowed_licenses, copy_crate_licenses, dynamic_runtime,
+        is_allowed, is_license_file, linked_crates, read,
     };
     use crate::repo_root;
 
@@ -467,6 +478,41 @@ mod tests {
                 "{krate}"
             );
         }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_crate_can_take_the_license_text_of_one_it_belongs_to() {
+        let dir = std::env::temp_dir().join(format!("xtask-dist-with-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let [(krate, other)] = LICENSED_WITH;
+        for (name, files, expected) in [
+            ("other", vec![(other, "LICENSE")], Some(other)),
+            (
+                "own",
+                vec![(krate, "LICENSE"), (other, "LICENSE")],
+                Some(krate),
+            ),
+            ("none", vec![], None),
+        ] {
+            let sources = [dir.join(name)];
+            fs::create_dir_all(sources[0].join(krate)).unwrap();
+            for (package, file) in files {
+                fs::create_dir_all(sources[0].join(package)).unwrap();
+                fs::write(sources[0].join(package).join(file), package).unwrap();
+            }
+            let to = dir.join("licenses").join(name);
+            let copied = copy_crate_licenses(&sources, krate, &to);
+            assert_eq!(copied.is_ok(), expected.is_some(), "{name}");
+            assert_eq!(read(&to.join("LICENSE")).ok().as_deref(), expected);
+        }
+        // Of another version nobody has read them.
+        let sources = [dir.join("later")];
+        for package in ["openjp2-ctypes-9.0.0", "openjp2-9.0.0"] {
+            fs::create_dir_all(sources[0].join(package)).unwrap();
+        }
+        fs::write(sources[0].join("openjp2-9.0.0/LICENSE"), "text").unwrap();
+        assert!(copy_crate_licenses(&sources, "openjp2-ctypes-9.0.0", &dir.join("to")).is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
 
