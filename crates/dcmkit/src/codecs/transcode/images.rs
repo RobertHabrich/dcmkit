@@ -15,7 +15,7 @@ use crate::object::{DataElement, Dataset, PathStep, TagPath, Value};
 use super::attributes::{check_overlays, describe, path_to, set_native};
 use super::budget::{Budget, Excess, Fragments, NativeValue, native_value_len};
 use super::cells::{repeat_chrominance, uses_unused_bits};
-use super::derivation::{is_marked, state_loss};
+use super::derivation::{check_method, is_marked, state_loss};
 use super::issues::Issues;
 use super::no_source;
 
@@ -79,6 +79,8 @@ pub(super) struct Native {
     pub(super) description: PixelDescription,
     /// The length of all frames, without padding.
     pub(super) decoded_len: u64,
+    /// The method of the loss that the decoder reported of the first frame it did of, if any.
+    pub(super) loss: Option<String>,
 }
 
 /// An image as a compressed transfer syntax has it.
@@ -92,6 +94,8 @@ pub(super) struct Encoded {
     pub(super) native_len: u64,
     /// The length of all frames as they were in the source, decoded.
     pub(super) decoded_len: u64,
+    /// The method of the loss that the decoder reported of the first frame it did of, if any.
+    pub(super) loss: Option<String>,
 }
 
 /// The conversion of the images of one data set.
@@ -196,12 +200,14 @@ impl<'c> Work<'c> {
         }
 
         let mut decoded_len = 0_u64;
+        let mut loss = None;
         let mut made: Option<(NativeValue, PixelDescription, u64)> = None;
         for index in 0..number {
             let frame = image.get(index)?;
             self.issues
                 .contradictions(&image.path, index, frame.contradictions());
             decoded_len = decoded_len.saturating_add(len(frame.data()));
+            reported(&mut loss, &frame);
             let (value, bits) = if let Some((value, description, bits)) = &mut made {
                 if description != frame.description() {
                     return Err(ImageTranscodeError::FramesDiffer {
@@ -235,6 +241,7 @@ impl<'c> Work<'c> {
             value,
             description,
             decoded_len,
+            loss,
         })
     }
 
@@ -256,12 +263,14 @@ impl<'c> Work<'c> {
         checked.map_err(|excess| image.exceeds(excess))?;
         let (mut native_len, mut decoded_len) = (0_u64, 0_u64);
         let mut repeated = false;
+        let mut loss = None;
         let mut first: Option<(PixelDescription, Compression)> = None;
         for index in 0..image.len() {
             let frame = image.get(index)?;
             self.issues
                 .contradictions(&image.path, index, frame.contradictions());
             decoded_len = decoded_len.saturating_add(len(frame.data()));
+            reported(&mut loss, &frame);
 
             let failed = |source| ImageTranscodeError::Encode {
                 frame: index,
@@ -318,25 +327,39 @@ impl<'c> Work<'c> {
             compression,
             native_len,
             decoded_len,
+            loss,
         })
     }
 
-    /// Makes `result` say that its image was compressed by `method`, which always loses something, if
-    /// it does not. `decoded_len` is the length of the image, decoded, and `source` has it compressed.
+    /// Makes `result` say that its image was compressed by `method`, which lost something, if it does
+    /// not. `decoded_len` is the length of the image, decoded, and `source` has it compressed.
+    ///
+    /// # Errors
+    /// [`ImageTranscodeError::LossyMethod`] if `method` is not one that Lossy Image Compression Method
+    /// (0028,2114) can have, and the result does not say that already.
     pub(super) fn state_loss(
         &mut self,
         result: &mut Dataset<'_>,
         method: &str,
         decoded_len: u64,
         source: &Dataset<'_>,
-    ) {
+    ) -> Result<(), ImageTranscodeError> {
         if is_marked(result) {
-            return;
+            return Ok(());
         }
+        check_method(method)?;
         let compressed = source.get(tags::PIXEL_DATA);
         let compressed = compressed.map_or(0, DataElement::value_len);
         state_loss(result, method, ratio(decoded_len, compressed));
         self.issues.add(TranscodeIssue::LossNotStated);
+        Ok(())
+    }
+}
+
+/// Keeps the method of the loss that `frame` has, unless one is kept already.
+fn reported(loss: &mut Option<String>, frame: &ImageFrame<'_>) {
+    if loss.is_none() {
+        *loss = frame.loss().map(str::to_owned);
     }
 }
 

@@ -89,8 +89,11 @@ use view::{PixelData, view};
 /// The result of a lossless compression, or of none, is the same image and keeps its UID. Lossy Image
 /// Compression that is 01 stays 01. Where the source is in JPEG Baseline or JPEG Extended, which always
 /// lose something, and does not say so, it is set to 01 when the transfer syntax changes, as nothing
-/// else would tell later ([`TranscodeIssue::LossNotStated`]). A source in JPEG-LS Near-Lossless, which
-/// can be without a loss, is left as it is.
+/// else would tell later ([`TranscodeIssue::LossNotStated`]). So it does where a decoder reports a loss
+/// of the frames it decodes ([`Decoded::with_loss`](crate::codecs::Decoded::with_loss)), which is how a
+/// source in JPEG-LS with a parameter NEAR above 0 is caught; the method is that of the first frame
+/// that has one, and one frame is enough. Frames that are not decoded, since the transfer syntax stays
+/// the same, are not looked at.
 ///
 /// A multi-frame image with functional groups has attributes for the derivation of each frame, such as
 /// Frame Type (0008,9007) and Derivation Image Sequence (0008,9124). They stay as they are.
@@ -603,8 +606,8 @@ impl Transcoder {
         let path = TagPath::element(tags::PIXEL_DATA);
         let mut image = work.open(dataset, source, path)?;
         // By what the source says, before anything is changed.
-        let method = method_of(from.uid());
-        let lossy_before = is_marked(dataset) || method.is_some();
+        let by_syntax = method_of(from.uid());
+        let marked = is_marked(dataset);
         let mut sop_instance_uid = None;
         if to.is_encapsulated() {
             let encoded = work.encode(&mut image, dataset, to)?;
@@ -615,8 +618,11 @@ impl Transcoder {
                 image.len(),
                 &[],
             )?;
+            // The transfer syntax first, then what the decoder reported of the frames.
+            let method = by_syntax.or(encoded.loss.as_deref());
+            let lossy_before = marked || method.is_some();
             if let Some(method) = method {
-                work.state_loss(result, method, encoded.decoded_len, dataset);
+                work.state_loss(result, method, encoded.decoded_len, dataset)?;
             }
             if let Compression::Lossy { method } = &encoded.compression {
                 if original.is_instance() {
@@ -644,8 +650,9 @@ impl Transcoder {
                 image.len(),
                 &[],
             )?;
+            let method = by_syntax.or(native.loss.as_deref());
             if let Some(method) = method {
-                work.state_loss(result, method, native.decoded_len, dataset);
+                work.state_loss(result, method, native.decoded_len, dataset)?;
             }
             set_native(result, &native.description, native.value);
         }
