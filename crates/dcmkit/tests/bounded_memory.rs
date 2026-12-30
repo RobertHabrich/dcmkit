@@ -2,7 +2,9 @@
 //! proportion to the value sizes (REQ-PARSE-0005), and that neither does a deferred read from a
 //! source (REQ-PARSE-0013); and that a long Specific Character Set value is interpreted once per
 //! data set that has it, not once per sequence (REQ-PARSE-0006). And that transcoding an image takes no
-//! more memory than its limit allows, and gives an error where there is none (REQ-CODEC-0011).
+//! more memory than its limit allows, and gives an error where there is none (REQ-CODEC-0011). And, with
+//! the feature `jpeg2000`, that decoding JPEG 2000 takes no more than its documentation says, however
+//! finely the codestream cuts the image (REQ-CODEC-0004).
 //!
 //! A counting global allocator measures every byte allocated while the token loop runs; the loop
 //! must stay far below the size of the values it walks past. The counter is global, so the tests
@@ -555,4 +557,407 @@ fn a_lack_of_memory_for_a_file_is_an_error() {
         ));
     }
     assert!(write_file(&file, EXPLICIT, options).is_ok());
+}
+
+#[cfg(feature = "jpeg2000")]
+mod jpeg2000 {
+    use dcmkit::codecs::{
+        CodecError, DecodeLimits, DecodeRequest, Decoder, Jpeg2000Decoder, Jpeg2000Error,
+        PixelDescription,
+    };
+
+    use super::common::jpeg2000::{Coding, Cut};
+    use super::{Dataset, most_in_use, one_at_a_time, tags, uids};
+
+    const MIB: usize = 1024 * 1024;
+    const PLAIN: Coding = Coding {
+        layers: 1,
+        levels: 0,
+        block: 4,
+        modes: 0,
+        precinct: None,
+    };
+
+    fn description(cut: &Cut) -> PixelDescription {
+        let number = |number: u32| u16::try_from(number).unwrap();
+        let mut set = Dataset::new();
+        for (tag, value) in [
+            (tags::SAMPLES_PER_PIXEL, cut.components),
+            (tags::PLANAR_CONFIGURATION, 0),
+            (tags::ROWS, number(cut.size[1])),
+            (tags::COLUMNS, number(cut.size[0])),
+            (tags::BITS_ALLOCATED, 8),
+            (tags::BITS_STORED, 8),
+            (tags::HIGH_BIT, 7),
+            (tags::PIXEL_REPRESENTATION, 0),
+        ] {
+            set.set_u16s(tag, &[value]).unwrap();
+        }
+        let term = if cut.components == 1 {
+            "MONOCHROME2"
+        } else {
+            "SPECTRUM"
+        };
+        set.set_str(tags::PHOTOMETRIC_INTERPRETATION, term).unwrap();
+        PixelDescription::of(&set).unwrap()
+    }
+
+    /// What becomes of the image that `cut` cuts, and the most bytes in use for it, with a limit of
+    /// `max_frame_len`.
+    fn decode(
+        cut: &Cut,
+        codestream: &[u8],
+        max_frame_len: usize,
+    ) -> (Result<(), CodecError>, usize) {
+        let description = description(cut);
+        let limits = DecodeLimits::new().with_max_frame_len(max_frame_len);
+        let request = DecodeRequest::new(&description, uids::JPEG2000).with_limits(limits);
+        let (result, most) = most_in_use(|| Jpeg2000Decoder::new().decode(codestream, &request));
+        let result = result.map(|decoded| {
+            assert!(decoded.data().iter().all(|sample| *sample == 128));
+        });
+        (result, most)
+    }
+
+    fn frame_len(cut: &Cut) -> usize {
+        usize::try_from(cut.size[0] * cut.size[1]).unwrap() * usize::from(cut.components)
+    }
+
+    /// Images cut in every way that takes memory, each beyond what the samples take by themselves.
+    #[expect(clippy::too_many_lines, reason = "a table of images")]
+    fn cuts() -> Vec<(&'static str, Cut)> {
+        let cut = |width, height, coding, data_len| Cut {
+            coding,
+            data_len,
+            ..Cut::new(width, height)
+        };
+        let tiled = |side, tile, components, data_len| Cut {
+            tile: [tile; 2],
+            components,
+            data_len,
+            ..Cut::new(side, side)
+        };
+        vec![
+            (
+                "one tile",
+                cut(1024, 1024, Coding { levels: 5, ..PLAIN }, 6),
+            ),
+            (
+                "small blocks",
+                cut(
+                    512,
+                    512,
+                    Coding {
+                        block: 0,
+                        levels: 2,
+                        ..PLAIN
+                    },
+                    3,
+                ),
+            ),
+            ("small blocks in tiles", {
+                let coding = Coding { block: 0, ..PLAIN };
+                Cut {
+                    coding,
+                    ..tiled(512, 200, 1, 1)
+                }
+            }),
+            ("blocks in precincts", {
+                cut(
+                    512,
+                    512,
+                    Coding {
+                        precinct: Some(3),
+                        levels: 1,
+                        ..PLAIN
+                    },
+                    5120,
+                )
+            }),
+            ("small precincts", {
+                cut(
+                    256,
+                    256,
+                    Coding {
+                        precinct: Some(1),
+                        levels: 1,
+                        ..PLAIN
+                    },
+                    20_480,
+                )
+            }),
+            (
+                "the smallest precincts",
+                cut(
+                    128,
+                    128,
+                    Coding {
+                        precinct: Some(0),
+                        ..PLAIN
+                    },
+                    16384,
+                ),
+            ),
+            ("layers", {
+                let coding = Coding {
+                    layers: 3000,
+                    precinct: Some(5),
+                    levels: 3,
+                    ..PLAIN
+                };
+                cut(256, 256, coding, 340 * 3000)
+            }),
+            (
+                "most layers",
+                cut(
+                    16,
+                    16,
+                    Coding {
+                        layers: 65535,
+                        ..PLAIN
+                    },
+                    65535,
+                ),
+            ),
+            ("most levels", {
+                cut(
+                    64,
+                    64,
+                    Coding {
+                        precinct: Some(1),
+                        levels: 32,
+                        ..PLAIN
+                    },
+                    4096,
+                )
+            }),
+            ("tiles", tiled(128, 2, 1, 1)),
+            ("tiles of components", tiled(64, 2, 4, 4)),
+            ("components", tiled(8, 8, 2000, 2000)),
+            (
+                "two large tiles",
+                Cut {
+                    tile: [1000, 1024],
+                    ..Cut::new(1024, 1024)
+                },
+            ),
+            ("off the grid", {
+                let coding = Coding {
+                    precinct: Some(4),
+                    levels: 3,
+                    block: 1,
+                    ..PLAIN
+                };
+                Cut {
+                    start: [13, 77],
+                    tile: [60, 60],
+                    first_tile: [5, 20],
+                    ..cut(300, 200, coding, 200)
+                }
+            }),
+        ]
+    }
+
+    /// The estimate that a codestream is refused by is what it takes, and not much more: with the
+    /// smallest limit that permits it, decoding stays within 8 times that and 1 MiB, but for the frame
+    /// and the codestream.
+    // Covers: REQ-CODEC-0004
+    #[test]
+    fn the_estimate_covers_what_is_allocated() {
+        if cfg!(miri) {
+            return;
+        }
+        let _turn = one_at_a_time();
+        for (name, cut) in cuts() {
+            let codestream = cut.codestream();
+            let frame = frame_len(&cut);
+            let beside = frame + 3 * codestream.len() + MIB / 8;
+            let (result, most) = decode(&cut, &codestream, frame);
+            let (permitted, most) = match result {
+                Ok(()) => (8 * frame + MIB, most),
+                Err(CodecError::FrameTooLarge { needed, limit }) => {
+                    let permitted = 8 * frame + MIB;
+                    assert_eq!(limit, u64::try_from(permitted).unwrap(), "{name}");
+                    assert!(
+                        most <= 5 * codestream.len() + 2 * MIB,
+                        "{name}: {most} for nothing"
+                    );
+                    let needed = usize::try_from(needed).unwrap();
+                    let (result, most) = decode(&cut, &codestream, (needed - MIB).div_ceil(8));
+                    result.unwrap();
+                    assert!(
+                        4 * most >= needed,
+                        "{name}: {needed} bytes estimated for {most}"
+                    );
+                    (needed, most)
+                }
+                Err(error) => panic!("{name}: {error}"),
+            };
+            assert!(
+                most <= permitted + beside,
+                "{name}: {most} bytes in use, {permitted} permitted and {beside} beside"
+            );
+        }
+    }
+
+    /// Codestreams of a few hundred bytes, and some with data for their packets, that would have
+    /// `openjp2` allocate up to gigabytes. They are refused with the default limit, or with one that
+    /// permits the frame, before anything is allocated for them.
+    // Covers: REQ-CODEC-0004
+    #[test]
+    #[expect(clippy::too_many_lines, reason = "a table of images")]
+    fn a_codestream_that_cuts_its_image_too_finely_is_refused() {
+        let _turn = one_at_a_time();
+        let coding = |levels, precinct| Coding {
+            levels,
+            precinct,
+            ..PLAIN
+        };
+        let cut = |side, coding| Cut {
+            coding,
+            ..Cut::new(side, side)
+        };
+        let layers = Coding {
+            layers: 65535,
+            ..coding(5, Some(5))
+        };
+        let blocks = |precinct| Coding {
+            block: 0,
+            ..coding(5, precinct)
+        };
+        let missing = |error: &CodecError| {
+            let CodecError::Malformed(detail) = error else {
+                return false;
+            };
+            let detail = detail.downcast_ref();
+            matches!(detail, Some(Jpeg2000Error::MissingPackets { .. }))
+        };
+        let too_many = |error: &CodecError| {
+            let CodecError::Unsupported(detail) = error else {
+                return false;
+            };
+            let detail = detail.downcast_ref();
+            matches!(detail, Some(Jpeg2000Error::TooManyPackets { .. }))
+        };
+        let too_many_blocks = |error: &CodecError| {
+            let CodecError::Unsupported(detail) = error else {
+                return false;
+            };
+            let detail = detail.downcast_ref();
+            matches!(detail, Some(Jpeg2000Error::TooManyBlocks { .. }))
+        };
+        let too_large = |error: &CodecError| matches!(error, CodecError::FrameTooLarge { .. });
+        let default = DecodeLimits::DEFAULT_MAX_FRAME_LEN;
+        let few = 16;
+        let megabytes = 6 * MIB;
+        for (name, cut, data_len, max_frame_len, refused) in [
+            (
+                "precincts of 2",
+                cut(4096, coding(5, Some(1))),
+                few,
+                default,
+                &missing as &dyn Fn(&_) -> _,
+            ),
+            (
+                "precincts of 1",
+                cut(4096, coding(0, Some(0))),
+                few,
+                default,
+                &missing,
+            ),
+            (
+                "precincts of 2 with data",
+                cut(4096, coding(5, Some(1))),
+                megabytes,
+                default,
+                &too_many,
+            ),
+            (
+                "small blocks",
+                cut(8192, blocks(None)),
+                few,
+                default,
+                &too_many_blocks,
+            ),
+            (
+                "small blocks in COC",
+                {
+                    let own = blocks(None).of_component(0);
+                    Cut {
+                        more: vec![own],
+                        ..cut(8192, coding(5, None))
+                    }
+                },
+                few,
+                default,
+                &too_many_blocks,
+            ),
+            ("layers", cut(1024, layers), few, default, &missing),
+            (
+                "layers with data",
+                cut(1024, layers),
+                megabytes,
+                default,
+                &missing,
+            ),
+            (
+                "tiles",
+                Cut {
+                    tile: [1; 2],
+                    components: 4,
+                    ..Cut::new(300, 200)
+                },
+                4,
+                300 * 200 * 4,
+                &too_large,
+            ),
+            (
+                "tiles without data",
+                Cut {
+                    tile: [1; 2],
+                    components: 4,
+                    ..Cut::new(300, 200)
+                },
+                3,
+                default,
+                &missing,
+            ),
+        ] {
+            // Miri takes minutes for the larger ones, and all allocate nothing.
+            if cfg!(miri) && (data_len > few || cut.tiles() > 1) {
+                continue;
+            }
+            let cut = Cut { data_len, ..cut };
+            let codestream = cut.codestream();
+            let (result, most) = decode(&cut, &codestream, max_frame_len);
+            let error = result.unwrap_err();
+            assert!(refused(&error), "{name}: {error}");
+            assert!(
+                most <= 10 * codestream.len() + MIB,
+                "{name}: {most} bytes in use"
+            );
+        }
+    }
+
+    /// A tile can cut its part of the image otherwise than the main header says.
+    // Covers: REQ-CODEC-0004
+    #[test]
+    fn what_the_header_of_a_tile_says_counts() {
+        use super::common::jpeg2000::tile_part;
+        let _turn = one_at_a_time();
+        let cut = Cut::new(2048, 2048);
+        let blocks = Coding { block: 0, ..PLAIN };
+        for own in [blocks.segment(), blocks.of_component(0)] {
+            let main = cut.main_header();
+            let codestream = [&main[..], &tile_part(0, (0, 1), &own, &[0]), &[0xFF, 0xD9]].concat();
+            let (result, most) = decode(&cut, &codestream, frame_len(&cut));
+            let error = result.unwrap_err();
+            assert!(matches!(error, CodecError::FrameTooLarge { .. }), "{error}");
+            assert!(most <= MIB, "{most} bytes in use");
+        }
+        if !cfg!(miri) {
+            let (result, _) = decode(&cut, &cut.codestream(), frame_len(&cut));
+            result.unwrap();
+        }
+    }
 }

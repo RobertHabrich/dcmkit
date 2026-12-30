@@ -650,9 +650,9 @@ fn a_compressed_target_needs_pixel_data_and_an_encoder() {
 // Covers: REQ-CODEC-0011
 #[test]
 fn a_source_without_a_decoder_is_refused() {
-    let jpeg2000 = compressed(uids::JPEG2000);
+    let other = compressed(uids::JPEG2000MC);
     let set = with_fragments(image(GRAY, 1, vec![]), vec![vec![1; 8]]);
-    let error = refused(set, jpeg2000, EXPLICIT);
+    let error = refused(set, other, EXPLICIT);
     let ImageTranscodeError::Image { source, .. } = error else {
         panic!("{error}");
     };

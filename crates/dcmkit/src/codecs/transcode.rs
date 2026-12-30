@@ -93,7 +93,8 @@ use view::{PixelData, view};
 /// of the frames it decodes ([`Decoded::with_loss`](crate::codecs::Decoded::with_loss)), which is how a
 /// source in JPEG-LS with a parameter NEAR above 0 is caught; the method is that of the first frame
 /// that has one, and one frame is enough. Frames that are not decoded, since the transfer syntax stays
-/// the same, are not looked at.
+/// the same, are not looked at. A source in JPEG 2000, which can be without a loss and whose decoder
+/// reports none, is left as it is.
 ///
 /// A multi-frame image with functional groups has attributes for the derivation of each frame, such as
 /// Frame Type (0008,9007) and Derivation Image Sequence (0008,9124). They stay as they are.

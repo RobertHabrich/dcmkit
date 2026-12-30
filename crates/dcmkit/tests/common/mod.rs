@@ -1,5 +1,8 @@
 //! What the test binaries of the library share.
 
+#[cfg(feature = "jpeg2000")]
+pub(crate) mod jpeg2000;
+
 use dcmkit::core::{Tag, Vr};
 use dcmkit::encoding::TransferSyntax;
 
