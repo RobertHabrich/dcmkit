@@ -10,7 +10,7 @@ use crate::codecs::native::clear_unused_bits;
 use crate::codecs::start::STARTS;
 use crate::codecs::{
     CodecError, Compression, Decoder, EncapsulatedUncompressed, Encoder, JpegBaselineEncoder,
-    JpegDecoder, JpegLosslessEncoder, JpegLsDecoder, PixelDescription, RleLossless,
+    JpegDecoder, JpegLosslessEncoder, JpegLsDecoder, JpegLsEncoder, PixelDescription, RleLossless,
 };
 use crate::dictionary::uids;
 
@@ -27,7 +27,7 @@ use crate::dictionary::uids;
 /// | JPEG Extended (Process 2 and 4), `1.2.840.10008.1.2.4.51` | [`JpegDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG Lossless (Process 14), `1.2.840.10008.1.2.4.57` | [`JpegDecoder`] | [`JpegLosslessEncoder`], with selection value 1 | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG Lossless SV1 (Process 14, Selection Value 1), `1.2.840.10008.1.2.4.70` | [`JpegDecoder`] | [`JpegLosslessEncoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
-/// | JPEG-LS Lossless, `1.2.840.10008.1.2.4.80` | [`JpegLsDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG-LS Lossless, `1.2.840.10008.1.2.4.80` | [`JpegLsDecoder`] | [`JpegLsEncoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG-LS Near-Lossless, `1.2.840.10008.1.2.4.81` | [`JpegLsDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG 2000 Lossless Only, `1.2.840.10008.1.2.4.90` | none | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
 /// | JPEG 2000, `1.2.840.10008.1.2.4.91` | none | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
@@ -134,6 +134,7 @@ impl CodecRegistry {
             .with_decoder(uids::JPEG_LOSSLESS_SV1, JpegDecoder::new())
             .with_encoder(uids::JPEG_LOSSLESS_SV1, JpegLosslessEncoder::new())
             .with_decoder(uids::JPEGLS_LOSSLESS, JpegLsDecoder::new())
+            .with_encoder(uids::JPEGLS_LOSSLESS, JpegLsEncoder::new())
             .with_decoder(uids::JPEGLS_NEAR_LOSSLESS, JpegLsDecoder::new())
     }
 

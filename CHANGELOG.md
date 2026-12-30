@@ -170,6 +170,12 @@ Each release names the edition of the DICOM standard its tables are generated fr
   table is made for each frame. Any other frame, such as a frame of 1 bit stored or of signed color
   samples, is a `CodecError::Unsupported` with a `JpegError`, the new `Precision` where it is the
   samples that do not fit (#691).
+- **codecs:** JPEG-LS Lossless (1.2.840.10008.1.2.4.80) is encoded, by `JpegLsEncoder`, which every
+  `CodecRegistry` has for it, so `Transcoder`, `dcmkit conv` and `dcmkit store --transfer-syntaxes`
+  write it too. It takes the frames that `JpegLosslessEncoder` takes, gives every sample back, and
+  mostly makes a shorter codestream. A color frame is in one line-interleaved scan. Any other frame is a
+  `CodecError::Unsupported` with a `JpegLsError`, the new `Precision` where it is the samples that do not
+  fit, and the new `NotPermitted` where it is the Photometric Interpretation (#694).
 - **codecs:** `to_rgb` converts the bytes of a `YBR_FULL` or `YBR_FULL_422` frame, native or decoded,
   to RGB, color-by-pixel, by the equations of PS3.3 §C.7.6.3.1.2, for up to 16 bits a sample. It
   returns the `PixelDescription` of the result with it, and an `RGB` frame as it is, without a copy.
@@ -201,9 +207,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
   written only once the picture is complete (#706).
 - **codecs:** `Transcoder` converts a file (`transcode`, or `transcode_from` with a source for values
   left unread) or a data set (`transcode_dataset`) from any transfer syntax the library decodes to any
-  it writes: the uncompressed ones, RLE Lossless, JPEG Lossless and JPEG Baseline, or that of your own
-  `Encoder`. The attributes that describe the pixel data are written to match, and every other element
-  stays. A lossless result keeps the SOP Instance UID. A lossy one is a new instance: it has a new
+  it writes: the uncompressed ones, RLE Lossless, JPEG Lossless, JPEG-LS Lossless and JPEG Baseline, or
+  that of your own `Encoder`. The attributes that describe the pixel data are written to match, and
+  every other element stays. A lossless result keeps the SOP Instance UID. A lossy one is a new instance: it has a new
   UID, unless `LossyUid` says otherwise, `DERIVED` in Image Type, Lossy Image Compression 01 with the
   method and ratio appended, a Derivation Description, and the original in Source Image Sequence. To
   the transfer syntax it has, an image goes as it is. Compressed images in items are made native. An

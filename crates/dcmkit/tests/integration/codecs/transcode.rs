@@ -17,8 +17,8 @@ use dcmkit::parser::{
 };
 
 use super::transcoded_images::{
-    BASELINE, EXPLICIT, GRAY, GRAY12, IMPLICIT, LOSSLESS, LOSSLESS_SV1, Layout, RLE, UNCOMPRESSED,
-    compressed, describe, file, image, number, samples, text, with_fragments,
+    BASELINE, EXPLICIT, GRAY, GRAY12, IMPLICIT, LOSSLESS, LOSSLESS_SV1, LS_LOSSLESS, Layout, RLE,
+    UNCOMPRESSED, compressed, describe, file, image, number, samples, text, with_fragments,
 };
 
 /// `dataset`, read from `from`, converted and read again, with what was reported.
@@ -146,6 +146,7 @@ fn a_file_left_unread_gives_what_one_in_memory_gives() {
         TransferSyntax::ExplicitVrBigEndian,
         RLE,
         LOSSLESS_SV1,
+        LS_LOSSLESS,
     ];
     for from in syntaxes {
         let bytes = transcoder.transcode(&file(EXPLICIT, set.clone()), from);
@@ -323,7 +324,7 @@ fn shared_chrominance_is_repeated_where_the_target_has_none() {
     };
     let native = image(layout, 2, (1..=16).collect());
     let expected = samples(&file(EXPLICIT, native.clone()));
-    for to in [RLE, LOSSLESS] {
+    for to in [RLE, LOSSLESS, LS_LOSSLESS] {
         let (result, issues) = converted(native.clone(), EXPLICIT, to);
         assert_eq!(issues, [TranscodeIssue::ChrominanceRepeated]);
         let interpretation = tags::PHOTOMETRIC_INTERPRETATION;

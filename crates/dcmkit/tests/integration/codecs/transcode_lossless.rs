@@ -12,8 +12,8 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 
 use super::transcoded_images::{
-    EXPLICIT, IMPLICIT, LOSSLESS, LOSSLESS_SV1, Layout, RLE, UNCOMPRESSED, describe, descriptions,
-    file, image, samples,
+    EXPLICIT, IMPLICIT, LOSSLESS, LOSSLESS_SV1, LS_LOSSLESS, Layout, RLE, UNCOMPRESSED, describe,
+    descriptions, file, image, samples,
 };
 
 fn layouts() -> impl Strategy<Value = Layout> {
@@ -64,7 +64,8 @@ fn layouts() -> impl Strategy<Value = Layout> {
         )
 }
 
-/// Whether the target can hold an image as `layout` has it: PS3.5 Tables 8.2.1-2 and 8.2.2-1, §A.4.11.
+/// Whether the target can hold an image as `layout` has it: PS3.5 Tables 8.2.1-2, 8.2.2-1 and
+/// 8.2.3-1, §A.4.11.
 fn holds(target: TransferSyntax, layout: Layout) -> bool {
     match target {
         RLE => {
@@ -102,7 +103,7 @@ proptest! {
             Just(TransferSyntax::ExplicitVrBigEndian),
             Just(TransferSyntax::DeflatedExplicitVrLittleEndian),
         ],
-        target in prop_oneof![Just(RLE), Just(LOSSLESS), Just(LOSSLESS_SV1), Just(UNCOMPRESSED)],
+        target in prop_oneof![Just(RLE), Just(LOSSLESS), Just(LOSSLESS_SV1), Just(LS_LOSSLESS), Just(UNCOMPRESSED)],
     ) {
         let samples_stored = if layout.interpretation == "YBR_FULL_422" { 2 } else { layout.samples };
         let bits = usize::from(layout.rows) * usize::from(layout.columns)
@@ -164,7 +165,8 @@ proptest! {
         }
 
         // And from one compressed transfer syntax to another.
-        if let Ok(other) = transcoder.transcode(&encoded, LOSSLESS) {
+        let other = if target == LOSSLESS { LS_LOSSLESS } else { LOSSLESS };
+        if let Ok(other) = transcoder.transcode(&encoded, other) {
             let other = read_file(&other.bytes).unwrap();
             prop_assert_eq!(samples(&other), samples(&native));
             for (.., interpretation, _, _) in &mut expected {
@@ -174,7 +176,7 @@ proptest! {
             }
             prop_assert_eq!(descriptions(&other), expected);
         } else {
-            prop_assert!(!holds(LOSSLESS, layout));
+            prop_assert!(!holds(other, layout));
         }
     }
 
@@ -183,8 +185,8 @@ proptest! {
     #[test]
     fn a_damaged_file_does_no_harm(
         damage in vec((any::<prop::sample::Index>(), any::<u8>()), 1..6),
-        source in prop_oneof![Just(RLE), Just(LOSSLESS_SV1), Just(EXPLICIT)],
-        target in prop_oneof![Just(RLE), Just(LOSSLESS_SV1), Just(EXPLICIT), Just(IMPLICIT)],
+        source in prop_oneof![Just(RLE), Just(LOSSLESS_SV1), Just(LS_LOSSLESS), Just(EXPLICIT)],
+        target in prop_oneof![Just(RLE), Just(LOSSLESS_SV1), Just(LS_LOSSLESS), Just(EXPLICIT), Just(IMPLICIT)],
     ) {
         let layout = Layout { rows: 4, columns: 4, ..super::transcoded_images::GRAY12 };
         let mut set = image(layout, 2, (0..64).collect());
