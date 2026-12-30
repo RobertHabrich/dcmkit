@@ -54,8 +54,32 @@ pub struct Syntax {
     pub dcmtk: Option<DcmtkTool>,
     /// Whether GDCM decodes it.
     pub gdcm: bool,
+    /// Whether pydicom decodes it, with the decoders it has of its own and the packages that
+    /// `corpus/interop-requirements.txt` pins: RLE Lossless (`pydicom_decode.py`, #700). Its JPEG
+    /// decoders are plugins, of Pillow, pylibjpeg and GDCM; only GDCM is installed, and that is the
+    /// other peer. Used by the comparison of what the library encodes (`transcode_peers`).
+    pub pydicom: bool,
     /// Whether the syntax is lossless, so that its tolerance is (0, 0) (`manifest` checks it).
     pub lossless: bool,
+}
+
+impl Syntax {
+    /// DCMTK's decoder of what the library encodes: the row's tool, but `DCMDJPEG_OURS` (`+cn` alone)
+    /// where its arguments have `+wc`. That option has `dcmdjpeg` read 16 bits that some encoders write
+    /// after the code for a difference of 32768 in a lossless codestream; T.81 §H.1.2.2 has none, the
+    /// library's encoder writes none, and with the option DCMTK decodes a 16-bit image of it wrongly
+    /// (`transcode_peers`).
+    pub fn dcmtk_of_ours(&self) -> Option<&DcmtkTool> {
+        match &self.dcmtk {
+            Some(tool) if tool.args.contains(&"+wc") => Some(&DCMDJPEG_OURS),
+            other => other.as_ref(),
+        }
+    }
+
+    /// The keyword of the transfer syntax, by which the manifest states its tolerance.
+    pub fn keyword(&self) -> Option<&'static str> {
+        dcmkit::dictionary::uid(self.uid).map(|entry| entry.keyword)
+    }
 }
 
 /// A DCMTK program that decodes a file: `<program> <args> <input> <output>`, found beside `dcmdump`.
@@ -77,13 +101,18 @@ pub const SYNTAXES: &[Syntax] = &[
             args: &[],
         }),
         gdcm: true,
+        pydicom: true,
         lossless: true,
     },
-    // PS3.5 Annex A.4: DCMTK has no tool for it.
+    // PS3.5 Annex A.4.11. None of the peers decodes it, as each was tried on an image the library
+    // encoded (#700): DCMTK 3.7.0's dcmdjpeg, dcmdrle and dcmdjpls say the input transfer syntax is not
+    // supported, GDCM 3.2.6 "cannot read the file as an image", and pydicom 3.0.2 has "no pixel data
+    // decoders implemented" for it. `transcode_peers` lists the pairs.
     Syntax {
         uid: uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
         dcmtk: None,
-        gdcm: true,
+        gdcm: false,
+        pydicom: false,
         lossless: true,
     },
     // PS3.5 Annex A.4.1.
@@ -91,12 +120,14 @@ pub const SYNTAXES: &[Syntax] = &[
         uid: uids::JPEG_LOSSLESS,
         dcmtk: Some(DCMDJPEG_LOSSLESS),
         gdcm: true,
+        pydicom: false,
         lossless: true,
     },
     Syntax {
         uid: uids::JPEG_LOSSLESS_SV1,
         dcmtk: Some(DCMDJPEG_LOSSLESS),
         gdcm: true,
+        pydicom: false,
         lossless: true,
     },
     // PS3.5 Annex A.4.1 too.
@@ -104,12 +135,14 @@ pub const SYNTAXES: &[Syntax] = &[
         uid: uids::JPEG_BASELINE8_BIT,
         dcmtk: Some(DCMDJPEG_DCT),
         gdcm: true,
+        pydicom: false,
         lossless: false,
     },
     Syntax {
         uid: uids::JPEG_EXTENDED12_BIT,
         dcmtk: Some(DCMDJPEG_DCT),
         gdcm: true,
+        pydicom: false,
         lossless: false,
     },
 ];
@@ -117,6 +150,13 @@ pub const SYNTAXES: &[Syntax] = &[
 /// DCMTK's decoder of JPEG for the DCT processes: no colour conversion. Its default for the
 /// chrominance of fewer samples than there are pixels is interpolation, as the library does it.
 pub const DCMDJPEG_DCT: DcmtkTool = DcmtkTool {
+    program: "dcmdjpeg",
+    args: &["+cn"],
+};
+
+/// DCMTK's decoder of JPEG for what the library encodes, any process: no colour conversion, and none
+/// of the options for other encoders' faults (`Syntax::dcmtk_of_ours`).
+pub const DCMDJPEG_OURS: DcmtkTool = DcmtkTool {
     program: "dcmdjpeg",
     args: &["+cn"],
 };
@@ -372,8 +412,20 @@ impl Stats {
         self.max_abs <= tolerance.max_abs && self.mse() <= tolerance.mse
     }
 
-    fn exact(&self) -> bool {
+    /// Whether no sample differs.
+    pub fn exact(&self) -> bool {
         self.max_abs == 0
+    }
+
+    /// Adds the differences of the samples `ours` from those of `theirs`, which are as many, as the
+    /// numbers they are: the bits of a cell that are not the sample do not count (PS3.5 §8.1.1).
+    pub fn add_numbers(&mut self, ours: &[i64], theirs: &[i64]) {
+        self.samples += ours.len() as u64;
+        for (a, b) in ours.iter().zip(theirs) {
+            let difference = a.abs_diff(*b);
+            self.max_abs = self.max_abs.max(difference);
+            self.sum_squares += u128::from(difference) * u128::from(difference);
+        }
     }
 
     /// Adds the differences of one more frame.
@@ -423,7 +475,7 @@ pub enum Found {
 
 impl Found {
     /// The classification of `stats` against `tolerance`.
-    fn of(stats: Stats, tolerance: &Tolerance) -> Self {
+    pub fn of(stats: Stats, tolerance: &Tolerance) -> Self {
         if stats.within(tolerance) {
             Self::Within(stats)
         } else {
@@ -784,8 +836,23 @@ pub fn via_dcmtk(
     ours: &[Frame],
     tolerance: &Tolerance,
 ) -> Found {
+    match dcmtk_output(dcmtk, tool, path, stem) {
+        Ok(bytes) => dcmtk_frames(&bytes, ours, tolerance),
+        Err(found) => found,
+    }
+}
+
+/// The Explicit VR Little Endian file that DCMTK's `tool` writes of `path`, the file removed once read.
+/// What is not that is [`Found::Refused`] if the program fails, and [`Found::Layout`] if it cannot be
+/// run or its output cannot be read.
+pub fn dcmtk_output(
+    dcmtk: &Dcmtk,
+    tool: &DcmtkTool,
+    path: &Path,
+    stem: &str,
+) -> Result<Vec<u8>, Found> {
     if let Err(error) = std::fs::create_dir_all(&dcmtk.work) {
-        return Found::Layout(format!("{}: {error}", dcmtk.work.display()));
+        return Err(Found::Layout(format!("{}: {error}", dcmtk.work.display())));
     }
     let output = dcmtk.work.join(format!("{stem}-dcmtk.dcm"));
     let program = interop::beside_dcmdump(&dcmtk.dcmdump, tool.program);
@@ -795,17 +862,15 @@ pub fn via_dcmtk(
         .arg(&output)
         .output();
     let found = match ran {
-        Err(error) => Found::Layout(format!("cannot run {program}: {error}")),
-        Ok(ran) if !ran.status.success() => Found::Refused(why(&ran.stderr, &ran.status)),
-        Ok(_) => match std::fs::read(&output) {
-            Err(error) => Found::Layout(format!("{}: {error}", output.display())),
-            Ok(bytes) => dcmtk_frames(&bytes, ours, tolerance),
-        },
+        Err(error) => Err(Found::Layout(format!("cannot run {program}: {error}"))),
+        Ok(ran) if !ran.status.success() => Err(Found::Refused(why(&ran.stderr, &ran.status))),
+        Ok(_) => std::fs::read(&output)
+            .map_err(|error| Found::Layout(format!("{}: {error}", output.display()))),
     };
     if let Err(error) = std::fs::remove_file(&output)
         && error.kind() != ErrorKind::NotFound
     {
-        return Found::Layout(format!("{}: {error}", output.display()));
+        return Err(Found::Layout(format!("{}: {error}", output.display())));
     }
     found
 }
@@ -841,33 +906,57 @@ pub fn via_gdcm(
     ours: &[Frame],
     tolerance: &Tolerance,
 ) -> Found {
-    if let Err(error) = std::fs::create_dir_all(&gdcm.work) {
-        return Found::Layout(format!("{}: {error}", gdcm.work.display()));
+    match gdcm_output(gdcm, path, stem) {
+        Ok((line, bytes)) => gdcm_frames(&line, &bytes, ours, tolerance),
+        Err(found) => found,
     }
-    let output = gdcm.work.join(format!("{stem}-gdcm.raw"));
-    let ran = Command::new(&gdcm.python)
+}
+
+/// What `gdcm_decode.py` made of `path`: the line it printed, and the bytes it wrote, which are
+/// removed once read. What is not that is [`Found::Refused`] if GDCM fails, and [`Found::Layout`] if
+/// the script cannot be run or its output cannot be read.
+pub fn gdcm_output(gdcm: &Gdcm, path: &Path, stem: &str) -> Result<(String, Vec<u8>), Found> {
+    run_script(
+        &gdcm.python,
+        &gdcm.script,
+        &gdcm.work,
+        path,
+        &format!("{stem}-gdcm.raw"),
+    )
+}
+
+/// Runs `python -I script path output` with `output` in `work`, as `gdcm_decode.py` and
+/// `pydicom_decode.py` are: the line the script printed and the bytes it wrote, which are removed once
+/// read.
+pub fn run_script(
+    python: &str,
+    script: &Path,
+    work: &Path,
+    path: &Path,
+    name: &str,
+) -> Result<(String, Vec<u8>), Found> {
+    if let Err(error) = std::fs::create_dir_all(work) {
+        return Err(Found::Layout(format!("{}: {error}", work.display())));
+    }
+    let output = work.join(name);
+    let ran = Command::new(python)
         .arg("-I")
-        .arg(&gdcm.script)
+        .arg(script)
         .arg(path)
         .arg(&output)
         .output();
     let found = match ran {
-        Err(error) => Found::Layout(format!("cannot run {}: {error}", gdcm.python)),
-        Ok(ran) if !ran.status.success() => Found::Refused(why(&ran.stderr, &ran.status)),
+        Err(error) => Err(Found::Layout(format!("cannot run {python}: {error}"))),
+        Ok(ran) if !ran.status.success() => Err(Found::Refused(why(&ran.stderr, &ran.status))),
         Ok(ran) => match std::fs::read(&output) {
-            Err(error) => Found::Layout(format!("{}: {error}", output.display())),
-            Ok(bytes) => gdcm_frames(
-                &String::from_utf8_lossy(&ran.stdout),
-                &bytes,
-                ours,
-                tolerance,
-            ),
+            Err(error) => Err(Found::Layout(format!("{}: {error}", output.display()))),
+            Ok(bytes) => Ok((String::from_utf8_lossy(&ran.stdout).into_owned(), bytes)),
         },
     };
     if let Err(error) = std::fs::remove_file(&output)
         && error.kind() != ErrorKind::NotFound
     {
-        return Found::Layout(format!("{}: {error}", output.display()));
+        return Err(Found::Layout(format!("{}: {error}", output.display())));
     }
     found
 }

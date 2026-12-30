@@ -45,9 +45,11 @@
 //!   quantization permits, and under `--interop` within the tolerance of what DCMTK's `dcmdjpeg` and
 //!   GDCM decode (REQ-CODEC-0006; see `encoded`). The images JPEG Lossless can hold are encoded as
 //!   well, and must come back exactly, also from DCMTK and GDCM.
-//!   Every file is also transcoded to RLE Lossless, JPEG Lossless and JPEG Baseline and back, whatever
+//!   Every file is also transcoded to each transfer syntax the library encodes and back, whatever
 //!   it is in, all its frames, and must keep its samples, or say that it lost some, and every other
-//!   element, or be refused for the reason expected of it (REQ-CODEC-0011; see `transcode_image`).
+//!   element, or be refused for the reason expected of it (REQ-CODEC-0011; see `transcode_image`);
+//!   under `--interop` DCMTK, GDCM and pydicom decode each result, where they have a decoder, to the
+//!   same samples, within the tolerance for a lossy one (see `transcode_peers`).
 //!   Every multi-frame image in a transfer syntax whose codestreams the library knows by their start
 //!   is cut into several fragments per frame without an offset table, and must give its compressed
 //!   frames back (REQ-CODEC-0004; see `refragment`), from which DCMTK's `dcmdjpeg` and `dcmdjpls`
@@ -118,6 +120,7 @@ mod render;
 mod roundtrip;
 mod transcode;
 mod transcode_image;
+mod transcode_peers;
 mod validate;
 
 use check::Outcome;
@@ -429,6 +432,12 @@ fn main() -> ExitCode {
                     ),
                     peers: pixel_parity::Peers::find(&tools, &root),
                     encoded_peers: encoded::Peers::find(&tools, &root, &manifest.decoded_tolerance),
+                    transcode_peers: transcode_peers::Peers::find(
+                        &tools,
+                        &root,
+                        &transcode_image::TARGETS.map(|(_, uid)| uid),
+                        &manifest.decoded_tolerance,
+                    ),
                     refragment_peers: refragment::Peers::find(&tools, &root),
                     tolerances: manifest.decoded_tolerance.clone(),
                     expected: manifest.decoded.clone(),
@@ -557,6 +566,8 @@ struct Interop {
     peers: Result<pixel_parity::Peers, String>,
     /// What decodes the images encoded (`encoded`), as far as it is there.
     encoded_peers: encoded::Peers,
+    /// What decodes the results of transcoding the images (`transcode_peers`), as far as it is there.
+    transcode_peers: transcode_peers::Peers,
     /// What reads the images cut into more fragments (`refragment`), or what is missing.
     refragment_peers: Result<refragment::Peers, String>,
     /// `[decoded_tolerance]` of the manifest.
@@ -826,7 +837,11 @@ pub fn check_entry(
     if let Outcome::Parsed(file) = &outcome
         && checks.has("transcode-images")
     {
-        let findings = transcode_image::run(file);
+        let peers = options.interop.as_ref().map(|interop| {
+            let stem = &entry.sha256[..entry.sha256.len().min(16)];
+            (&interop.transcode_peers, stem)
+        });
+        let findings = transcode_image::run(file, peers);
         state.transcoded_images.count(&findings);
         if options.report {
             lines.push(format!("IMAGES\t{}\t{}", entry.id, findings.describe()));
@@ -1037,6 +1052,22 @@ fn test(
                 ));
             } else {
                 println!("encoded frames: a peer is skipped, as {missing}");
+            }
+        }
+    }
+    if checks.has("transcode-images")
+        && let Some(interop) = &options.interop
+    {
+        for missing in interop.transcode_peers.missing() {
+            if std::env::var_os("CI").is_some() {
+                failures.push((
+                    "transcoded images".into(),
+                    vec![format!(
+                        "the reference decoders are required here: {missing}"
+                    )],
+                ));
+            } else {
+                println!("transcoded images: a peer is skipped, as {missing}");
             }
         }
     }

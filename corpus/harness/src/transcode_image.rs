@@ -1,9 +1,10 @@
 //! Every image of the corpus taken to the transfer syntaxes the library encodes and back
 //! (REQ-CODEC-0011, #699).
 //!
-//! Every file that parses is transcoded with `dcmkit::codecs::Transcoder` to RLE Lossless, JPEG
-//! Lossless (`.57` and `.70`) and JPEG Baseline, from whatever transfer syntax it is in, and the result
-//! to Explicit VR Little Endian, all frames of it. A file is compared as what it is in Explicit VR
+//! Every file that parses is transcoded with `dcmkit::codecs::Transcoder` to each transfer syntax that
+//! the library has an encoder for ([`TARGETS`]: Encapsulated Uncompressed, RLE Lossless, JPEG Lossless
+//! `.57` and `.70`, and JPEG Baseline), from whatever transfer syntax it is in, and the result to
+//! Explicit VR Little Endian, all frames of it. A file is compared as what it is in Explicit VR
 //! Little Endian: an uncompressed one is taken there by the parser's transcoding, which is checked by
 //! itself (`transcode`).
 //!
@@ -21,11 +22,14 @@
 //!   the SOP Instance UID is another, in the File Meta Information too, and the last item of Source Image
 //!   Sequence names the one before;
 //! - every other element is as it was, at any depth, but for a data-set Group Length, and for compressed
-//!   images in items, which are native, with the samples and the description they had.
+//!   images in items, which are native, with the samples and the description they had;
+//! - under `--interop`, DCMTK, GDCM and pydicom decode the result where they have a decoder for its
+//!   transfer syntax, and what they decode is the samples of the source (the library's decoding of the
+//!   result, within the tolerance of the manifest, for JPEG Baseline): see `transcode_peers`.
 //!
 //! Where there is no result, the reason has to be the one expected of the file, which is worked out here:
 //! no Pixel Data, one run of bytes in place of fragments, a Media Storage Directory, a frame that cannot be had, or one that the target cannot
-//! hold by PS3.5 Tables 8.2.1-1, 8.2.1-2 and 8.2.2-1. Each is counted.
+//! hold by PS3.5 Tables 8.2.1-1, 8.2.1-2 and 8.2.2-1 (or §8.2, Annex A.4.11). Each is counted.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -41,15 +45,29 @@ use dcmkit::encoding::TransferSyntax;
 use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta, Value};
 use dcmkit::parser::{TranscodeError, WriteError, WriteOptions, read_file, transcode};
 
+use crate::transcode_peers::{self, Peers, Readings};
+
 const NATIVE: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 
-/// What the images are taken to.
-const TARGETS: [(&str, &str); 4] = [
+/// What the images are taken to: the name and the UID of each transfer syntax the library encodes,
+/// but for the one it writes as it reads (`target`). A test asserts that the default registry has an
+/// encoder for no other, so that one added there fails until its row is here; the peers that decode it
+/// are in `pixel_parity::SYNTAXES` (`transcode_peers`).
+pub const TARGETS: [(&str, &str); 5] = [
+    (
+        "Encapsulated Uncompressed",
+        uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
+    ),
     ("RLE Lossless", uids::RLE_LOSSLESS),
     ("JPEG Lossless", uids::JPEG_LOSSLESS),
     ("JPEG Lossless SV1", uids::JPEG_LOSSLESS_SV1),
     ("JPEG Baseline", uids::JPEG_BASELINE8_BIT),
 ];
+
+/// The target at `index` of [`TARGETS`]: its name and UID.
+pub fn target(index: usize) -> Option<(&'static str, &'static str)> {
+    TARGETS.get(index).copied()
+}
 
 /// The attributes that describe the pixel data, which can change with its encoding.
 const DESCRIPTION: [Tag; 15] = [
@@ -172,6 +190,8 @@ pub struct Findings {
     icons: usize,
     /// The files without a SOP UID, which got one.
     without_uid: usize,
+    /// What DCMTK, GDCM and pydicom made of the results (`transcode_peers`), under `--interop`.
+    readings: Readings,
     pub problems: Vec<String>,
 }
 
@@ -193,10 +213,11 @@ impl Findings {
         }
         self.icons += other.icons;
         self.without_uid += other.without_uid;
+        self.readings.count(&other.readings);
     }
 
     fn lines(&self) -> impl Iterator<Item = String> {
-        self.trips.iter().map(|(target, trips)| {
+        self.trips.iter().flat_map(|(target, trips)| {
             let refused: Vec<String> = trips
                 .refused
                 .iter()
@@ -207,7 +228,7 @@ impl Findings {
             } else {
                 refused.join(", ")
             };
-            format!(
+            let line = format!(
                 "{}: {} image(s), {} frame(s), there and back; {} with corrected attributes, {} with \
                  repeated chrominance, {} with bits dropped that mean nothing, {} with a loss now \
                  stated; {} more without samples to compare; refused as expected: {refused}",
@@ -219,7 +240,10 @@ impl Findings {
                 trips.unused_bits,
                 trips.not_stated,
                 trips.without_samples,
-            )
+            );
+            // Decoded by the peers, each in a line of its own.
+            let peers = self.readings.lines(*target);
+            std::iter::once(line).chain(peers.into_iter().map(|line| format!("  decoded by {line}")))
         })
     }
 
@@ -251,6 +275,7 @@ impl Findings {
             .filter(|(target, _)| self.trips.get(target).is_none_or(|trips| trips.images == 0))
             .map(|(_, (name, _))| format!("no image was transcoded to {name}"))
             .collect();
+        missing.extend(self.readings.vacuous(&TARGETS));
         for (met, what) in [
             (self.icons, "compressed image in an item"),
             (all(|trips| trips.repeated), "native YBR_FULL_422 image"),
@@ -271,13 +296,16 @@ impl Findings {
 
 /// Transcodes `file`, and checks the results. One without SOP UIDs, as a bare data set can be, is
 /// refused, and is then given some.
-pub fn run(file: &DicomFile<'_>) -> Findings {
+///
+/// Under `--interop`, `peers` decode each result: DCMTK, GDCM and pydicom, as far as the table says they
+/// decode its transfer syntax. `stem` names the files they are given, different for each file.
+pub fn run(file: &DicomFile<'_>, peers: Option<(&Peers, &str)>) -> Findings {
     if refusal(file, None, "") != Some(Reason::NoSopUid) {
-        return trips(file);
+        return trips(file, peers);
     }
     let result = Transcoder::default().transcode(file, compressed(TARGETS[0].1));
     let refused = matches!(&result, Err(error) if Reason::of(error) == Some(Reason::NoSopUid));
-    let mut findings = trips(&with_uids(file));
+    let mut findings = trips(&with_uids(file), peers);
     findings.without_uid = 1;
     if !refused {
         let problem = "transcoded without a SOP UID, it is not refused for that";
@@ -307,8 +335,12 @@ fn with_uids<'a>(file: &DicomFile<'a>) -> DicomFile<'a> {
     file
 }
 
-fn trips(file: &DicomFile<'_>) -> Findings {
+fn trips(file: &DicomFile<'_>, peers: Option<(&Peers, &str)>) -> Findings {
     let mut findings = Findings::default();
+    let readers = peers.map(|(peers, _)| peers.present());
+    if let Some(readers) = &readers {
+        findings.readings.ask(readers);
+    }
     let Some(from) = file.meta.transfer_syntax() else {
         return findings;
     };
@@ -327,6 +359,7 @@ fn trips(file: &DicomFile<'_>) -> Findings {
     findings.icons = compressed_items(&file.dataset);
     let image = Image::of(&file.dataset, from);
     let transcoder = Transcoder::default().with_write_options(options);
+    let mut pending = Vec::new();
     for (target, (name, uid)) in TARGETS.into_iter().enumerate() {
         let to = compressed(uid);
         // The one it has is the same trip for any file, and has no codec in it.
@@ -376,17 +409,56 @@ fn trips(file: &DicomFile<'_>) -> Findings {
             image,
             to: uid,
         };
-        match trip.check(&result) {
-            Ok(()) if image.frames.iter().any(|frame| frame.samples.is_none()) => {
+        let there = match trip.check(&result) {
+            Ok(there) if image.frames.iter().any(|frame| frame.samples.is_none()) => {
                 trips.without_samples += 1;
+                drop(there);
+                continue;
             }
-            Ok(()) => {
+            Ok(there) => {
                 trips.images += 1;
                 trips.frames += image.frames.len();
+                there
             }
-            Err(why) => findings
-                .problems
-                .push(format!("transcoded to {name}: {why}")),
+            Err(why) => {
+                findings
+                    .problems
+                    .push(format!("transcoded to {name}: {why}"));
+                continue;
+            }
+        };
+        pending.push((target, result, there));
+    }
+    // The peers decode all the results of the file at once, each in a process of its own.
+    if let (Some((peers, stem)), Some(readers), Some(Ok(image))) = (peers, &readers, &image) {
+        let read = |(target, result, there): &(usize, Transcoded, Vec<Frame>)| {
+            let stem = format!("{stem}-{target}");
+            read(
+                peers,
+                readers,
+                (*target, result),
+                &stem,
+                (&image.frames, there),
+            )
+        };
+        let results: Vec<(Vec<String>, Readings)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = pending
+                .iter()
+                .map(|pending| scope.spawn(move || read(pending)))
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| {
+                    handle.join().unwrap_or_else(|_| {
+                        let why = "the comparison with the peers panicked".to_owned();
+                        (vec![why], Readings::default())
+                    })
+                })
+                .collect()
+        });
+        for (problems, readings) in results {
+            findings.problems.extend(problems);
+            findings.readings.count(&readings);
         }
     }
     findings
@@ -463,6 +535,13 @@ fn holds(uid: &str, description: &PixelDescription) -> bool {
                 || (gray && (bytes || allocated == 1))
                 || (bytes && !signed && (color || palette))
         }
+        // The frame as it is, but for those that native pixel data cannot have (PS3.5 Annex A.4.11, §8.2).
+        uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN => !matches!(
+            interpretation,
+            PhotometricInterpretation::YbrPartial420
+                | PhotometricInterpretation::YbrIct
+                | PhotometricInterpretation::YbrRct
+        ),
         // The samples are what counts, not their cells, which a codestream does not have.
         uids::JPEG_BASELINE8_BIT => stored == 8 && !signed && (gray || color),
         _ => bytes && (2..=16).contains(&stored) && (gray || (!signed && (color || palette))),
@@ -556,7 +635,8 @@ impl Trip<'_> {
         self.to == uids::JPEG_BASELINE8_BIT
     }
 
-    fn check(&self, result: &Transcoded) -> Result<(), String> {
+    /// Checks `result`, and gives the frames of it as the library decodes them.
+    fn check(&self, result: &Transcoded) -> Result<Vec<Frame>, String> {
         let encoded = read_file(&result.bytes).map_err(|error| format!("unreadable: {error}"))?;
         let there = self.decoded(&encoded)?;
         self.described(&encoded.dataset, &there)?;
@@ -596,7 +676,7 @@ impl Trip<'_> {
                 return Err(format!("taken back, {tag} is another"));
             }
         }
-        Ok(())
+        Ok(there)
     }
 
     /// Checks that `frames`, those of the result, are described as those of the source, but for what
@@ -613,11 +693,13 @@ impl Trip<'_> {
             if key(before) != key(now) || *now.photometric_interpretation() != interpretation {
                 return Err(format!("frame {index} was {before:?} and is {now:?}"));
             }
-            // RLE has the cells as they are; a JPEG codestream only the samples, which are then the low
-            // bits of the smallest cell for them.
+            // RLE and the encapsulated native frame have the cells as they are; a JPEG codestream only
+            // the samples, which are then the low bits of the smallest cell for them.
             let stored = now.bits_stored();
             let cell = match self.to {
-                uids::RLE_LOSSLESS => (before.bits_allocated(), before.high_bit()),
+                uids::RLE_LOSSLESS | uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN => {
+                    (before.bits_allocated(), before.high_bit())
+                }
                 _ => (if stored > 8 { 16 } else { 8 }, stored - 1),
             };
             let is_cell = (now.bits_allocated(), now.high_bit()) == cell;
@@ -812,10 +894,13 @@ fn declared_as(
 }
 
 /// The Photometric Interpretation of a decoded frame of `before` from the transfer syntax `uid`. No
-/// target can hold `YBR_FULL_422` with every sample, and JPEG Baseline has all color as YCbCr.
+/// target but the native one can hold `YBR_FULL_422` with every sample, and JPEG Baseline has all color as
+/// YCbCr.
 fn interpretation_in(uid: &str, before: &PhotometricInterpretation) -> PhotometricInterpretation {
     use PhotometricInterpretation::{Rgb, YbrFull, YbrFull422};
     match (uid, before) {
+        // A native frame in a fragment is held as it is, with its chrominance shared (PS3.5 Annex A.4.11).
+        (uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN, _) => before.clone(),
         (uids::JPEG_BASELINE8_BIT, Rgb) | (_, YbrFull422) => YbrFull,
         _ => before.clone(),
     }
@@ -885,4 +970,101 @@ fn same_but(
         }
     }
     Ok(())
+}
+
+/// Has the peers decode `result`, the result of `trips` to the target `target`, and compares what they
+/// decode with the samples of the source (`image`) if the transfer syntax is lossless, and else with those of
+/// `there`, which the library decodes from it. The problems, and what was compared.
+fn read(
+    peers: &Peers,
+    readers: &std::collections::BTreeSet<transcode_peers::Reader>,
+    (target, result): (usize, &Transcoded),
+    stem: &str,
+    (image, there): (&[Frame], &[Frame]),
+) -> (Vec<String>, Readings) {
+    let uid = TARGETS[target].1;
+    let mut readings = Readings::default();
+    let lossy = uid == uids::JPEG_BASELINE8_BIT;
+    let expected = if lossy { there } else { image };
+    let samples: Vec<&[i64]> = expected
+        .iter()
+        .filter_map(|frame| frame.samples.as_deref())
+        .collect();
+    let descriptions: Vec<PixelDescription> = there
+        .iter()
+        .map(|frame| frame.description.clone())
+        .collect();
+    let Some(description) = descriptions.first() else {
+        return (Vec::new(), readings);
+    };
+    if samples.len() != descriptions.len() {
+        return (Vec::new(), readings);
+    }
+    let output = transcode_peers::Output {
+        uid,
+        stem,
+        bytes: &result.bytes,
+        descriptions: &descriptions,
+        expected: &samples,
+    };
+    let mut problems = Vec::new();
+    for (reader, found) in transcode_peers::read(peers, &output, readers) {
+        let counted = readings.record(target, reader, &found, (samples.len(), description));
+        problems.extend(counted);
+    }
+    (problems, readings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An 8-bit grayscale frame of 2 by 2, which every encoder holds.
+    fn frame() -> PixelDescription {
+        let mut image = Dataset::new();
+        for (tag, value) in [
+            (tags::SAMPLES_PER_PIXEL, 1),
+            (tags::ROWS, 2),
+            (tags::COLUMNS, 2),
+            (tags::BITS_ALLOCATED, 8),
+            (tags::BITS_STORED, 8),
+            (tags::HIGH_BIT, 7),
+            (tags::PIXEL_REPRESENTATION, 0),
+        ] {
+            image.set_u16s(tag, &[value]).expect("US");
+        }
+        image
+            .set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")
+            .expect("CS");
+        PixelDescription::of(&image).expect("describes")
+    }
+
+    // Covers: REQ-CODEC-0011
+    #[test]
+    fn every_encoder_of_the_library_is_a_target_with_its_peers_named() {
+        let codecs = CodecRegistry::new();
+        let description = frame();
+        let mut encoders = Vec::new();
+        for entry in dcmkit::dictionary::transfer_syntaxes() {
+            let encoded = codecs.encode(entry.value, &[0, 1, 2, 3], &description);
+            if !matches!(encoded, Err(CodecError::NoEncoder { .. })) {
+                encoders.push(entry.value);
+            }
+        }
+        assert!(!encoders.is_empty(), "the registry has encoders");
+        for uid in &encoders {
+            assert!(
+                TARGETS.iter().any(|(_, target)| target == uid),
+                "the library encodes {uid}: add a row to TARGETS (corpus/harness/src/transcode_image.rs) \
+                 and one to SYNTAXES (pixel_parity.rs) with the peers that decode it"
+            );
+        }
+        for (name, uid) in TARGETS {
+            assert!(encoders.contains(&uid), "{name} is no longer encoded");
+            assert!(
+                transcode_peers::syntax(uid).is_some(),
+                "{name} has no row in pixel_parity::SYNTAXES"
+            );
+        }
+    }
 }
