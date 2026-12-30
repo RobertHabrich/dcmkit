@@ -1589,8 +1589,14 @@ fn an_instance_that_cannot_be_transcoded_is_not_sent_for_a_reason_of_its_own() {
     let secondary_capture = uids::SECONDARY_CAPTURE_IMAGE_STORAGE;
     let native = image_file(&dir, 1, 8);
     let foreign = dir.join("2.dcm");
-    let jpeg2000 = part10(secondary_capture, &instance_uid(2), uids::JPEG2000, &[0; 8]);
-    fs::write(&foreign, jpeg2000).expect("writes the file");
+    // JPEG 2000 Part 2, which has no decoder.
+    let undecodable = part10(
+        secondary_capture,
+        &instance_uid(2),
+        uids::JPEG2000MC,
+        &[0; 8],
+    );
+    fs::write(&foreign, undecodable).expect("writes the file");
     let sixteen = image_file(&dir, 3, 16);
     let received = dir.join("received");
     let listen = Listen::start(&[
@@ -1615,7 +1621,7 @@ fn an_instance_that_cannot_be_transcoded_is_not_sent_for_a_reason_of_its_own() {
             &foreign,
             &["--transfer-syntaxes=JPEGBaseline8Bit"],
             "not-decodable",
-            uids::JPEG2000,
+            uids::JPEG2000MC,
         ),
         (
             &sixteen,
