@@ -7,6 +7,16 @@ use crate::codecs::jpeg_ls::parameters::Coding;
 /// sign.
 pub(super) const REGULAR: usize = 365;
 
+/// The logarithm of the length of a run that a bit stands for: the table J, by `RUNindex` (T.87
+/// §A.2.1).
+const RUNS: [u8; 32] = [
+    0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13,
+    14, 15,
+];
+
+/// The most samples that a bit can stand for: those of a run, by the last entry of [`RUNS`].
+pub(super) const MOST_IN_BIT: u32 = 1 << 15;
+
 /// A context of regular mode. The names of T.87 are in capitals.
 ///
 /// No sum overflows: an error is at most 2^15, and RESET at most 2^16 - 1, so A is below 2^31.
@@ -17,7 +27,7 @@ pub(super) struct Regular {
     /// The sum of the errors: B.
     bias: i32,
     /// What the prediction is corrected by: C.
-    pub(super) correction: i32,
+    correction: i32,
     /// The samples there were: N.
     number: i32,
 }
@@ -41,6 +51,44 @@ fn golomb(number: i32, sum: i32) -> u32 {
     close + u32::from(number << close < sum)
 }
 
+/// The index `RUNindex` into [`RUNS`], one for each component that is coded by itself.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct RunIndex(usize);
+
+impl RunIndex {
+    pub(super) fn bits(self) -> u32 {
+        RUNS[self.0].into()
+    }
+
+    pub(super) fn up(&mut self) {
+        self.0 = (self.0 + 1).min(RUNS.len() - 1);
+    }
+
+    pub(super) fn down(&mut self) {
+        self.0 = self.0.saturating_sub(1);
+    }
+}
+
+/// The sign of a context: SIGN, by which the number of its quantized gradients and the error of its
+/// prediction are the other way round (T.87 §A.3.4).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Sign(i32);
+
+impl Sign {
+    /// That of a number of the quantized gradients. 0 is not below 0.
+    #[inline]
+    pub(super) fn of(signed: i32) -> Self {
+        // Either 0 or -1, with which a number is negated without a branch.
+        Self(signed >> 31)
+    }
+
+    /// `number`, negated if the sign is -1.
+    #[inline]
+    pub(super) fn apply(self, number: i32) -> i32 {
+        (number ^ self.0) - self.0
+    }
+}
+
 impl Regular {
     pub(super) fn new(coding: &Coding) -> Self {
         Self {
@@ -49,6 +97,16 @@ impl Regular {
             correction: 0,
             number: 1,
         }
+    }
+
+    /// The prediction of a sample whose neighbours a, b and c are these, at most `max`, that is MAXVAL
+    /// (T.87 §A.4.1, §A.4.2).
+    #[inline]
+    pub(super) fn predict(&self, [left, over, above_left]: [i32; 3], sign: Sign, max: i32) -> i32 {
+        // Of a, b and a + b - c, the one in the middle (Code segment A.5).
+        let (least, most) = (left.min(over), left.max(over));
+        let prediction = (left + over - above_left).clamp(least, most);
+        (prediction + sign.apply(self.correction)).clamp(0, max)
     }
 
     /// The Golomb coding variable k (T.87 §A.5.1).

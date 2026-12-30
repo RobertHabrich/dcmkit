@@ -1,5 +1,6 @@
 //! What is wrong with a JPEG codestream.
 
+use crate::codecs::encode::Refused;
 use crate::codecs::markers::SyntaxError;
 use crate::codecs::{PhotometricInterpretation, SampleType};
 
@@ -359,6 +360,31 @@ impl From<SyntaxError> for JpegError {
                 expected,
                 found,
                 offset,
+            },
+        }
+    }
+}
+
+/// Of a frame that an encoder refuses.
+impl From<Refused> for JpegError {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::FloatingPoint => Self::FloatingPoint,
+            Refused::Precision {
+                bits_allocated,
+                bits_stored,
+            } => Self::Precision {
+                bits_allocated,
+                bits_stored,
+            },
+            Refused::NotPermitted {
+                photometric_interpretation,
+                bits_stored,
+                sample_type,
+            } => Self::NotPermitted {
+                photometric_interpretation,
+                bits_stored,
+                sample_type,
             },
         }
     }

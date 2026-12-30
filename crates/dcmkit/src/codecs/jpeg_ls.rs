@@ -13,10 +13,10 @@ pub use error::JpegLsError;
 
 use crate::codecs::decode::{allocatable, count, len, of_precision};
 use crate::codecs::jpeg_ls::color::Inverse;
+use crate::codecs::jpeg_ls::contexts::MOST_IN_BIT;
 use crate::codecs::jpeg_ls::headers::{
     Frame, Interleave, Scan, Settings, frame_header, lines_after_first_scan, number_of_lines, size,
 };
-use crate::codecs::jpeg_ls::lines::MOST_IN_BIT;
 use crate::codecs::jpeg_ls::parameters::Coding;
 use crate::codecs::jpeg_ls::scan::{Mode, Outcome, Pixels};
 use crate::codecs::markers::{Segments, marker};

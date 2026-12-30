@@ -2,215 +2,25 @@
 //! H), by what the library's decoder and a reader of these tests make of its codestreams, and by
 //! codestreams written down.
 
-use std::fmt::Write as _;
-
-use dcmkit::codecs::{
-    CodecError, CodecRegistry, Compression, EncodedFrame, FrameSamples, JpegDecoder, JpegError,
-    PixelDescription, PlanarConfiguration,
-};
-use dcmkit::core::Vr;
-use dcmkit::dictionary::{tags, uids};
-use dcmkit::object::{DataElement, Dataset, Value};
+use dcmkit::codecs::{JpegDecoder, JpegError};
+use dcmkit::dictionary::uids;
+use dcmkit::object::Dataset;
 use dcmkit_test_support::proptest_config;
-use proptest::collection::vec;
 use proptest::prelude::*;
-use proptest::sample::select;
 
-use super::jpeg::decode_as;
+use super::native_images::{
+    self, Image, at_the_limits, floating_point, hex, images, mono, not_native_is_refused,
+    not_permitted, numbers, of_other_precisions, refusal, try_encode,
+};
 
 const SYNTAXES: [&str; 2] = [uids::JPEG_LOSSLESS_SV1, uids::JPEG_LOSSLESS];
 
-/// What a data set of the tests says about an image.
-#[derive(Debug, Clone)]
-struct Image {
-    term: &'static str,
-    /// 0 or 1 for color, the Planar Configuration.
-    planar: u16,
-    size: (u16, u16),
-    allocated: u16,
-    stored: u16,
-    high_bit: u16,
-    signed: bool,
-}
-
-impl Image {
-    fn components(&self) -> usize {
-        match self.term {
-            "MONOCHROME1" | "MONOCHROME2" | "PALETTE COLOR" => 1,
-            _ => 3,
-        }
-    }
-
-    fn set(&self) -> Dataset<'static> {
-        let mut set = Dataset::new();
-        let components = u16::try_from(self.components()).unwrap();
-        for (tag, value) in [
-            (tags::SAMPLES_PER_PIXEL, components),
-            (tags::ROWS, self.size.0),
-            (tags::COLUMNS, self.size.1),
-            (tags::BITS_ALLOCATED, self.allocated),
-            (tags::BITS_STORED, self.stored),
-            (tags::HIGH_BIT, self.high_bit),
-            (tags::PIXEL_REPRESENTATION, self.signed.into()),
-        ] {
-            set.set_u16s(tag, &[value]).unwrap();
-        }
-        if components > 1 {
-            set.set_u16s(tags::PLANAR_CONFIGURATION, &[self.planar])
-                .unwrap();
-        }
-        set.set_str(tags::PHOTOMETRIC_INTERPRETATION, self.term)
-            .unwrap();
-        set
-    }
-
-    /// The image of `description`, as the encoder says it has become.
-    fn of(description: &PixelDescription) -> Self {
-        let planar = description.planar_configuration();
-        Self {
-            term: match description.photometric_interpretation().as_str() {
-                "MONOCHROME1" => "MONOCHROME1",
-                "MONOCHROME2" => "MONOCHROME2",
-                "PALETTE COLOR" => "PALETTE COLOR",
-                "RGB" => "RGB",
-                "YBR_FULL" => "YBR_FULL",
-                other => panic!("{other}"),
-            },
-            planar: u16::from(planar == Some(PlanarConfiguration::ColorByPlane)),
-            size: (description.rows(), description.columns()),
-            allocated: description.bits_allocated(),
-            stored: description.bits_stored(),
-            high_bit: description.high_bit(),
-            signed: description.sample_type() == dcmkit::codecs::SampleType::Signed,
-        }
-    }
-
-    /// A native frame of these samples, color by pixel, in cells that have `filler` in the bits
-    /// that are not stored.
-    fn frame(&self, samples: &[u16], filler: u16) -> Vec<u8> {
-        let components = self.components();
-        let len = samples.len();
-        let (rows, columns) = (usize::from(self.size.0), usize::from(self.size.1));
-        let ordered: Vec<u16> = if self.planar == 1 {
-            (0..len)
-                .map(|at| {
-                    let (plane, pixel) = (at / (rows * columns), at % (rows * columns));
-                    samples[pixel * components + plane]
-                })
-                .collect()
-        } else {
-            samples.to_vec()
-        };
-        let shift = self.high_bit + 1 - self.stored;
-        let field = (u16::MAX >> (16 - self.stored)) << shift;
-        let cells = ordered
-            .iter()
-            .map(|sample| (sample << shift & field) | (filler & !field));
-        if self.allocated == 8 {
-            cells.map(|cell| cell.to_le_bytes()[0]).collect()
-        } else {
-            cells.flat_map(u16::to_le_bytes).collect()
-        }
-    }
-}
-
-/// The numbers of the samples of a frame, color by pixel.
-fn numbers(frame: &[u8], image: &Image) -> Vec<i32> {
-    let description = PixelDescription::of(&image.set()).unwrap();
-    let samples = FrameSamples::of(frame, &description).unwrap();
-    samples.to_vec(PlanarConfiguration::ColorByPixel).unwrap()
-}
-
-fn try_encode(
-    syntax: &str,
-    set: &Dataset<'static>,
-    frame: &[u8],
-) -> Result<EncodedFrame, CodecError> {
-    CodecRegistry::new().encode(syntax, frame, &PixelDescription::of(set).unwrap())
-}
-
-/// The frame encoded as `syntax` and decoded: the numbers of its samples, color by pixel, and the
-/// codestream. Checks the description that the encoder gives, and that the decoder finds nothing
-/// wrong with it.
 fn round_trip(syntax: &str, image: &Image, frame: &[u8]) -> (Vec<i32>, Vec<u8>) {
-    let encoded = try_encode(syntax, &image.set(), frame).unwrap();
-    assert_eq!(*encoded.compression(), Compression::Lossless);
-    let of = encoded.description();
-    let expected = Image {
-        planar: 0,
-        allocated: if image.stored <= 8 { 8 } else { 16 },
-        high_bit: image.stored - 1,
-        ..image.clone()
-    };
-    assert_eq!(Image::of(of).term, image.term);
-    assert_eq!(*of, PixelDescription::of(&expected.set()).unwrap());
-
-    let stream = encoded.fragments().concat();
-    let (data, decoded, found) =
-        decode_as(syntax, JpegDecoder::new(), &expected.set(), &stream).unwrap();
-    assert_eq!(found, []);
-    assert_eq!(decoded, *of, "the decoder returns the frame as described");
-    (numbers(&data, &expected), stream)
+    native_images::round_trip(syntax, JpegDecoder::new(), image, frame)
 }
 
 fn codestream(set: &Image, frame: &[u8]) -> Vec<u8> {
     round_trip(SYNTAXES[0], set, frame).1
-}
-
-const TERMS: [(&str, bool); 5] = [
-    ("MONOCHROME1", true),
-    ("MONOCHROME2", true),
-    ("PALETTE COLOR", false),
-    ("RGB", false),
-    ("YBR_FULL", false),
-];
-
-/// Samples of up to 16 bits, with the extremes and the runs that make large and small differences
-/// likelier than noise would.
-fn content(len: usize) -> impl Strategy<Value = Vec<u16>> {
-    let sample = prop_oneof![
-        3 => any::<u16>(),
-        1 => Just(0),
-        1 => Just(u16::MAX),
-        1 => Just(0x8000),
-        1 => Just(0x7FFF),
-    ];
-    let runs = vec((sample, 1_usize..9), 1..=len).prop_map(move |runs| {
-        let all: Vec<u16> = runs
-            .iter()
-            .flat_map(|(sample, run)| std::iter::repeat_n(*sample, *run))
-            .collect();
-        all.into_iter().cycle().take(len).collect::<Vec<u16>>()
-    });
-    prop_oneof![vec(any::<u16>(), len), runs]
-}
-
-fn images() -> impl Strategy<Value = (Image, Vec<u16>, u16)> {
-    (
-        select(TERMS.to_vec()),
-        2_u16..=16,
-        any::<bool>(),
-        (1_u16..=12, 1_u16..=12),
-        any::<bool>(),
-        any::<bool>(),
-        0_u16..=8,
-    )
-        .prop_flat_map(|(term, stored, wide, size, signed, plane, extra)| {
-            let (term, may_be_signed) = term;
-            let allocated = if stored > 8 || wide { 16 } else { 8 };
-            let high_bit = (stored - 1 + extra).min(allocated - 1);
-            let image = Image {
-                term,
-                planar: u16::from(plane),
-                size,
-                allocated,
-                stored,
-                high_bit,
-                signed: signed && may_be_signed,
-            };
-            let len = usize::from(size.0) * usize::from(size.1) * image.components();
-            (Just(image), content(len), any::<u16>())
-        })
 }
 
 proptest! {
@@ -316,18 +126,6 @@ fn differences(stream: &[u8], samples: usize) -> (Vec<i32>, Vec<(u8, u8)>) {
     (found, categories)
 }
 
-fn mono(size: (u16, u16), stored: u16, signed: bool) -> Image {
-    Image {
-        term: "MONOCHROME2",
-        planar: 0,
-        size,
-        allocated: if stored > 8 { 16 } else { 8 },
-        stored,
-        high_bit: stored - 1,
-        signed,
-    }
-}
-
 // Covers: REQ-CODEC-0006
 #[test]
 fn the_first_sample_of_a_line_is_predicted_by_the_one_above_it() {
@@ -404,13 +202,6 @@ fn the_difference_of_32768_is_of_category_16_without_bits_after_it() {
         categories.iter().map(|c| c.0).collect::<Vec<_>>(),
         [0, 1, 16, 1]
     );
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::new(), |mut text, byte| {
-        write!(text, "{byte:02X}").unwrap();
-        text
-    })
 }
 
 // Covers: REQ-CODEC-0006
@@ -551,120 +342,37 @@ fn the_codestream_of_one_pixel_is_the_one_written_by_hand() {
 // Covers: REQ-CODEC-0006
 #[test]
 fn what_jpeg_lossless_may_not_hold_is_refused() {
-    let refused = |image: &Image| {
-        let set = image.set();
-        let of = PixelDescription::of(&set).unwrap();
-        let frame = vec![0; usize::try_from(of.frame_len().unwrap()).unwrap()];
-        // The same for both transfer syntaxes.
-        let errors = SYNTAXES.map(|syntax| match try_encode(syntax, &set, &frame) {
-            Err(CodecError::Unsupported(detail)) => detail
-                .downcast_ref::<JpegError>()
-                .cloned()
-                .expect("a JpegError"),
-            other => panic!("{other:?}"),
-        });
+    // The same for both transfer syntaxes.
+    let refused = |set: &Dataset<'static>| {
+        let errors = SYNTAXES.map(|syntax| refusal::<JpegError>(syntax, set));
         assert_eq!(errors[0], errors[1]);
         errors[0].clone()
     };
-    let not_permitted = |image: Image| {
-        let error = refused(&image);
+    for image in not_permitted() {
+        let error = refused(&image.set());
         assert!(
             matches!(error, JpegError::NotPermitted { .. }),
             "{image:?}: {error:?}"
         );
-    };
-    let precision = |image: Image| {
-        let error = refused(&image);
+    }
+    for image in of_other_precisions() {
+        let error = refused(&image.set());
         assert!(
             matches!(error, JpegError::Precision { .. }),
             "{image:?}: {error:?}"
         );
-    };
-    for term in ["RGB", "YBR_FULL", "PALETTE COLOR"] {
-        let one = Image {
-            term,
-            ..mono((2, 2), 8, false)
-        };
-        // Signed color and indices.
-        not_permitted(Image {
-            signed: true,
-            ..one
-        });
     }
-    for term in ["YBR_FULL_422", "HSV", "MADE UP"] {
-        not_permitted(Image {
-            term,
-            ..mono((2, 2), 8, false)
-        });
-    }
-    // Those that only a compressed frame has are not even native.
-    for term in ["YBR_PARTIAL_420", "YBR_ICT", "YBR_RCT"] {
-        let set = Image {
-            term,
-            ..mono((2, 2), 8, false)
-        }
-        .set();
-        let described = PixelDescription::of(&set).unwrap();
-        assert!(
-            try_encode(SYNTAXES[0], &set, &[0; 12]).is_err(),
-            "{described:?}"
-        );
-    }
-    // Bits Stored and Bits Allocated beyond those of JPEG Lossless, 1 bit stored among them.
-    for (allocated, stored) in [
-        (8, 1),
-        (16, 1),
-        (32, 12),
-        (32, 16),
-        (32, 20),
-        (32, 32),
-        (64, 64),
-    ] {
-        precision(Image {
-            allocated,
-            stored,
-            high_bit: stored - 1,
-            ..mono((2, 2), 8, false)
-        });
-    }
-
-    let mut floats = mono((2, 2), 8, false).set();
-    floats.set_u16s(tags::BITS_ALLOCATED, &[32]).unwrap();
-    floats.set_u16s(tags::BITS_STORED, &[32]).unwrap();
-    floats.set_u16s(tags::HIGH_BIT, &[31]).unwrap();
-    floats.insert(DataElement::new(
-        tags::FLOAT_PIXEL_DATA,
-        Vr::Of,
-        Value::Bytes(vec![0; 16].into()),
-    ));
-    let of = PixelDescription::of(&floats).unwrap();
-    assert_eq!(of.sample_type(), dcmkit::codecs::SampleType::Float);
-    match try_encode(SYNTAXES[0], &floats, &[0; 16]) {
-        Err(CodecError::Unsupported(detail)) => {
-            assert_eq!(detail.downcast_ref(), Some(&JpegError::FloatingPoint));
-        }
-        other => panic!("{other:?}"),
-    }
+    assert_eq!(refused(&floating_point()), JpegError::FloatingPoint);
+    not_native_is_refused(SYNTAXES[0]);
 }
 
 // Covers: REQ-CODEC-0006
 #[test]
 fn the_frames_at_the_limits_are_taken() {
-    for (term, stored, signed) in [
-        ("MONOCHROME1", 2, true),
-        ("MONOCHROME2", 16, true),
-        ("PALETTE COLOR", 16, false),
-        ("RGB", 2, false),
-        ("YBR_FULL", 16, false),
-    ] {
-        let image = Image {
-            term,
-            ..mono((2, 2), stored, signed)
-        };
-        let len = 4 * image.components() * if stored > 8 { 2 } else { 1 };
+    for image in at_the_limits() {
         assert!(
-            try_encode(SYNTAXES[0], &image.set(), &vec![0; len]).is_ok(),
-            "{term}"
+            try_encode(SYNTAXES[0], &image.set(), &image.zeros()).is_ok(),
+            "{image:?}"
         );
     }
 }
