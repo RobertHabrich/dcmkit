@@ -1,9 +1,11 @@
-//! What is wrong with a JPEG-LS codestream.
+//! What is wrong with a JPEG-LS codestream, or with a frame to encode as one.
 
-use crate::codecs::PhotometricInterpretation;
+use crate::codecs::encode::Refused;
 use crate::codecs::markers::SyntaxError;
+use crate::codecs::{PhotometricInterpretation, SampleType};
 
-/// What [`JpegLsDecoder`](crate::codecs::JpegLsDecoder) puts into a
+/// What [`JpegLsDecoder`](crate::codecs::JpegLsDecoder) and
+/// [`JpegLsEncoder`](crate::codecs::JpegLsEncoder) put into a
 /// [`CodecError`](crate::codecs::CodecError). An `offset` is that of a byte of the codestream, counted
 /// from 0; of a marker, that of its byte `FF`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -248,12 +250,42 @@ pub enum JpegLsError {
         photometric_interpretation: PhotometricInterpretation,
     },
 
-    /// The data set declares floating-point samples, which JPEG-LS does not have: in
-    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    /// The data set declares floating-point samples, which JPEG-LS does not have, or a frame to encode
+    /// has them: in [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
     #[error(
         "the samples of JPEG-LS are integers, and those of the image are floating-point numbers"
     )]
     FloatingPoint,
+
+    /// PS3.5 §8.2.3 does not permit the frame to encode in JPEG-LS Lossless: in
+    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error(
+        "a frame of {photometric_interpretation} with {} samples of {bits_stored} bits is not \
+         permitted in JPEG-LS Lossless (PS3.5 §8.2.3)",
+        if *.sample_type == SampleType::Signed { "signed" } else { "unsigned" }
+    )]
+    NotPermitted {
+        /// Photometric Interpretation (0028,0004).
+        photometric_interpretation: PhotometricInterpretation,
+        /// Bits Stored (0028,0101).
+        bits_stored: u16,
+        /// What the samples are, by Pixel Representation (0028,0103).
+        sample_type: SampleType,
+    },
+
+    /// The samples of the frame to encode have a precision or a cell that JPEG-LS does not have: PS3.5
+    /// Table 8.2.3-1 has 2 to 16 Bits Stored in cells of 8 or 16. In
+    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error(
+        "samples of {bits_stored} bits in cells of {bits_allocated} cannot be JPEG-LS, which has 2 to \
+         16 bits stored in cells of 8 or 16 (PS3.5 Table 8.2.3-1)"
+    )]
+    Precision {
+        /// Bits Allocated (0028,0100).
+        bits_allocated: u16,
+        /// Bits Stored (0028,0101).
+        bits_stored: u16,
+    },
 }
 
 impl From<SyntaxError> for JpegLsError {
@@ -282,6 +314,31 @@ impl From<SyntaxError> for JpegLsError {
                 expected,
                 found,
                 offset,
+            },
+        }
+    }
+}
+
+/// Of a frame that an encoder refuses.
+impl From<Refused> for JpegLsError {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::FloatingPoint => Self::FloatingPoint,
+            Refused::Precision {
+                bits_allocated,
+                bits_stored,
+            } => Self::Precision {
+                bits_allocated,
+                bits_stored,
+            },
+            Refused::NotPermitted {
+                photometric_interpretation,
+                bits_stored,
+                sample_type,
+            } => Self::NotPermitted {
+                photometric_interpretation,
+                bits_stored,
+                sample_type,
             },
         }
     }

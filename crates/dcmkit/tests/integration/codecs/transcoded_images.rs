@@ -19,6 +19,7 @@ pub(super) const BASELINE: TransferSyntax = compressed(uids::JPEG_BASELINE8_BIT)
 pub(super) const EXTENDED: TransferSyntax = compressed(uids::JPEG_EXTENDED12_BIT);
 pub(super) const LOSSLESS: TransferSyntax = compressed(uids::JPEG_LOSSLESS);
 pub(super) const LOSSLESS_SV1: TransferSyntax = compressed(uids::JPEG_LOSSLESS_SV1);
+pub(super) const LS_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_LOSSLESS);
 pub(super) const UNCOMPRESSED: TransferSyntax =
     compressed(uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN);
 

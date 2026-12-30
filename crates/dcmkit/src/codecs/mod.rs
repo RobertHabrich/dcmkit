@@ -237,7 +237,7 @@ pub use error::{
 };
 pub use image::{ImageFrame, ImageFrames};
 pub use jpeg::{JpegBaselineEncoder, JpegColor, JpegDecoder, JpegError, JpegLosslessEncoder};
-pub use jpeg_ls::{JpegLsDecoder, JpegLsError};
+pub use jpeg_ls::{JpegLsDecoder, JpegLsEncoder, JpegLsError};
 pub use native::NativeFrames;
 pub use photometric::PhotometricInterpretation;
 pub use registry::{CodecRegistry, EncodedFrame};

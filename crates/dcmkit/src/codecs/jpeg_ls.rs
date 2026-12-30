@@ -1,14 +1,18 @@
 //! JPEG-LS (PS3.5 §8.2.3, Annex A.4.3), our own implementation of ITU-T T.87.
 
+mod bit_writer;
 mod bits;
+mod coder;
 mod color;
 mod contexts;
+mod encoder;
 mod error;
 mod headers;
 mod lines;
 mod parameters;
 mod scan;
 
+pub use encoder::JpegLsEncoder;
 pub use error::JpegLsError;
 
 use crate::codecs::decode::{allocatable, count, len, of_precision};
@@ -30,6 +34,8 @@ use crate::dictionary::uids;
 /// syntaxes:
 /// - JPEG-LS Lossless, `1.2.840.10008.1.2.4.80`;
 /// - JPEG-LS Near-Lossless, `1.2.840.10008.1.2.4.81`.
+///
+/// [`JpegLsEncoder`] is the way to the first of them.
 ///
 /// It goes by the codestream, not by the transfer syntax, and decodes all of T.87 but mapping tables and
 /// subsampled components: samples of 2 to 16 bits, scans of one component and of up to 4 that are line-
@@ -194,7 +200,9 @@ impl From<JpegLsError> for CodecError {
             | JpegLsError::ColorTransform { .. }
             | JpegLsError::ComponentCount { .. }
             | JpegLsError::SharedSamples { .. }
-            | JpegLsError::FloatingPoint => Self::unsupported(error),
+            | JpegLsError::FloatingPoint
+            | JpegLsError::NotPermitted { .. }
+            | JpegLsError::Precision { .. } => Self::unsupported(error),
             _ => Self::malformed(error),
         }
     }

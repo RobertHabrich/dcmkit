@@ -27,6 +27,7 @@ mod codecs {
     mod jpeg_lossless_encoder;
     mod jpeg_ls;
     mod jpeg_ls_encoder;
+    mod jpeg_ls_encoding;
     mod native_images;
     mod render;
     mod render_color;

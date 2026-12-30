@@ -52,8 +52,9 @@ use view::{PixelData, view};
 /// # What the target cannot hold
 /// That is an error with the frame it is about ([`ImageTranscodeError::Encode`]), and there is no
 /// result: no sample is changed so that it fits. There is one exception, in which nothing is lost:
-/// native `YBR_FULL_422`, which RLE and JPEG Lossless cannot hold, is written as `YBR_FULL`, with each
-/// chrominance value for both of the pixels it belongs to ([`TranscodeIssue::ChrominanceRepeated`]).
+/// native `YBR_FULL_422`, which RLE, JPEG Lossless and JPEG-LS cannot hold, is written as `YBR_FULL`,
+/// with each chrominance value for both of the pixels it belongs to
+/// ([`TranscodeIssue::ChrominanceRepeated`]).
 ///
 /// The bits of a cell outside Bits Stored (0028,0101) mean nothing (PS3.5 §8.1.1), and an encoder may
 /// drop them ([`Encoder::keeps_unused_bits`](crate::codecs::Encoder::keeps_unused_bits)); something
