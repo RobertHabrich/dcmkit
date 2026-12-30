@@ -55,10 +55,10 @@
 - statement: The `dcmkit validate` command shall accept `--private-dictionary FILE`, repeatable, reading each file as a private dictionary in DCMTK's data dictionary format, in the order given, an entry of a later file replacing that of an earlier one for the same element, and check the VR and VM of the private data elements the merged dictionary describes; a dictionary file that cannot be read or holds a malformed line shall be an error (exit status 2) naming the file and, for a malformed line, its line number, reported before any file is validated.
 
 ## REQ-TOOL-0010 — dcmkit encapsulate
-- status: draft
+- status: implemented
 - milestone: 0.6
 - reference: PS3.5 §8.2.1, Annex A.4.1; PS3.10 §7
-- statement: The `dcmkit encapsulate` command shall write a Part-10 file holding a JPEG file's codestream as its Pixel Data, made as REQ-CODEC-0013 says, taking the patient and study attributes from options or from a data set the caller gives; a file that is not a JPEG image the library can encapsulate shall be an error (exit status 2) naming the file and the reason.
+- statement: The `dcmkit encapsulate` command shall write a Part-10 file holding a JPEG file's codestream as its Pixel Data, made as REQ-CODEC-0013 says, taking its attributes from `-s KEY=VALUE` (a keyword or a tag, several values separated by a backslash, no sequences), `--modality`, `--photometric` and `--remove-metadata`, from the patient and study of a Part-10 or DICOM JSON file (`--patient-study-of`, told apart by its content and not its name, a `BulkDataURI` being refused) and from the attributes of a DICOM JSON file, sequences included (`--attributes`, `-s` winning over it); it shall report on standard error, in words that name the consequence and the remedy, what was assumed, kept, left out or noticed (the colors, a new study, metadata, a thumbnail, an orientation other than upright, bytes after the image) and that no Modality was given, validate the result before writing it, and never print a patient's ID, name or issuer's value; a usage error, a JPEG file that is not one the library can encapsulate, an attribute that contradicts it, two sources that differ in patient, study or time zone, and a result with a finding of Error severity shall be an error (exit status 2) naming the file and the reason, with nothing written, an unreadable file or a failed write being exit status 1.
 
 ## REQ-TOOL-0011 — dcmkit render
 - status: implemented
