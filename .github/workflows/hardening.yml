@@ -247,11 +247,11 @@ jobs:
             extra=(-malloc_limit_mb=64)
           # The targets of the codecs set limits themselves, so any allocation far over these is a
           # finding (fuzz/README.md, "In CI", has the numbers): `codec` a frame of up to 4 MiB,
-          # beside which no codec allocates more at once; `transcode` 4 MiB of Pixel Data and frames
+          # beside which JPEG 2000 takes up to 8 times that and 1 MiB; `transcode` 4 MiB of Pixel Data and frames
           # of 1 MiB, of which an encoder takes up to 10 MiB; `encapsulate` frames of 1 MiB, beside
           # up to 3 MiB for some lines.
           elif [ "${{ matrix.target }}" = codec ]; then
-            extra=(-malloc_limit_mb=5)
+            extra=(-malloc_limit_mb=34)
           elif [ "${{ matrix.target }}" = transcode ]; then
             extra=(-malloc_limit_mb=12)
           elif [ "${{ matrix.target }}" = encapsulate ]; then

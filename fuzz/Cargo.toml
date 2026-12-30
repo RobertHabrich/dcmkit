@@ -12,9 +12,9 @@ cargo-fuzz = true
 [dependencies]
 arbitrary = { version = "1", features = ["derive"] }
 libfuzzer-sys = "0.4"
-# Without its feature `tokio`: the driver over tokio is no input a peer controls. But the feature of a
-# codec is to be enabled here: without it, no target would fuzz that codec, and none would say so.
-dcmkit = { path = "../crates/dcmkit" }
+# Without its feature `tokio`: the driver over tokio is no input a peer controls. But the features of
+# the codecs are to be enabled here: without it, no target would fuzz such a codec, and none would say so.
+dcmkit = { path = "../crates/dcmkit", features = ["jpeg2000"] }
 
 # A workspace of its own: fuzz targets build with a nightly toolchain and libFuzzer, which the
 # stable workspace (and its `cargo test`, clippy and deny runs) must not depend on.

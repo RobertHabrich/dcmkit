@@ -5,6 +5,8 @@
 //! Everything is the output of this library or of the encoders of these tests, so committing it vendors
 //! nothing (docs/decisions/0001-conformance-corpus.md).
 
+#[cfg(all(feature = "jpeg2000", not(miri)))]
+use dcmkit::codecs::Jpeg2000Decoder;
 use dcmkit::codecs::{Decoder, JpegDecoder, JpegLsDecoder, PixelDescription};
 use dcmkit::dictionary::uids;
 use dcmkit::encoding::TransferSyntax;
@@ -12,6 +14,8 @@ use dcmkit::encoding::TransferSyntax;
 use super::jpeg_dct_encoder::{image as waves, seeds as dct_seeds};
 use super::jpeg_encoder::{Encoder, seeds as lossless_seeds, segment};
 use super::jpeg_ls_encoder::seeds as jpeg_ls_seeds;
+#[cfg(all(feature = "jpeg2000", not(miri)))]
+use super::jpeg2000_encoder::seeds as jpeg2000_seeds;
 
 #[allow(
     dead_code,
@@ -181,6 +185,47 @@ fn jpeg_ls_image(name: &str, stream: &[u8]) -> (&'static str, Image) {
     (uid, image)
 }
 
+/// The JPEG 2000 codestreams, of images of 6 by 4 pixels, with their names and the transfer syntaxes and
+/// attributes that go with them. None without the feature, nor under Miri, which takes minutes for
+/// `openjp2`: the replay beside it leaves out the files whose names start with `jpeg2000-` then.
+#[cfg(all(feature = "jpeg2000", not(miri)))]
+fn jpeg2000s() -> Vec<(&'static str, &'static str, Image, Vec<u8>)> {
+    let of = |(name, lossy, stream): (_, _, Vec<u8>)| {
+        let header = Jpeg2000Decoder::new().header(&stream).unwrap();
+        let stored = header.bits_per_sample.unwrap();
+        let samples = header.samples_per_pixel.unwrap();
+        let image = Image {
+            interpretation: match (samples, lossy) {
+                (1, _) => "MONOCHROME2",
+                (_, false) => "YBR_RCT",
+                (_, true) => "YBR_ICT",
+            },
+            samples,
+            allocated: if stored == 1 {
+                1
+            } else {
+                stored.next_multiple_of(8)
+            },
+            stored,
+            high_bit: stored - 1,
+            signed: header.signed.unwrap(),
+            ..GRAY
+        };
+        let uid = if lossy {
+            uids::JPEG2000
+        } else {
+            uids::JPEG2000_LOSSLESS
+        };
+        (name, uid, image, stream)
+    };
+    jpeg2000_seeds().into_iter().map(of).collect()
+}
+
+#[cfg(not(all(feature = "jpeg2000", not(miri))))]
+fn jpeg2000s() -> Vec<(&'static str, &'static str, Image, Vec<u8>)> {
+    vec![]
+}
+
 /// The codestreams of `fuzz/seeds-jpeg/`.
 fn jpegs() -> Vec<(&'static str, Vec<u8>)> {
     [lossless_seeds(), dct_seeds()].concat()
@@ -206,6 +251,9 @@ pub(crate) fn codec_seeds() -> Vec<Seed> {
     for (name, stream) in jpeg_ls_seeds() {
         let (uid, image) = jpeg_ls_image(name, &stream);
         seeds.push((format!("jpeg-ls-{name}.bin"), input(uid, image, &stream)));
+    }
+    for (name, uid, image, stream) in jpeg2000s() {
+        seeds.push((format!("jpeg2000-{name}.bin"), input(uid, image, &stream)));
     }
     let full = Image {
         interpretation: "YBR_FULL",
@@ -435,7 +483,40 @@ pub(crate) fn transcode_seeds() -> Vec<Seed> {
             ls_near_stream,
         ),
     ];
-    let seeds = inputs.into_iter().map(|(name, input, pixel_data)| {
+    let of_jpeg2000 = [
+        (
+            "gray-12-signed",
+            "to-jpeg-lossless-sv1",
+            LOSSLESS_SV1,
+            2,
+            REPEATED | ICON,
+        ),
+        (
+            "color-irreversible-transformed",
+            "to-native",
+            EXPLICIT,
+            2,
+            REPEATED,
+        ),
+        ("color-transformed", "to-jpeg-baseline", BASELINE, 0, UNREAD),
+    ];
+    let codestreams = jpeg2000s();
+    let of_jpeg2000 = of_jpeg2000
+        .into_iter()
+        .flat_map(|(name, target, to, frames, flags)| {
+            let found = codestreams.iter().filter(move |found| found.0 == name);
+            found.map(move |(_, uid, image, stream)| {
+                let mut stream = stream.clone();
+                if !stream.len().is_multiple_of(2) {
+                    stream.push(0);
+                }
+                let name = format!("jpeg2000-{name}-{target}");
+                (name, of(compressed(uid), to, *image, frames, flags), stream)
+            })
+        });
+    let inputs = inputs.map(|(name, input, pixel_data)| (name.to_owned(), input, pixel_data));
+    let inputs = inputs.into_iter().chain(of_jpeg2000);
+    let seeds = inputs.map(|(name, input, pixel_data)| {
         let input = transcode::Input {
             pixel_data: &pixel_data,
             ..input
