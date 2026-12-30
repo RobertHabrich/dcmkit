@@ -18,7 +18,8 @@ use crate::codecs::{
 ///
 /// Of `YBR_FULL_422`, both pixels get the CB and the CR they share, as
 /// [`FrameSamples`](FrameSamples#shared-chrominance) gives them. A [`JpegDecoder`] never returns it:
-/// it has interpolated the chrominance already.
+/// it has interpolated the chrominance already. Nor does a
+/// [`JpegLsDecoder`](crate::codecs::JpegLsDecoder), whose pixels share no samples.
 ///
 /// # The conversion
 /// PS3.3 §C.7.6.3.1.2 gives the equations from RGB to YCbCr, for 8 bits. This is their exact inverse,

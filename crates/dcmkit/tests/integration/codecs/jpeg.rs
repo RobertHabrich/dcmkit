@@ -76,7 +76,7 @@ pub(super) type Outcome = Result<(Vec<u8>, PixelDescription, Vec<Contradiction>)
 /// The one frame of `set`, decoded through the reader of any image.
 pub(super) fn decode_as(
     uid: &str,
-    decoder: JpegDecoder,
+    decoder: impl Decoder + 'static,
     set: &Dataset<'static>,
     stream: &[u8],
 ) -> Outcome {

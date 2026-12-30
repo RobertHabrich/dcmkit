@@ -14,12 +14,12 @@ use std::sync::OnceLock;
 
 use dcmkit::codecs::{
     CodecError, CodecRegistry, Contradiction, DecodeLimits, ImageFrame, ImageFrameError,
-    ImageFrames, JpegDecoder, PlanarConfiguration, RleLossless, SampleValues,
+    ImageFrames, JpegDecoder, JpegLsDecoder, PlanarConfiguration, RleLossless, SampleValues,
 };
 use dcmkit::dictionary::uids;
 use dcmkit::object::{DataElement, EncapsulatedPixelData};
 
-use super::{Header, Image, JPEG, code_of, decodable, limit, named, registry, show};
+use super::{Header, Image, JPEG, JPEG_LS, code_of, decodable, limit, named, registry, show};
 
 /// The bytes before the codestream.
 pub const HEADER_LEN: usize = 2 + Image::LEN;
@@ -74,8 +74,13 @@ fn lenient() -> &'static CodecRegistry {
         let rle = RleLossless::new().with_missing_filled(true);
         let jpeg = JpegDecoder::new().with_missing_filled(true);
         let codecs = registry().clone().with_decoder(uids::RLE_LOSSLESS, rle);
-        JPEG.into_iter()
-            .fold(codecs, |codecs, uid| codecs.with_decoder(uid, jpeg))
+        let codecs = JPEG
+            .into_iter()
+            .fold(codecs, |codecs, uid| codecs.with_decoder(uid, jpeg));
+        let jpeg_ls = JpegLsDecoder::new().with_missing_filled(true);
+        JPEG_LS
+            .into_iter()
+            .fold(codecs, |codecs, uid| codecs.with_decoder(uid, jpeg_ls))
     })
 }
 

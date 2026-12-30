@@ -184,8 +184,8 @@ another number, here and in the workflow.
   process and, those named `dct-…`, of Baseline and Extended. `encapsulate` reads them as they are.
 - `seeds-codec/`, `seeds-transcode/`, `seeds-encapsulate/` — the seeds of the targets of the codecs,
   written by the same command from `crates/dcmkit/tests/integration/codecs/fuzz_seeds.rs`: the
-  codestreams of `seeds-jpeg/` with the attributes that go with them, and others of RLE Lossless and
-  Encapsulated Uncompressed; images to convert, from and to every transfer syntax with a codec; and
+  codestreams of `seeds-jpeg/` with the attributes that go with them, and others of JPEG-LS, RLE
+  Lossless and Encapsulated Uncompressed; images to convert, from and to every transfer syntax with a codec; and
   JPEG files with the segments of JFIF, Exif, Adobe and ICC profiles, and comments. A codec that is
   added needs a seed that decodes and, with an encoder, one that is converted to it: the test that
   replays them fails without. The generator does not delete a seed that is renamed or dropped, but the

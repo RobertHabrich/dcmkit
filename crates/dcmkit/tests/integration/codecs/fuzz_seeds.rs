@@ -5,12 +5,13 @@
 //! Everything is the output of this library or of the encoders of these tests, so committing it vendors
 //! nothing (docs/decisions/0001-conformance-corpus.md).
 
-use dcmkit::codecs::{Decoder, JpegDecoder, PixelDescription};
+use dcmkit::codecs::{Decoder, JpegDecoder, JpegLsDecoder, PixelDescription};
 use dcmkit::dictionary::uids;
 use dcmkit::encoding::TransferSyntax;
 
 use super::jpeg_dct_encoder::{image as waves, seeds as dct_seeds};
 use super::jpeg_encoder::{Encoder, seeds as lossless_seeds, segment};
+use super::jpeg_ls_encoder::seeds as jpeg_ls_seeds;
 
 #[allow(
     dead_code,
@@ -32,6 +33,8 @@ const BASELINE: TransferSyntax = compressed(uids::JPEG_BASELINE8_BIT);
 const EXTENDED: TransferSyntax = compressed(uids::JPEG_EXTENDED12_BIT);
 const LOSSLESS: TransferSyntax = compressed(uids::JPEG_LOSSLESS);
 const LOSSLESS_SV1: TransferSyntax = compressed(uids::JPEG_LOSSLESS_SV1);
+const LS_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_LOSSLESS);
+const LS_NEAR_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_NEAR_LOSSLESS);
 const UNCOMPRESSED: TransferSyntax =
     compressed(uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN);
 
@@ -146,6 +149,28 @@ fn jpeg_image(name: &str, jpeg: &[u8]) -> (&'static str, Image) {
     (uid, image)
 }
 
+/// The transfer syntax and the attributes that go with the JPEG-LS codestream `name`, of images of 6 by
+/// 4 pixels.
+fn jpeg_ls_image(name: &str, stream: &[u8]) -> (&'static str, Image) {
+    let header = JpegLsDecoder::new().header(stream).unwrap();
+    let stored = header.bits_per_sample.unwrap();
+    let samples = header.samples_per_pixel.unwrap();
+    let image = Image {
+        interpretation: if samples == 1 { "MONOCHROME2" } else { "RGB" },
+        samples,
+        allocated: stored.next_multiple_of(8),
+        stored,
+        high_bit: stored - 1,
+        ..GRAY
+    };
+    let uid = if name.contains("near") {
+        uids::JPEGLS_NEAR_LOSSLESS
+    } else {
+        uids::JPEGLS_LOSSLESS
+    };
+    (uid, image)
+}
+
 /// The codestreams of `fuzz/seeds-jpeg/`.
 fn jpegs() -> Vec<(&'static str, Vec<u8>)> {
     [lossless_seeds(), dct_seeds()].concat()
@@ -167,6 +192,10 @@ pub(crate) fn codec_seeds() -> Vec<Seed> {
         let (uid, image) = jpeg_image(name, &jpeg);
         let name = name.trim_end_matches(".jpg");
         seeds.push((format!("jpeg-{name}.bin"), input(uid, image, &jpeg)));
+    }
+    for (name, stream) in jpeg_ls_seeds() {
+        let (uid, image) = jpeg_ls_image(name, &stream);
+        seeds.push((format!("jpeg-ls-{name}.bin"), input(uid, image, &stream)));
     }
     let full = Image {
         interpretation: "YBR_FULL",
@@ -239,6 +268,17 @@ pub(crate) fn transcode_seeds() -> Vec<Seed> {
     let (extended, extended_stream) = jpeg("dct-gray-12.jpg");
     let (deep, deep_stream) = jpeg("gray-16-selection-7.jpg");
     let (color, color_stream) = jpeg("color-interleaved.jpg");
+    let jpeg_ls = |name: &str| {
+        let mut seeds = jpeg_ls_seeds().into_iter();
+        let (_, mut stream) = seeds.find(|(known, _)| *known == name).unwrap();
+        let (_, image) = jpeg_ls_image(name, &stream);
+        if !stream.len().is_multiple_of(2) {
+            stream.push(0);
+        }
+        (image, stream)
+    };
+    let (ls_deep, ls_deep_stream) = jpeg_ls("gray-16-restarts-lines-after-scan");
+    let (ls_near, ls_near_stream) = jpeg_ls("color-sample-interleaved-near");
     let two = [&gray_dct_stream[..], &gray_dct_stream].concat();
     let cut = u16::try_from(gray_dct_stream.len()).unwrap();
 
@@ -358,6 +398,16 @@ pub(crate) fn transcode_seeds() -> Vec<Seed> {
             "jpeg-lossless-sv1-to-native",
             of(LOSSLESS_SV1, EXPLICIT, SIGNED12, 2, REPEATED),
             encoded(LOSSLESS_SV1, SIGNED12),
+        ),
+        (
+            "jpeg-ls-lossless-to-jpeg-lossless-sv1",
+            of(LS_LOSSLESS, LOSSLESS_SV1, ls_deep, 2, REPEATED | ICON),
+            ls_deep_stream,
+        ),
+        (
+            "jpeg-ls-near-lossless-color-to-native",
+            of(LS_NEAR_LOSSLESS, EXPLICIT, ls_near, 0, UNREAD),
+            ls_near_stream,
         ),
     ];
     let seeds = inputs.into_iter().map(|(name, input, pixel_data)| {

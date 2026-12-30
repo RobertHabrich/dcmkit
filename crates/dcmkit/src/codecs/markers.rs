@@ -39,6 +39,8 @@ pub(super) mod marker {
     /// Lossless (sequential), Huffman coding.
     pub(in crate::codecs) const SOF3: u8 = 0xC3;
     pub(in crate::codecs) const DHT: u8 = 0xC4;
+    /// Arithmetic coding.
+    pub(in crate::codecs) const DAC: u8 = 0xCC;
     pub(in crate::codecs) const RST0: u8 = 0xD0;
     pub(in crate::codecs) const RST7: u8 = 0xD7;
     pub(in crate::codecs) const SOI: u8 = 0xD8;
@@ -50,9 +52,14 @@ pub(super) mod marker {
     pub(in crate::codecs) const APP0: u8 = 0xE0;
     pub(in crate::codecs) const APP1: u8 = 0xE1;
     pub(in crate::codecs) const APP2: u8 = 0xE2;
+    pub(in crate::codecs) const APP8: u8 = 0xE8;
     pub(in crate::codecs) const APP14: u8 = 0xEE;
     pub(in crate::codecs) const APP15: u8 = 0xEF;
     pub(in crate::codecs) const COM: u8 = 0xFE;
+    /// The frame header of JPEG-LS (SOF55).
+    pub(in crate::codecs) const SOF55: u8 = 0xF7;
+    /// Preset parameters of JPEG-LS.
+    pub(in crate::codecs) const LSE: u8 = 0xF8;
 }
 
 /// A marker, by its second byte, and where its first one is.

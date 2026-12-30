@@ -288,3 +288,6 @@ pub const JPEG: [&str; 4] = [
     uids::JPEG_LOSSLESS,
     uids::JPEG_LOSSLESS_SV1,
 ];
+
+/// Those whose decoder is [`JpegLsDecoder`](dcmkit::codecs::JpegLsDecoder), which can be told so too.
+pub const JPEG_LS: [&str; 2] = [uids::JPEGLS_LOSSLESS, uids::JPEGLS_NEAR_LOSSLESS];
