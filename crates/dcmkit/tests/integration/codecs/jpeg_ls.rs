@@ -1198,6 +1198,44 @@ fn a_loss_in_the_lossless_transfer_syntax_is_reported() {
     assert_eq!(lossless(&encoder.encode()).2, []);
 }
 
+/// The method of the loss the decoder reports of the one frame of `stream`, if it does.
+fn loss_of(uid: &str, set: &Dataset<'static>, stream: &[u8]) -> Option<String> {
+    let mut set = set.clone();
+    let pixels = EncapsulatedPixelData::new(vec![], vec![stream.to_vec()]);
+    set.insert(DataElement::encapsulated_pixel_data(pixels));
+    let codecs = CodecRegistry::new().with_decoder(uid, JpegLsDecoder::new());
+    let frames = ImageFrames::of(&set, uid, &codecs).unwrap();
+    frames.get(0).unwrap().loss().map(str::to_owned)
+}
+
+/// A scan with a NEAR above 0 is a loss, in either transfer syntax; one of NEAR 0 is none.
+// Covers: REQ-CODEC-0007
+#[test]
+fn a_near_lossless_scan_is_reported_as_a_loss() {
+    let mut encoder = rough(8, 4, 3, 3);
+    let set = image_of(&encoder);
+    let near = |component, near| Scan {
+        near,
+        ..Scan::of([component])
+    };
+    let methods = |encoder: &Encoder| {
+        let stream = encoder.encode();
+        [uids::JPEGLS_NEAR_LOSSLESS, uids::JPEGLS_LOSSLESS].map(|uid| loss_of(uid, &set, &stream))
+    };
+    assert_eq!(methods(&encoder), [None, None]);
+    // One of the scans is enough.
+    encoder.scans = vec![near(0, 0), near(1, 0), near(2, 1)];
+    let method = Some("ISO_14495_1".to_owned());
+    assert_eq!(methods(&encoder), [method.clone(), method.clone()]);
+    encoder.scans = vec![Scan::of(0..3)];
+    assert_eq!(methods(&encoder), [None, None]);
+    encoder.scans = vec![Scan {
+        near: 3,
+        ..Scan::of(0..3)
+    }];
+    assert_eq!(methods(&encoder), [method.clone(), method]);
+}
+
 /// What a point transform gives above the precision is kept, or cut to the cell.
 // Covers: REQ-CODEC-0007
 #[test]

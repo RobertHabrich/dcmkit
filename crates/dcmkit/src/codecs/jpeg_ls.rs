@@ -68,6 +68,11 @@ use crate::dictionary::uids;
 /// NEAR away from that, and the same whoever decodes it (T.87 §A.4.4). Of a point transform, the result
 /// is what the encoder was left with: the lowest bits are 0.
 ///
+/// # A loss
+/// A frame with a scan whose NEAR is above 0 is reported as compressed with a loss, as ISO 14495-1
+/// ([`Decoded::loss`], PS3.3 §C.7.6.1.1.5.1), in either transfer syntax. One whose scans all have NEAR 0
+/// is not.
+///
 /// # The color transforms of Hewlett-Packard
 /// Some encoders transform the colors of an `RGB` image and say so in a segment APP8 that starts with
 /// `mrfx`. Neither T.87 nor PS3.5 §8.2.3 has this, and a decoder that does not know it gives wrong
@@ -295,9 +300,16 @@ impl Decoder for JpegLsDecoder {
 
         let description = describe(&frame, (height, width), declared, sum.near.is_some())?;
         found.extend(sum.contradictions(cell, frame.precision, request.transfer_syntax_uid()));
-        Ok(found
+        let frame = found
             .into_iter()
-            .fold(Decoded::new(data, description), Decoded::with_contradiction))
+            .fold(Decoded::new(data, description), Decoded::with_contradiction);
+        // The samples are up to NEAR off, whichever transfer syntax the data set has (PS3.3
+        // §C.7.6.1.1.5.1 has ISO 14495-1 for this).
+        Ok(if sum.near.is_some() {
+            frame.with_loss("ISO_14495_1")
+        } else {
+            frame
+        })
     }
 }
 
