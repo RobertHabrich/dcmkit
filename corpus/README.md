@@ -578,10 +578,13 @@ signed samples, samples in a wider cell or of more than 8 bits, nor an image to 
 
 ## Transcoded images
 
-Every file that parses is transcoded with `dcmkit::codecs::Transcoder` to RLE Lossless, JPEG Lossless
-(`.57` and `.70`) and JPEG Baseline, from whatever transfer syntax it is in, and the result to Explicit VR
-Little Endian, all frames of it (REQ-CODEC-0011, `harness/src/transcode_image.rs`). A target that is
-the file's own transfer syntax is left out.
+Every file that parses is transcoded with `dcmkit::codecs::Transcoder` to each transfer syntax the
+library has an encoder for (`TARGETS`: Encapsulated Uncompressed, RLE Lossless, JPEG Lossless `.57` and
+`.70`, and JPEG Baseline), from whatever transfer syntax it is in, and the result to Explicit VR Little
+Endian, all frames of it (REQ-CODEC-0011, `harness/src/transcode_image.rs`). A target that is the
+file's own transfer syntax is left out. A test fails if the default codec registry encodes a transfer
+syntax that is not in `TARGETS`, so that a new encoder gets its row, and the row of
+`pixel_parity::SYNTAXES` that names the peers that decode it.
 
 - **Every result** must decode to as many frames as the source, with attributes that nothing in the
   codestreams contradicts, and have every other element as it was, at any depth. Each frame must be
@@ -593,6 +596,8 @@ the file's own transfer syntax is left out.
   Instance UID stays. So do Lossy Image Compression, its Ratio and its Method, unless the source is
   always lossy and does not say so. An image whose samples cannot be read as numbers is counted by
   itself.
+- **By the peers,** with `--interop`: DCMTK, GDCM and pydicom decode each result where they have a decoder
+  for its transfer syntax ([below](#decoding-what-the-library-encodes)).
 - **Lossy:** Lossy Image Compression is 01, with as many methods as ratios, the last for this
   compression; Image Type says `DERIVED`; the SOP Instance UID is a new one, in the File Meta
   Information too; and the last item of Source Image Sequence names the original. Back in native form
@@ -604,7 +609,7 @@ the file's own transfer syntax is left out.
 
 A run over the whole corpus fails if a target got no image, or if it met no compressed icon, native
 `YBR_FULL_422`, loss that was not stated, corrected attribute, or image to refuse. `--report` prints a
-line per file, `IMAGES <id>`.
+line per file, `IMAGES <id>`, which has what each peer decoded of it.
 
 ## Frames without an offset table
 
@@ -744,7 +749,7 @@ that the output is conformant, beyond our own reader agreeing with our writer.
 - **Tools:** DCMTK as for `--parity` — `$DCMTK_DCMDUMP`, else `dcmdump` on the PATH — and
   `dcmftest` from `$DCMTK_DCMFTEST`, else beside `$DCMTK_DCMDUMP`, else on the PATH. Python from
   `$PYTHON`, else `python3` or `python`, with pydicom 3.0.2 as CI pins it, and python-gdcm 3.2.6
-  for the [decoded frames](#decoded-frames):
+  for the [decoded frames](#decoded-frames) and [what the library encodes](#decoding-what-the-library-encodes):
   `pip install --require-hashes --only-binary :all: -r corpus/interop-requirements.txt`, in a
   virtual environment. `cargo xtask check` passes `--interop` when it finds DCMTK's `dcmftest` and
   pydicom; the decoded frames also need DCMTK's decoders beside `dcmdump` and GDCM, and are skipped,
@@ -807,6 +812,52 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   Without them `--interop` runs the rest and prints that the comparison is skipped; where `CI` is
   set, as it is in GitHub Actions, that fails the run. The step is part of
   `corpus test --parity --interop`, run by the `corpus` job in every run.
+
+### Decoding what the library encodes
+
+`--interop` also has the other toolkits decode what the library encodes (#700; REQ-CODEC-0011,
+REQ-CODEC-0006, ADR 0008 decision 6), `harness/src/transcode_peers.rs`, as part of the check of the
+[transcoded images](#transcoded-images):
+
+- **What:** every result of transcoding a corpus image (every target of that check, all frames) is
+  written to a file under `target/corpus-transcoded/` and decoded by each peer that the table
+  `pixel_parity::SYNTAXES` says decodes its transfer syntax, in a process of its own, the peers of a file
+  at once. DCMTK is `dcmdrle` or `dcmdjpeg`, with no conversion of color, as for the decoded frames but
+  without `+wc`: T.81 §H.1.2.2 has no 16 bits after the code for a difference of 32768, the library's
+  encoder writes none, and with the option DCMTK decodes a 16-bit image of it wrongly (shown on
+  `gdcm/JPEGLS_CharLS_10742.dcm` taken to JPEG Lossless: GDCM and DCMTK without the option agree with
+  the source, DCMTK with it differs by up to 47034). GDCM is `gdcm_decode.py`, as before. pydicom is
+  [`harness/pydicom_decode.py`](harness/pydicom_decode.py): its own RLE decoder, asked for the raw bytes,
+  which needs no NumPy. pydicom's JPEG decoders are plugins (Pillow, pylibjpeg, GDCM); with the pinned
+  packages only GDCM is there, and that is the other peer, so pydicom is not asked for JPEG.
+- **Compared with:** the samples of the source image, as the numbers they are (the bits of a cell that
+  are not the sample do not count, PS3.5 §8.1.1: DCMTK leaves them as the codestream has them, GDCM
+  fills a signed sample's with its sign), whatever the layout of the color planes, for a lossless
+  transfer syntax: exact. For JPEG Baseline, with what the library decodes from the result, within
+  `[decoded_tolerance.JPEGBaseline8Bit]`: T.81 leaves the rounding of the inverse transform and the
+  interpolation of subsampled chrominance to the decoder (#690), and the library's Baseline color is
+  `YBR_FULL_422`. In the public corpus the largest difference of any sample of 80 images is 1, with a
+  mean squared error of 0.02 at most, against both DCMTK and GDCM, within the 2 and 0.06 of the manifest.
+- **Unsupported pairs are listed, not failed:** the summary has a line for each peer and transfer
+  syntax, with its counts, and says `no decoder` where the table says the peer has none. In the
+  public corpus that is Encapsulated Uncompressed, for all three: DCMTK 3.7.0's tools say the transfer
+  syntax is not supported, GDCM 3.2.6 cannot read the file, and pydicom 3.0.2 has no pixel data decoder
+  for it (each tried on an image the library wrote); and pydicom for the JPEG syntaxes, as above. The
+  images a peer cannot decode for a limit of its own are listed with the reason, never by file:
+  RLE with 1-bit cells, as a refusal (`dcmdrle`; GDCM aborts; pydicom refuses); GDCM's RLE of a color image of 16 or
+  32 bits, whose bytes it puts in the wrong places (samples that differ), as for the corpus's own RLE images; GDCM's RLE of a
+  frame of an odd number of bytes ("cannot change the transfer syntax", which DCMTK's own `dcmcrle`
+  output of the same 3 by 3 image gets too); and pydicom's refusal of a Photometric Interpretation that
+  is not a defined term.
+- **Outcome:** any other refusal of an image the library encoded, and any difference beyond the
+  tolerance, fails the run. A run over the whole corpus fails if a pair that the table says decodes a
+  transfer syntax compared no image, and if a peer is missing where `CI` is set (otherwise it is named
+  and skipped).
+- **Adding an encoder:** its transfer syntax goes into `TARGETS` (`transcode_image.rs`) and into
+  `pixel_parity::SYNTAXES` with the peers that decode it and `[decoded_tolerance.<keyword>]`; the test
+  `every_encoder_of_the_library_is_a_target_with_its_peers_named` fails until it does.
+- **Cost:** about 1100 results are decoded, each by up to three processes; a run of the transcoded
+  images with `--interop` took 160 s on a Windows machine, 37 s of it without the peers.
 
 ## Network interoperability
 
