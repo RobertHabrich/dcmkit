@@ -10,6 +10,10 @@ crates/dcmkit/src/iod/generated/* linguist-generated
 crates/dcmkit/src/deid/generated/* linguist-generated
 # Golden listings and JSON are compared byte for byte: LF on every platform.
 crates/dcmkit/tests/integration/parser/golden/* text eol=lf
+# The fuzzers' seeds and findings are binary, or compared byte for byte: never converted.
+fuzz/seeds*/** -text
+fuzz/regressions/** -text
+fuzz/regressions/README.md !text
 # Generated tables are compared byte for byte by `codegen --check` and its test: LF everywhere.
 crates/dcmkit/src/*/generated/* text eol=lf
 # Run by bash on the runners and in Git Bash: LF on every platform.
