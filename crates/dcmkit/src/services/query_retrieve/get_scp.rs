@@ -395,6 +395,7 @@ impl<H: RetrieveHandler> Service for Get<H> {
                 instance,
                 result,
                 transfer_syntax,
+                transcoded: None,
             };
             tally.record(&outcome);
             self.handler.sub_operation(&retrieve, &outcome).await;

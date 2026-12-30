@@ -107,7 +107,7 @@ fn part10(dataset: &[u8], transfer_syntax: Uid) -> Vec<u8> {
 /// What [`part10`] puts before the data set: the File Preamble, the `DICM` prefix, and the File
 /// Meta Information naming `transfer_syntax`, with room for a data set of `dataset_len` bytes
 /// after them.
-pub(super) fn part10_prefix(transfer_syntax: Uid, dataset_len: usize) -> Vec<u8> {
+pub(in crate::services) fn part10_prefix(transfer_syntax: Uid, dataset_len: usize) -> Vec<u8> {
     let mut uid = transfer_syntax.as_str().as_bytes().to_vec();
     if uid.len() % 2 == 1 {
         uid.push(0); // UI pads with NUL (PS3.5 §6.2)

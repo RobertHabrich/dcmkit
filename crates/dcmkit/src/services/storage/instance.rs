@@ -80,13 +80,15 @@ pub enum InstanceError {
 /// An instance for the Storage SCU to send: its SOP Class, its SOP Instance, the transfer syntax
 /// its data set is encoded in, and where that encoded data set is.
 ///
-/// The data set is sent as it is encoded, byte for byte: it is never decoded, nor converted into
-/// another transfer syntax (REQ-SVC-0007). So the transfer syntax is a [`Uid`], which can name
-/// one the library cannot decode, such as a private one, and a file whose data set is not
-/// conformant is sent as it is. The one exception is a C-GET SCP
-/// ([`Get`](crate::services::query_retrieve::Get)) whose peer accepted no context in the instance's
-/// transfer syntax: it converts a data set between Explicit and Implicit VR Little Endian, as its
-/// [`Conversion`](crate::services::query_retrieve::Conversion) says.
+/// The data set is sent as it is encoded, byte for byte: it is not decoded, nor converted into
+/// another transfer syntax (REQ-SVC-0007), unless you ask for it. So the transfer syntax is a
+/// [`Uid`], which can name one the library cannot decode, such as a private one, and a file whose
+/// data set is not conformant is sent as it is. There are two exceptions, both for a peer that
+/// accepted no context in the instance's transfer syntax. A [`StoreScu`](super::StoreScu) with a
+/// [`Transcoding`](super::Transcoding) sends a transcoded copy (REQ-SVC-0008), and a C-GET SCP
+/// ([`Get`](crate::services::query_retrieve::Get)) converts a data set between Explicit and
+/// Implicit VR Little Endian, as its [`Conversion`](crate::services::query_retrieve::Conversion)
+/// says.
 ///
 /// - [`open`](Self::open) takes a file: the data set is the rest of the file after its File Meta
 ///   Information, which names the UIDs. It stays on disk, and is read from there as it is sent.
@@ -409,18 +411,61 @@ impl Instance {
                     .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
                 let path = path.clone();
                 let transfer_syntax = self.transfer_syntax_uid;
-                let (file, start, len) =
-                    tokio::task::spawn_blocking(move || locate(&path, transfer_syntax))
-                        .await
-                        .map_err(io::Error::other)??;
-                let mut file = tokio::fs::File::from_std(file);
-                file.seek(SeekFrom::Start(start)).await?;
-                Inner::File(file.take(len))
+                let found = tokio::task::spawn_blocking(move || locate(&path, transfer_syntax))
+                    .await
+                    .map_err(io::Error::other)??;
+                let mut file = tokio::fs::File::from_std(found.file);
+                file.seek(SeekFrom::Start(found.start)).await?;
+                Inner::File(file.take(found.len))
             }
             Data::Memory(bytes) => Inner::Memory(io::Cursor::new(Arc::clone(bytes))),
         };
         Ok(InstanceData { inner })
     }
+
+    /// Where the encoded data set is, found as [`data`](Self::data) finds it, with its errors. It
+    /// blocks.
+    pub(super) fn encoded(&self) -> io::Result<Encoded> {
+        match &self.data {
+            Data::File { path, start, len } => {
+                let file = std::fs::File::open(path)?;
+                if file.metadata()?.len() < start.saturating_add(*len) {
+                    return Err(cut_short());
+                }
+                Ok(Encoded::Part10(file))
+            }
+            Data::Lazy { path } => {
+                check_ui_text(&self.sop_instance_uid)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                let found = locate(path, self.transfer_syntax_uid)?;
+                Ok(if found.declared {
+                    Encoded::Part10(found.file)
+                } else {
+                    Encoded::Bare {
+                        file: found.file,
+                        start: found.start,
+                        len: found.len,
+                    }
+                })
+            }
+            Data::Memory(bytes) => Ok(Encoded::Memory(Arc::clone(bytes))),
+        }
+    }
+}
+
+/// Where the encoded data set of an [`Instance`] is, to read it on a blocking thread, wherever in
+/// it.
+pub(super) enum Encoded {
+    /// In a file whose File Meta Information names the transfer syntax of the instance.
+    Part10(std::fs::File),
+    /// In a file that names none, `len` bytes from `start`.
+    Bare {
+        file: std::fs::File,
+        start: u64,
+        len: u64,
+    },
+    /// In memory.
+    Memory(Arc<[u8]>),
 }
 
 /// The encoded data set of an [`Instance`], read as it is sent: what [`Instance::data`] gives.
@@ -454,10 +499,7 @@ impl AsyncRead for InstanceData {
                 let before = buf.filled().len();
                 ready!(Pin::new(&mut *file).poll_read(cx, buf))?;
                 if buf.filled().len() == before && buf.remaining() > 0 && file.limit() > 0 {
-                    return Poll::Ready(Err(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "the file has become shorter than its data set was",
-                    )));
+                    return Poll::Ready(Err(cut_short()));
                 }
                 Poll::Ready(Ok(()))
             }
@@ -465,9 +507,28 @@ impl AsyncRead for InstanceData {
     }
 }
 
+/// The error of a file that ends before the data set it had when the instance was opened.
+fn cut_short() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::UnexpectedEof,
+        "the file has become shorter than its data set was",
+    )
+}
+
+/// The data set in a file, as [`locate`] finds it.
+struct Located {
+    file: std::fs::File,
+    /// Where the data set starts.
+    start: u64,
+    /// Its length.
+    len: u64,
+    /// Whether the file names the transfer syntax.
+    declared: bool,
+}
+
 /// Opens the file at `path`, an instance's whose data set is in `transfer_syntax`, and finds its
-/// data set: the file, where the data set starts, and its length.
-fn locate(path: &Path, transfer_syntax: Uid) -> io::Result<(std::fs::File, u64, u64)> {
+/// data set.
+fn locate(path: &Path, transfer_syntax: Uid) -> io::Result<Located> {
     let invalid = |error: InstanceError| io::Error::new(io::ErrorKind::InvalidData, error);
     let mut file = std::fs::File::open(path)?;
     let file_len = file.metadata()?.len();
@@ -492,11 +553,16 @@ fn locate(path: &Path, transfer_syntax: Uid) -> io::Result<(std::fs::File, u64, 
     }
     let len = file_len.saturating_sub(header.dataset_start);
     check_len(len).map_err(invalid)?;
-    Ok((file, header.dataset_start, len))
+    Ok(Located {
+        file,
+        start: header.dataset_start,
+        len,
+        declared,
+    })
 }
 
 /// The UID value of `tag` in `dataset`, without its padding.
-fn uid_in(dataset: &Dataset<'_>, tag: Tag) -> Result<Uid, InstanceError> {
+pub(super) fn uid_in(dataset: &Dataset<'_>, tag: Tag) -> Result<Uid, InstanceError> {
     to_uid(tag, value_in(dataset, tag)?)
 }
 
@@ -549,7 +615,7 @@ fn to_uid(tag: Tag, value: &[u8]) -> Result<Uid, InstanceError> {
 }
 
 /// Whether a data set of `len` bytes can be sent: it is not empty, and of even length.
-const fn check_len(len: u64) -> Result<(), InstanceError> {
+pub(super) const fn check_len(len: u64) -> Result<(), InstanceError> {
     if len == 0 || len % 2 == 1 {
         Err(InstanceError::DataSetLength { len })
     } else {

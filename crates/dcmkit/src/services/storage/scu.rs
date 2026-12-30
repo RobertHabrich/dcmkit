@@ -6,7 +6,7 @@ use std::io;
 
 use crate::core::Uid;
 use crate::net::association::{Association, AssociationError, Message, Received};
-use crate::net::dimse::{CStoreRsp, Command, CommandField, FieldError, Priority};
+use crate::net::dimse::{CStoreRq, CStoreRsp, Command, CommandField, FieldError, Priority};
 use crate::net::negotiation::{AeTitle, AgreedContext, ProposedContext};
 use crate::net::pdu::Abort;
 use crate::parser::{ParseError, TranscodeError};
@@ -24,9 +24,11 @@ pub(in crate::services) const MAX_CONTEXTS: usize = ProposedContext::MAX_CONTEXT
 pub enum StoreError {
     /// No presentation context was accepted on the association for the instance's SOP Class in
     /// its transfer syntax, in which this side can be the SCU. Nothing was sent; the association
-    /// goes on. [`store`] never converts a data set into another transfer syntax; a C-GET SCP
-    /// ([`Get`](crate::services::query_retrieve::Get)) converts one between Explicit and Implicit
-    /// VR Little Endian where it can, as its
+    /// goes on. [`store`] never converts a data set into another transfer syntax. A
+    /// [`StoreScu`](super::StoreScu) with a [`Transcoding`](super::Transcoding) does, and fails
+    /// with this only for a copy whose `transfer_syntax` the peer accepted at first, and not on the
+    /// association opened again for it; a C-GET SCP ([`Get`](crate::services::query_retrieve::Get))
+    /// converts one between Explicit and Implicit VR Little Endian where it can, as its
     /// [`Conversion`](crate::services::query_retrieve::Conversion) says, and fails with this where
     /// it cannot.
     #[error("no presentation context was accepted for {sop_class} in {transfer_syntax}")]
@@ -37,9 +39,10 @@ pub enum StoreError {
         transfer_syntax: Uid,
     },
 
-    /// The instance's data set could not be opened: [`Instance::data`] failed, or, for a data set
-    /// a C-GET SCP converts into another transfer syntax, reading it whole failed, or the memory
-    /// to read it into could not be allocated (an error of kind [`io::ErrorKind::OutOfMemory`]).
+    /// The instance's data set could not be opened: [`Instance::data`] failed, or, for one that a
+    /// [`Transcoding`](super::Transcoding) converts, the file could not be read, or, for a data set
+    /// a C-GET SCP converts into another transfer syntax, reading it whole failed, or the memory to
+    /// read it into could not be allocated (an error of kind [`io::ErrorKind::OutOfMemory`]).
     /// Nothing was sent, and the association goes on. Reading it once it is being sent is
     /// [`AssociationError::Source`], which ends the association.
     #[error("cannot open the data set: {0}")]
@@ -173,9 +176,10 @@ impl StoreError {
 /// takes it: it is never held whole.
 ///
 /// Where no such context was accepted, nothing is sent: the data set is never converted into
-/// another transfer syntax ([`StoreError::NotAccepted`]). The response is returned whatever its
-/// status: [`CStoreRsp::status`] says whether the instance was stored, Success, Warning, or
-/// Failure (PS3.4 Table B.2-1).
+/// another transfer syntax here ([`StoreError::NotAccepted`]); a
+/// [`StoreScu`](super::StoreScu) with a [`Transcoding`](super::Transcoding) does that. The response
+/// is returned whatever its status: [`CStoreRsp::status`] says whether the instance was stored,
+/// Success, Warning, or Failure (PS3.4 Table B.2-1).
 ///
 /// After [`StoreError::Unexpected`] or [`StoreError::MessageIdMismatch`] the association goes on,
 /// but the peer's response to this request may still come, and would then be received in place
@@ -225,15 +229,8 @@ where
         transfer_syntax: instance.transfer_syntax(),
     })?;
     let data = instance.data().await.map_err(StoreError::Open)?;
-    send(
-        association,
-        context_id,
-        instance,
-        data,
-        priority,
-        originator,
-    )
-    .await
+    let request = instance.request(association.next_message_id(), priority);
+    send(association, context_id, request, data, originator).await
 }
 
 /// The C-MOVE operation a C-STORE is a sub-operation of, as its request names it: Move
@@ -252,29 +249,42 @@ pub(in crate::services) fn context_for<S>(
     association: &Association<S>,
     instance: &Instance,
 ) -> Option<u8> {
+    context_in(
+        association,
+        instance.sop_class(),
+        instance.transfer_syntax(),
+    )
+}
+
+/// The ID of the first presentation context of `association` on which an instance of `sop_class`
+/// whose data set is in `transfer_syntax` can be sent.
+pub(in crate::services) fn context_in<S>(
+    association: &Association<S>,
+    sop_class: Uid,
+    transfer_syntax: Uid,
+) -> Option<u8> {
     let requestor = association.is_requestor();
     association
         .contexts()
         .iter()
-        .find(|context| is_scu_for(context, instance, requestor))
+        .find(|context| is_scu_for(context, sop_class, transfer_syntax, requestor))
         .map(|context| context.id)
 }
 
-/// Sends the C-STORE request of `instance`, its data set read from `data`, on `context_id`, as a
-/// sub-operation of the C-MOVE of `originator` if there is one, and receives the response.
+/// Sends the C-STORE `request`, whose Message ID is the association's next, with its data set read
+/// from `data`, on `context_id`, as a sub-operation of the C-MOVE of `originator` if there is one,
+/// and receives the response.
 pub(in crate::services) async fn send<S>(
     association: &mut Association<S>,
     context_id: u8,
-    instance: &Instance,
+    mut request: CStoreRq,
     data: impl AsyncRead + Unpin,
-    priority: Priority,
     originator: Option<MoveOriginator>,
 ) -> Result<CStoreRsp, StoreError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let message_id = association.next_message_id();
-    let mut request = instance.request(message_id, priority);
+    let message_id = request.message_id;
     if let Some(originator) = originator {
         request.move_originator_ae_title = Some(originator.ae_title);
         request.move_originator_message_id = Some(originator.message_id);
@@ -317,16 +327,20 @@ where
     }
 }
 
-/// Whether this side, the requestor or not, can send `instance` on `context`: it is for the
-/// instance's SOP Class, in exactly the transfer syntax of its data set, and this side can be the
-/// SCU of it.
-fn is_scu_for(context: &AgreedContext, instance: &Instance, requestor: bool) -> bool {
+/// Whether this side, the requestor or not, can send an instance of `sop_class` whose data set is
+/// in `transfer_syntax` on `context`: it is for that SOP Class, in exactly that transfer syntax,
+/// and this side can be the SCU of it.
+fn is_scu_for(
+    context: &AgreedContext,
+    sop_class: Uid,
+    transfer_syntax: Uid,
+    requestor: bool,
+) -> bool {
     let roles = context.requestor_roles;
     // The acceptor is SCU where the requestor is SCP, and SCP where it is SCU (PS3.7 Annex
     // D.3.3.4).
     let scu = if requestor { roles.scu } else { roles.scp };
-    scu && context.abstract_syntax == instance.sop_class()
-        && context.transfer_syntax == instance.transfer_syntax()
+    scu && context.abstract_syntax == sop_class && context.transfer_syntax == transfer_syntax
 }
 
 /// The presentation contexts to propose for sending `instances`, one association's at a time: one
@@ -337,6 +351,9 @@ fn is_scu_for(context: &AgreedContext, instance: &Instance, requestor: bool) -> 
 /// An association can have at most 128 presentation contexts, whose IDs are the odd integers
 /// from 1 to 255 (PS3.8 §9.3.2.2), so the contexts are split into as many associations as they
 /// need, 128 to each but the last, each numbered 1, 3, 5 and so on. None for no instances.
+///
+/// This is for sending the instances unchanged. A [`StoreScu`](super::StoreScu) with a
+/// [`Transcoding`](super::Transcoding) proposes more, and splits them otherwise.
 ///
 /// ```
 /// use dcmkit::core::Uid;

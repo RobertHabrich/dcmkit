@@ -568,16 +568,10 @@ async fn a_large_file_is_streamed_never_held_whole() {
         received: Arc::clone(&received),
         ahead: 0,
     };
-    let response = send(
-        &mut association,
-        context_id,
-        &instance,
-        &mut data,
-        Priority::Medium,
-        None,
-    )
-    .await
-    .expect("a response");
+    let request = instance.request(association.next_message_id(), Priority::Medium);
+    let response = send(&mut association, context_id, request, &mut data, None)
+        .await
+        .expect("a response");
     assert_eq!(response.status, Status::SUCCESS);
     assert_eq!(data.read, data_len);
     assert_eq!(received.load(Ordering::SeqCst), data_len);

@@ -239,6 +239,14 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `Transcoder::adds_loss(from, to)` says whether a conversion is a new loss: not for the transfer
   syntax an image has already, nor for an uncompressed target. An encoder that says it is lossless and
   returns a frame compressed with a loss is refused with `CodecError::UndeclaredLoss` (#929).
+- **services:** the Storage SCU transcodes if you ask for it. `StoreScu::with_transcoding` takes a
+  `Transcoding`, the transfer syntaxes to transcode into in order of preference and the `Transcoder`
+  that does it. They are proposed for each SOP Class too, and an instance whose own is not accepted is
+  sent as a copy in the first that is accepted and can hold its image, one that compresses with a loss
+  only after `Transcoding::with_lossy`. `Outcome::transcoded` has what was made of it, with the new
+  SOP Instance UID of a lossy copy, and `NotSent::Transcode` why an instance could not be. An
+  association that ends while an instance is transcoded is opened again, once for each such instance.
+  Without the option nothing changes (#801).
 - **parser:** `WriteError::OutOfMemory`, where there is no memory for the encoded data set in
   `write_file`, `transcode` or `transcode_dataset`, which aborted the process. For a deflated target it
   is about the data set before it is deflated; what the deflated one needs beside it can still abort

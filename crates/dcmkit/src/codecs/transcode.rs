@@ -480,8 +480,25 @@ impl Transcoder {
         to: TransferSyntax,
     ) -> Result<Transcoded, ImageTranscodeError> {
         let syntaxes = Syntaxes { from, to };
-        let options = self.write_options;
         check_source(dataset, from)?;
+        if !syntaxes.keep_pixels() {
+            check_loaded(dataset)?;
+        }
+        let original = Original::of(dataset, None);
+        self.bare(dataset, syntaxes, &original, no_source())
+    }
+
+    /// Converts `dataset`, checked by [`check_source`], to a bare data set. All of its values are read
+    /// but the Pixel Data, which may be in `source`.
+    fn bare<S: Read + Seek>(
+        &self,
+        dataset: &Dataset<'_>,
+        syntaxes: Syntaxes,
+        original: &Original,
+        source: Option<&mut S>,
+    ) -> Result<Transcoded, ImageTranscodeError> {
+        let Syntaxes { from, to } = syntaxes;
+        let options = self.write_options;
         if syntaxes.keep_pixels() {
             let written = if from.is_encapsulated() {
                 transcoding::write_converted_dataset(dataset, from, to, options)?
@@ -490,13 +507,10 @@ impl Transcoder {
             };
             return Ok(Converted::default().written(written));
         }
-        check_loaded(dataset)?;
-
         let mut result = view(dataset, &mut no_source(), PixelData::LeftOut)
             .map_err(ImageTranscodeError::Read)?;
         transcoding::check_dataset(&result, to)?;
-        let original = Original::of(dataset, None);
-        let converted = self.convert(dataset, &mut result, syntaxes, &original, no_source())?;
+        let converted = self.convert(dataset, &mut result, syntaxes, original, source)?;
         let written = transcoding::write_converted_dataset(&result, from, to, options)?;
         Ok(converted.written(written))
     }
@@ -637,6 +651,45 @@ impl Transcoder {
             sop_instance_uid,
             issues: work.issues.finish(),
         })
+    }
+}
+
+/// What the Storage SCU, which there is only with the feature `tokio`, needs to transcode while it sends.
+#[cfg(feature = "tokio")]
+impl Transcoder {
+    /// [`transcode_dataset`](Self::transcode_dataset) for an instance to send, whose larger values were
+    /// left unread in `source`. `meta` has its Media Storage SOP Class and Instance UIDs, which name
+    /// the instance where the data set does not: so a lossy result always has a new UID, unless
+    /// [`LossyUid::Keep`] says otherwise.
+    pub(crate) fn transcode_instance<S: Read + Seek>(
+        &self,
+        dataset: &Dataset<'_>,
+        meta: &Dataset<'_>,
+        (from, to): (TransferSyntax, TransferSyntax),
+        source: &mut S,
+    ) -> Result<Transcoded, ImageTranscodeError> {
+        let syntaxes = Syntaxes { from, to };
+        check_source(dataset, from)?;
+        let pixel_data = if syntaxes.keep_pixels() {
+            PixelData::Read
+        } else {
+            PixelData::AsItIs
+        };
+        let read = view(dataset, &mut Some(&mut *source), pixel_data)
+            .map_err(ImageTranscodeError::Read)?;
+        let original = Original::of(&read, Some(meta));
+        self.bare(&read, syntaxes, &original, Some(source))
+    }
+
+    /// Whether the images of the transfer syntax `from` can be read: it is an uncompressed one, or
+    /// there is a decoder for it.
+    pub(crate) fn decodes(&self, from: TransferSyntax) -> bool {
+        !from.is_encapsulated() || self.codecs.decoder(from.uid()).is_some()
+    }
+
+    /// Whether a lossy result keeps the SOP Instance UID it had ([`LossyUid::Keep`]).
+    pub(crate) const fn keeps_lossy_uid(&self) -> bool {
+        matches!(self.lossy_uid, LossyUid::Keep)
     }
 }
 

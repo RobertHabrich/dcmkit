@@ -362,6 +362,7 @@ mod scu;
 pub use get_scp::{Conversion, Get};
 pub use get_scu::{GetContexts, GetError, GetOptions, GetRun, get, get_with};
 pub use identifier::IdentifierError;
+pub(in crate::services) use identifier::part10_prefix;
 pub use move_scp::Move;
 pub use move_scu::{MoveError, MoveOptions, MoveRun, move_to, move_to_with};
 pub use records::Records;

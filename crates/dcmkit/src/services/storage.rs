@@ -13,6 +13,9 @@
 //!   as many associations as they need: one has at most 128 (PS3.8 §9.3.2.2).
 //! - [`StoreScu`] does both: [`StoreScu::run`] sends a list of instances over as many
 //!   associations as it takes, and gives what became of each as an [`Outcome`].
+//! - [`Transcoding`] is its option to send a transcoded copy of an instance whose transfer syntax
+//!   the peer does not accept ([`StoreScu::with_transcoding`], REQ-SVC-0008). Without it nothing is
+//!   ever converted.
 //!
 //! As SCP, [`Storage`] is the [`Service`](crate::services::scp::Service) of an
 //! [`Scp`](crate::services::scp::Scp) that receives C-STOREs, by default for every Storage SOP
@@ -120,6 +123,7 @@ mod scp;
 mod scu;
 #[cfg(test)]
 mod tests;
+mod transcoding;
 
 pub use attributes::{Attributes, CutShort};
 pub use directory::{Collision, Directory, Naming, NamingInput, Placement, SopInstanceUid, Stored};
@@ -132,6 +136,9 @@ pub use scp::{
     Storage, StoreHandler, StoreResponse,
 };
 pub use scu::{ConvertError, StoreError, propose, store};
+pub use transcoding::{
+    TranscodeFailure, TranscodeRefusal, TranscodedCopy, Transcoding, TranscodingError,
+};
 
 pub(in crate::services) use scp::{
     Facts, registry_storage_sop_classes, registry_transfer_syntaxes, store_response,
