@@ -71,6 +71,16 @@ const RGB: Image = Image {
     samples: 3,
     ..GRAY
 };
+const RGB_BY_PLANE: Image = Image {
+    by_plane: true,
+    ..RGB
+};
+/// 5 bits, with one above them and two below.
+const GRAY5: Image = Image {
+    stored: 5,
+    high_bit: 6,
+    ..GRAY
+};
 const BITS: Image = Image {
     allocated: 1,
     stored: 1,
@@ -324,6 +334,21 @@ pub(crate) fn transcode_seeds() -> Vec<Seed> {
             "native-to-jpeg-lossless",
             of(deflated, LOSSLESS, RGB, 0, LOSSY),
             native(RGB, 0),
+        ),
+        (
+            "native-signed-to-jpeg-ls-lossless",
+            of(implicit, LS_LOSSLESS, SIGNED12, 2, ICON),
+            native(SIGNED12, 2),
+        ),
+        (
+            "native-by-plane-to-jpeg-ls-lossless",
+            of(EXPLICIT, LS_LOSSLESS, RGB_BY_PLANE, 0, UNREAD),
+            native(RGB_BY_PLANE, 0),
+        ),
+        (
+            "native-of-5-bits-to-jpeg-ls-lossless",
+            of(EXPLICIT, LS_LOSSLESS, GRAY5, 3, 0),
+            native(GRAY5, 3),
         ),
         (
             "native-to-jpeg-baseline",
