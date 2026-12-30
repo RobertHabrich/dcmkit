@@ -28,10 +28,11 @@
 # allocation bound.
 #
 # The fuzz job runs each cargo-fuzz target (fuzz/README.md) in parallel, `read_file` seeded with
-# the committed seeds and the conformance corpus, `net` with its own committed seeds (#562):
-# nightly and on demand for 5 minutes each, and as a 60-second smoke run on a PR that changes the
-# targets or this workflow (#214). libFuzzer builds with AddressSanitizer by default, which also
-# covers the C++ of libFuzzer itself.
+# the committed seeds and the conformance corpus, `net` (#562) and the targets of the codecs,
+# `codec`, `transcode` and `encapsulate` (#707), with their own committed seeds: nightly and on
+# demand for 5 minutes each, and as a 60-second smoke run on a PR that changes the targets or this
+# workflow (#214). libFuzzer builds with AddressSanitizer by default, which also covers the C++ of
+# libFuzzer itself.
 #
 # Each schedule below starts one of the jobs, whose `if` names its cron line: change them together.
 #
@@ -180,7 +181,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [read_file, structured, net]
+        target: [read_file, structured, net, codec, transcode, encapsulate]
     env:
       CORPUS_DIR: ${{ github.workspace }}/../corpus-cache
       # Seconds per target: a smoke run on a PR, a longer search otherwise.
@@ -227,6 +228,12 @@ jobs:
             seeds=(seeds regressions "$CORPUS_DIR")
           elif [ "${{ matrix.target }}" = net ]; then
             seeds=(seeds-net regressions)
+          elif [ "${{ matrix.target }}" = codec ]; then
+            seeds=(seeds-codec regressions)
+          elif [ "${{ matrix.target }}" = transcode ]; then
+            seeds=(seeds-transcode regressions)
+          elif [ "${{ matrix.target }}" = encapsulate ]; then
+            seeds=(seeds-jpeg seeds-encapsulate regressions)
           fi
           # cargo-fuzz defaults to the target it was itself built for, and the prebuilt binary is
           # musl, which has no standard library here and no AddressSanitizer: build for the host.
@@ -237,6 +244,17 @@ jobs:
           extra=()
           if [ "${{ matrix.target }}" = net ]; then
             extra=(-malloc_limit_mb=64)
+          # The targets of the codecs set limits themselves, so any allocation far over these is a
+          # finding (fuzz/README.md, "In CI", has the numbers): `codec` a frame of up to 4 MiB,
+          # beside which no codec allocates more at once; `transcode` 4 MiB of Pixel Data and frames
+          # of 1 MiB, of which an encoder takes up to 10 MiB; `encapsulate` frames of 1 MiB, beside
+          # up to 3 MiB for some lines.
+          elif [ "${{ matrix.target }}" = codec ]; then
+            extra=(-malloc_limit_mb=5)
+          elif [ "${{ matrix.target }}" = transcode ]; then
+            extra=(-malloc_limit_mb=12)
+          elif [ "${{ matrix.target }}" = encapsulate ]; then
+            extra=(-malloc_limit_mb=4)
           fi
           cargo "+$NIGHTLY_TOOLCHAIN" fuzz run --target "$host" "${{ matrix.target }}" \
             "corpus/${{ matrix.target }}" "${seeds[@]}" \
