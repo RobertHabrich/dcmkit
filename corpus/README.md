@@ -130,7 +130,8 @@ was found by. The checks are `parse` (the parse expectation, the transfer syntax
 `recover` (recovering reads of damaged copies), `edit`, `deid`, `fileset`, `pixels` (the pixel
 descriptions, the native frames and the decoded ones), `render` (the [frames as
 pictures](#rendered-frames)), `decoded` (with `--interop`, the decoded
-frames against DCMTK's and GDCM's), `encoded` (the [images encoded as JPEG
+frames against DCMTK's and GDCM's), `originals` (the decoded frames against the [uncompressed
+originals](#uncompressed-originals), of the public corpus only), `encoded` (the [images encoded as JPEG
 Baseline](#encoded-frames)), `refragment` (the [frames without an offset
 table](#frames-without-an-offset-table), of the public corpus only), `transcode-images` (the [images
 transcoded](#transcoded-images) to compressed transfer syntaxes and back), `json` (the DICOM JSON Model
@@ -831,6 +832,24 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   Without them `--interop` runs the rest and prints that the comparison is skipped; where `CI` is
   set, as it is in GitHub Actions, that fails the run. The step is part of
   `corpus test --parity --interop`, run by the `corpus` job in every run.
+
+### Uncompressed originals
+
+For Deflated Image Frame Compression (#688; REQ-CODEC-0010) there is no peer: DCMTK 3.7.0's tools say
+the transfer syntax is not supported, pydicom 3.0.2 has no decoder for it, and GDCM 3.2.6 cannot change
+the transfer syntax to Explicit VR Little Endian (each tried on an image of the corpus). So the summary of
+`--interop` does not count its images. But the corpus has the uncompressed files that its two images were
+made from, and `harness/src/originals.rs` compares each pair, by a table there:
+
+- **What:** `pydicom-data/liver_deflate.dcm` with `liver.dcm`, and `liver_nonbyte_aligned_deflate.dcm`
+  with `liver_nonbyte_aligned.dcm`, three frames of 1-bit pixels each. A frame of the second pair ends
+  within a byte, and has an odd number of bytes.
+- **What must hold:** as many frames, the same description and the same bytes, and no contradiction. A
+  file of a pair that is missing, in the manifest or the cache, fails the run, and so does a pair of
+  which no frame was compared.
+- **When:** in every run, without `--interop`, that selects a file of the pair. `--report` prints a line
+  for each pair, `ORIGINAL <id>`. The `original` of a `[decoded."<file id>"]` table (above) is another
+  check, of `--interop` only.
 
 ### Decoding what the library encodes
 

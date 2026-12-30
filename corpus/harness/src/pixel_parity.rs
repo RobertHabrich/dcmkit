@@ -121,6 +121,18 @@ pub const SYNTAXES: &[Syntax] = &[
         pydicom: false,
         lossless: true,
     },
+    // PS3.5 Annex A.4.13. DCMTK 3.7.0's dcmdjpeg, dcmdrle and dcmdjpls say that the input transfer
+    // syntax is not supported, and pydicom 3.0.2 has "no pixel data decoders implemented" for it (tried
+    // on an image of the corpus, #688). GDCM 3.2.6 "cannot change the transfer syntax to Explicit VR
+    // Little Endian" of either image of the corpus. `originals` compares them with the uncompressed ones
+    // they were made from.
+    Syntax {
+        uid: uids::DEFLATED_IMAGE_FRAME_COMPRESSION,
+        dcmtk: None,
+        gdcm: false,
+        pydicom: false,
+        lossless: true,
+    },
     // PS3.5 Annex A.4.1.
     Syntax {
         uid: uids::JPEG_LOSSLESS,
@@ -1076,7 +1088,8 @@ fn gdcm_frames(line: &str, bytes: &[u8], ours: &[Frame], tolerance: &Tolerance) 
 /// What the comparisons of a run came to.
 #[derive(Default)]
 pub struct Tally {
-    /// Images compared (or refused by the library), per transfer syntax keyword.
+    /// Images compared (or refused by the library), per transfer syntax keyword; not those that no
+    /// peer decodes and the entry names no original of.
     images: BTreeMap<String, usize>,
     dcmtk: PeerTally,
     gdcm: PeerTally,
@@ -1115,6 +1128,10 @@ impl PeerTally {
 impl Tally {
     /// Counts one file's findings.
     pub fn count(&mut self, findings: &Findings) {
+        let no_peer = findings.dcmtk.is_none() && findings.gdcm.is_none();
+        if no_peer && findings.original.is_none() && findings.ours.is_none() {
+            return;
+        }
         *self.images.entry(findings.keyword.clone()).or_default() += 1;
         self.ours_refused += usize::from(findings.ours.is_some());
         self.original += usize::from(findings.original == Some(Ok(())));
@@ -1532,6 +1549,33 @@ mod tests {
         assert_eq!(stats.max_abs, 1);
         let found = Found::Beyond(stats);
         assert!(judge(Peer::Dcmtk, &found, None, true).is_some());
+    }
+
+    #[test]
+    fn an_image_no_peer_was_asked_for_is_not_counted_as_compared() {
+        let mut tally = Tally::default();
+        tally.count(&Findings::default());
+        assert_eq!(tally.vacuous().len(), 1);
+        for findings in [
+            Findings {
+                gdcm: Some(Found::Within(Stats::default())),
+                ..Findings::default()
+            },
+            Findings {
+                original: Some(Ok(())),
+                ..Findings::default()
+            },
+            Findings {
+                ours: Some("why".to_owned()),
+                ..Findings::default()
+            },
+        ] {
+            tally.count(&findings);
+        }
+        assert_eq!(tally.images.values().sum::<usize>(), 3);
+        let counts = (tally.gdcm.exact, tally.original, tally.ours_refused);
+        assert_eq!(counts, (1, 1, 1));
+        assert!(tally.vacuous().is_empty());
     }
 
     #[test]
