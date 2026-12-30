@@ -1644,6 +1644,52 @@ fn an_instance_that_cannot_be_transcoded_is_not_sent_for_a_reason_of_its_own() {
     }
 }
 
+// Covers: REQ-TOOL-0012, REQ-CODEC-0007
+#[test]
+fn a_copy_in_jpeg_ls_has_the_samples_of_the_file() {
+    let dir = scratch("transcode-jpeg-ls");
+    let input = dir.join("in");
+    fs::create_dir_all(&input).expect("makes the directory");
+    let images = [(1, 8), (2, 16)].map(|(n, bits)| image_file(&input, n, bits));
+    let received = dir.join("received");
+    let listen = Listen::start(&[
+        "--output-dir",
+        arg(&received),
+        "--transfer-syntaxes=JPEGLSLossless",
+    ]);
+    let port = listen.port();
+    let output = store(&[
+        "--transfer-syntaxes=JPEGLSLossless",
+        "127.0.0.1",
+        &port,
+        arg(&input),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let printed = text(&output.stdout);
+    let sent = format!(
+        "Success; sent in JPEGLSLossless ({})",
+        uids::JPEGLS_LOSSLESS
+    );
+    assert_eq!(printed.matches(&sent).count(), 2, "{printed}");
+    for (n, original) in (1..).zip(&images) {
+        let copy = fs::read(received.join(format!("{}.dcm", instance_uid(n)))).expect("stored");
+        let copy = read_file(&copy).expect("a file");
+        let syntax = copy.meta.transfer_syntax().expect("a known one");
+        assert_eq!(syntax.uid(), uids::JPEGLS_LOSSLESS);
+        let native = dcmkit::codecs::Transcoder::default()
+            .transcode(&copy, TransferSyntax::ExplicitVrLittleEndian)
+            .expect("decoded");
+        let native = read_file(&native.bytes).expect("a file");
+        let original = fs::read(original).expect("reads the file");
+        let original = read_file(&original).expect("a file");
+        assert_eq!(
+            native.dataset.get(tags::PIXEL_DATA),
+            original.dataset.get(tags::PIXEL_DATA),
+            "{n}"
+        );
+    }
+}
+
 // Covers: REQ-TOOL-0012
 #[test]
 fn what_store_cannot_transcode_into_is_a_usage_error_before_anything_is_read_or_sent() {
@@ -1652,6 +1698,10 @@ fn what_store_cannot_transcode_into_is_a_usage_error_before_anything_is_read_or_
     for (options, message) in [
         (
             &["--transfer-syntaxes=JPEG2000Lossless"][..],
+            "there is no encoder for the transfer syntax 1.2.840.10008.",
+        ),
+        (
+            &["--transfer-syntaxes=JPEGLSNearLossless"],
             "there is no encoder for the transfer syntax 1.2.840.10008.",
         ),
         (

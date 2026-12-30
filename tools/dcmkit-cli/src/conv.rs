@@ -27,8 +27,8 @@
 //! The Pixel Data is decoded where the input is compressed and the target is another transfer
 //! syntax, and encoded where the target is compressed, by the default
 //! `dcmkit::codecs::CodecRegistry`: Encapsulated Uncompressed, RLE Lossless, JPEG Lossless (both
-//! UIDs) and JPEG Baseline are written, and JPEG Extended and JPEG-LS (both UIDs) are read besides
-//! them. Where input and target are the same compressed transfer syntax, the frames stay byte for
+//! UIDs), JPEG-LS Lossless and JPEG Baseline are written, and JPEG Extended and JPEG-LS Near-Lossless
+//! are read besides them. Where input and target are the same compressed transfer syntax, the frames stay byte for
 //! byte, whatever `--jpeg-quality` says (a note on stderr tells so for JPEG Baseline).
 //!
 //! - **A lossy target needs `--allow-lossy`.** The library says before anything is encoded whether
@@ -49,7 +49,7 @@
 //!   `--lossy-uid` and `--allow-lossy` are never an error on their own: without a lossy
 //!   conversion they have no effect.
 //! - **What cannot be written is exit status 2**, as a usage error is: a target without an
-//!   encoder (such as JPEG 2000, or JPEG-LS, which is read), and an image the target cannot hold
+//!   encoder (such as JPEG 2000, or JPEG-LS Near-Lossless, which is read), and an image the target cannot hold
 //!   (16-bit samples in JPEG Baseline, floating-point Pixel Data, no Pixel Data, an overlay in the
 //!   unused bits that the target would lose; `ImageTranscodeError::NoEncoder`, `Encode`,
 //!   `NoPixelData`, `FloatingPoint`, `Overlay`), with the library's reason. Everything else
@@ -144,7 +144,8 @@ writes a Part-10 file from a DICOM JSON Model document (PS3.18 Annex F), such as
                       a supported private one by UID only: 1.2.840.113619.5.2, GE's
                         (Implicit VR Little Endian, big-endian Pixel Data);
                       a compressed one with an encoder: EncapsulatedUncompressedExplicitVRLittleEndian,
-                        RLELossless, JPEGLossless, JPEGLosslessSV1, JPEGBaseline8Bit (lossy);
+                        RLELossless, JPEGLossless, JPEGLosslessSV1, JPEGLSLossless,
+                        JPEGBaseline8Bit (lossy);
                       with --from json, an encapsulated one, such as JPEG2000, for
                         encapsulated Pixel Data, which is written as it is;
                       the input's own when absent (with --from json, its (0002,0010), else

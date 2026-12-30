@@ -176,6 +176,7 @@ fn lossless_targets_decode_to_the_same_samples_and_keep_the_uid() {
             ("RLELossless", uids::RLE_LOSSLESS),
             ("JPEGLossless", uids::JPEG_LOSSLESS),
             ("JPEGLosslessSV1", uids::JPEG_LOSSLESS_SV1),
+            ("JPEGLSLossless", uids::JPEGLS_LOSSLESS),
             (
                 "EncapsulatedUncompressedExplicitVRLittleEndian",
                 uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
@@ -245,6 +246,18 @@ fn the_encodings_are_those_of_the_standard() {
     assert_eq!(parts[0][..2], [0xFF, 0xD8]);
     assert!(parts[0].windows(2).any(|marker| marker == [0xFF, 0xC3]));
     assert_eq!(parts[0][parts[0].len() - 2..], [0xFF, 0xD9]);
+
+    // JPEG-LS: the same, but for the frame header SOF55 (T.87 §C.1.1).
+    let out = scratch("shape-jpeg-ls");
+    assert!(
+        conv(&["--ts", "JPEGLSLossless"], &input, &out)
+            .status
+            .success()
+    );
+    let bytes = std::fs::read(&out).unwrap();
+    let parts = fragments(&read_back(&bytes));
+    assert_eq!(parts.len(), 1, "one fragment for the one frame");
+    assert_eq!(parts[0][..4], [0xFF, 0xD8, 0xFF, 0xF7]);
 
     // Encapsulated Uncompressed: the native frame as it is (PS3.5 Annex A.4).
     let out = scratch("shape-encapsulated");
@@ -640,14 +653,9 @@ fn a_target_that_cannot_be_written_is_status_2_with_the_reason_and_no_file() {
     let input = fixture("refuse-in", image(8, 1), explicit());
     let out = scratch("refuse-out");
 
-    // No encoder: JPEG 2000, and JPEG-LS, which has a decoder (PS3.6 Table A-1), even with
-    // --allow-lossy.
-    for name in [
-        "JPEG2000",
-        "JPEG2000Lossless",
-        "JPEGLSLossless",
-        "JPEGLSNearLossless",
-    ] {
+    // No encoder: JPEG 2000, and JPEG-LS Near-Lossless, which has a decoder (PS3.6 Table A-1), even
+    // with --allow-lossy.
+    for name in ["JPEG2000", "JPEG2000Lossless", "JPEGLSNearLossless"] {
         let output = conv(&["--allow-lossy", "--ts", name], &input, &out);
         assert_eq!(output.status.code(), Some(2), "{name}: {output:?}");
         let message = stderr(&output);
