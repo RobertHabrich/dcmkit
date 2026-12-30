@@ -492,6 +492,62 @@ as it says nothing of this one.
 An attribute that contradicts the file, such as other Rows, is an error. Nothing is guessed: without a
 Modality from you there is none, which is allowed for this kind of image but not usual.
 
+### With dcmkit encapsulate
+
+`dcmkit encapsulate` does the same for a file: `dcmkit encapsulate [options] [--] <in.jpg> <out.dcm>`.
+
+```sh
+dcmkit encapsulate --modality XC photo.jpg photo.dcm
+dcmkit encapsulate --modality XC --patient-study-of earlier.dcm photo.jpg photo.dcm
+dcmkit encapsulate --attributes patient.json -s StudyDescription="Skin check" photo.jpg photo.dcm
+dcmkit encapsulate --photometric RGB --remove-metadata photo.jpg photo.dcm
+```
+
+The attributes come from these options, all of them optional:
+
+- `-s KEY=VALUE` (or `--set`, repeatable) sets an attribute. `KEY` is a keyword (`PatientName`) or a tag
+  (`0010,0010`), as `-k` of `dcmkit find` takes it; several values are separated by a backslash. The value
+  is text in the VR of the attribute. One that is not ASCII is written in UTF-8 (`ISO_IR 192`). A sequence,
+  a binary value or an attribute the dictionary does not name cannot be given so; that is what
+  `--attributes` is for. A value that does not fit its VR, such as a date that is none, is a usage error.
+- `--modality CODE` is for `-s Modality=CODE`, such as `XC` for a photo or `OT`. The standard permits a
+  Secondary Capture Image without one, but many archives want one: without it the command says so.
+- `--photometric VALUE` says what the three color components are: `RGB`, `YBR_FULL`, `YBR_FULL_422`, or for
+  gray `MONOCHROME1` or `MONOCHROME2`, in any case.
+- `--patient-study-of FILE` takes the patient and the study from a Part-10 file or a DICOM JSON file, which
+  the command tells apart by what is in them and not by their names. The image gets a series of its own. A
+  Part-10 file is read up to its Pixel Data, and a JSON file that refers to bulk data by a `BulkDataURI` is
+  refused: nothing is fetched.
+- `--attributes FILE.json` takes any attributes, sequences too, from a DICOM JSON file. `-s` wins over it,
+  one attribute at a time.
+- `--remove-metadata` leaves Exif, XMP, comments and other metadata out of the pixel data, which stay in it
+  without this option.
+
+Everything you give with `-s` is in your shell's history and, while the command runs, in the list of
+processes that others on the machine can read. Give the data of a patient in a file, by
+`--patient-study-of` or `--attributes`, which carry every attribute and show none of them.
+
+What the library puts into `EncapsulatedJpeg::issues` is written to standard error as
+`dcmkit encapsulate: warning: ...`, in words that say what it means and what to do: the colors that were
+assumed (and `--photometric` to say otherwise), the metadata that stays with its size, a thumbnail, a
+picture that is not upright and so will be shown turned, bytes after the end of the image, a new study.
+The exit status is 0 for these, and for the note that no Modality was given.
+
+The result is validated before it is written. A finding of Error severity, which can come from
+`--attributes`, for example (`-s` refuses such a value at once), is listed and nothing is written. Warnings are
+listed, and the file is written. A finding about an attribute of the patient is listed without its message,
+which can hold the value.
+
+Exit status 2 is for a usage error, found before any file is read, and for what is refused: a JPEG file
+that DICOM has no transfer syntax for (a progressive one, one in CMYK, one that was cut off), an attribute
+that contradicts it, and two sources that give different patients, studies or time zones. It reads
+`dcmkit encapsulate: photo.jpg: <reason>`, and the reason for two sources says how to go on: use files of
+one patient and study, or give the patient yourself, with `-s` or `--attributes` and without
+`--patient-study-of`, to put the image into another study. Neither this message nor any other prints a
+patient ID, a name or an issuer. Exit status 1 is for a file that cannot be read and an output that cannot
+be written; so is a `--patient-study-of` or `--attributes` file that is neither DICOM nor valid DICOM JSON, or is malformed. An existing output is overwritten, but only once everything else has succeeded, and `-` is a
+file name, not standard output. The JPEG file, and a JSON file, can be at most 512 MiB.
+
 ## Editing a file without rewriting it
 
 `edit_file` replaces, removes or inserts elements, at any depth, and leaves every other byte as

@@ -16,6 +16,7 @@ Without Rust, take the built command for Windows, macOS or Linux from the
 | `dcmkit dump` | Prints the elements of a file, as a listing or as the DICOM JSON Model |
 | `dcmkit conv` | Converts a file between transfer syntaxes, compressed ones too, or writes one from JSON |
 | `dcmkit render` | Writes a frame of an image as a PNG picture, with the window or VOI LUT you choose |
+| `dcmkit encapsulate` | Makes a DICOM file of a JPEG file, its codestream as it is |
 | `dcmkit validate` | Validates files against the IOD of their SOP Class |
 | `dcmkit echo` | Checks that a node answers a C-ECHO |
 | `dcmkit probe` | Tells which presentation contexts and negotiation items a node accepts |
@@ -29,6 +30,7 @@ Without Rust, take the built command for Windows, macOS or Linux from the
 dcmkit dump image.dcm
 dcmkit validate --format json image.dcm
 dcmkit render --frame 2 image.dcm frame2.png
+dcmkit encapsulate --modality XC --patient-study-of earlier.dcm photo.jpg photo.dcm
 dcmkit echo --called-ae ARCHIVE pacs.example.org 104
 dcmkit store --called-ae ARCHIVE pacs.example.org 104 study/
 dcmkit listen --output-dir received --bind 127.0.0.1 11112

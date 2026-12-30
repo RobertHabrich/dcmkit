@@ -200,6 +200,16 @@ Each release names the edition of the DICOM standard its tables are generated fr
   image the target cannot hold is a typed `ImageTranscodeError`, and `Transcoded::issues` tells what
   was changed on the way. The Pixel Data made for one result is limited, to 2 GiB by default
   (`with_max_pixel_data_len`), where a compressed frame counts for its bytes and 72 more (#699).
+- **tools:** `dcmkit encapsulate` makes a DICOM file of a JPEG file, its codestream as it is, by
+  `JpegEncapsulator` (#703). Attributes come from `-s KEY=VALUE` (a keyword or a tag, repeatable),
+  `--modality`, `--photometric`, from the patient and study of another Part-10 or DICOM JSON file
+  (`--patient-study-of`, told apart by what is in it), and from a DICOM JSON file with any attributes,
+  sequences too (`--attributes`; `-s` wins). What was assumed (the colors, a new study), kept
+  (metadata, a thumbnail), left out (`--remove-metadata`, bytes after the image) or is to be known
+  (an orientation other than upright, no Modality) is on stderr as `warning:` lines in plain words.
+  The result is validated before it is written; an invalid one, two patients or studies, a JPEG
+  file the standard has no transfer syntax for, and an attribute that contradicts it are exit status
+  2 naming the file and why, with nothing written, and never with a patient ID or name on stderr.
 - **codecs:** `JpegEncapsulator` makes a DICOM instance, a Secondary Capture Image, from a JPEG file
   without encoding it again: Baseline in gray or color, Extended in gray, and Lossless. The Image
   Pixel Module comes from the headers of the file, the UIDs are new, and the patient and study from
