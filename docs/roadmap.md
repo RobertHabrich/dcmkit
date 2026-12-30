@@ -36,8 +36,8 @@ Tags: `v0.1.0`, `v0.2.0`, `v0.3.0` and `v0.4.0` mark the commits that completed 
 `dcmkit` and `dcmkit-cli` are on crates.io from 0.5.0 on
 ([process/releasing.md](process/releasing.md)).
 
-Requirements: 99 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented ones),
-and 16 draft (codecs, `store --transfer-syntaxes` for 0.6; the
+Requirements: 100 implemented, 9 accepted (the 0.0 slice, traced to tests like the implemented ones),
+and 15 draft (codecs for 0.6; the
 browser tools and `deidentify` for 0.7; TLS and the conformance statement for 1.0). The library reads and writes the
 uncompressed transfer syntaxes, edits values in place, encodes and decodes the DICOM JSON Model,
 reads and writes DICOMDIRs, validates against the IOD tables of PS3.3, and de-identifies by the

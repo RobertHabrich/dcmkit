@@ -342,6 +342,8 @@ fn report(outcome: &Outcome) {
   the Pixel Data that is decoded or encoded for it. Between two uncompressed transfer syntaxes nothing
   is, so that limit does not bound the copy: it takes as much as the Pixel Data of the file.
 
+[`dcmkit store --transfer-syntaxes`](store-command.md#transcoding) is the same on the command line.
+
 ## Querying and retrieving
 
 `query_retrieve::find`, `move_to` and `get` are `findscu`, `movescu` and `getscu`, for the Patient

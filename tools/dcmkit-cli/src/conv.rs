@@ -263,7 +263,7 @@ fn cannot_write(uid: &str) -> String {
 
 /// The transfer syntax `uid` as a message names it: `Keyword (uid)` when the UID registry
 /// (PS3.6 Table A-1) has it, else the UID.
-fn syntax_name(uid: &str) -> String {
+pub(crate) fn syntax_name(uid: &str) -> String {
     match dcmkit::dictionary::uid(uid) {
         Some(entry) => format!("{} ({uid})", entry.keyword),
         None => uid.to_owned(),
@@ -309,16 +309,16 @@ fn parse_deflate_level(level: &str) -> Result<DeflateLevel, (u8, String)> {
         .ok_or_else(|| usage_error(&format!("deflate level {level} is not one of 0 to 9")))
 }
 
-/// The quality `quality` names for `--jpeg-quality`, or the usage error for it.
-fn parse_jpeg_quality(quality: &str) -> Result<u8, (u8, String)> {
+/// The quality `quality` names for `--jpeg-quality`, or the message of the usage error for it.
+pub(crate) fn parse_jpeg_quality(quality: &str) -> Result<u8, String> {
     if quality.is_empty() {
-        return Err(usage_error("--jpeg-quality needs a quality from 1 to 100"));
+        return Err("--jpeg-quality needs a quality from 1 to 100".to_owned());
     }
     quality
         .parse()
         .ok()
         .filter(|quality| (1..=100).contains(quality))
-        .ok_or_else(|| usage_error(&format!("JPEG quality {quality} is not one of 1 to 100")))
+        .ok_or_else(|| format!("JPEG quality {quality} is not one of 1 to 100"))
 }
 
 /// The SOP Instance UID policy `name` names for `--lossy-uid`, or the usage error for it.
@@ -372,7 +372,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         } else if let Some(value) = option_value(option, "--deflate-level", &mut args) {
             deflate_level = parse_deflate_level(&value)?;
         } else if let Some(value) = option_value(option, "--jpeg-quality", &mut args) {
-            jpeg_quality = Some(parse_jpeg_quality(&value)?);
+            jpeg_quality = Some(parse_jpeg_quality(&value).map_err(|error| usage_error(&error))?);
         } else if let Some(value) = option_value(option, "--lossy-uid", &mut args) {
             lossy_uid = parse_lossy_uid(&value)?;
         } else if let Some(value) = option_value(option, "--from", &mut args) {
@@ -458,15 +458,16 @@ const fn status_of(error: &ImageTranscodeError) -> u8 {
     }
 }
 
-/// The codecs of the library, with JPEG Baseline at `quality` if one is asked for.
-fn codecs_for(quality: Option<u8>) -> Result<CodecRegistry, Failure> {
+/// The codecs of the library, with JPEG Baseline at `quality` if one is asked for, or the message of
+/// the usage error for it.
+pub(crate) fn codecs_for(quality: Option<u8>) -> Result<CodecRegistry, String> {
     let codecs = CodecRegistry::new();
     let Some(quality) = quality else {
         return Ok(codecs);
     };
     let encoder = JpegBaselineEncoder::new()
         .with_quality(quality)
-        .map_err(|err| usage_error(&format!("--jpeg-quality: {err}")))?;
+        .map_err(|err| format!("--jpeg-quality: {err}"))?;
     Ok(codecs.with_encoder(uids::JPEG_BASELINE8_BIT, encoder))
 }
 
@@ -534,7 +535,8 @@ fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
     let options = WriteOptions::new()
         .with_encoding(args.encoding)
         .with_deflate_level(args.deflate_level);
-    let engine = Transcoder::new(codecs_for(args.jpeg_quality)?)
+    let codecs = codecs_for(args.jpeg_quality).map_err(|error| usage_error(&error))?;
+    let engine = Transcoder::new(codecs)
         .with_write_options(options)
         .with_lossy_uid(args.lossy_uid);
     check_target(args, &engine, from, to)?;

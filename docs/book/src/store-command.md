@@ -7,6 +7,7 @@ it receives into a directory. They are `dcmkit::services::storage` on the comman
 
 ```text
 dcmkit store [--ae-title T] [--called-ae T] [--priority low|medium|high] [--stop-on-failure]
+             [--transfer-syntaxes TS[,TS...] [--allow-lossy] [--jpeg-quality 1-100]]
              [--connect-timeout S] [--acse-timeout S] [--dimse-timeout S]
              [--format text|json] [--] <host> <port> <path>...
 dcmkit listen [...] --output-dir DIR [--sop-classes AS[,AS...]]
@@ -33,12 +34,12 @@ be read, is a failure.
 
 Only the File Meta Information of each file is read: its Media Storage SOP Class UID, Media
 Storage SOP Instance UID and Transfer Syntax UID (PS3.10 §7.1) are those of the C-STORE request.
-The data set is sent as it is stored, byte for byte, in its own transfer syntax, never decoded or
+The data set is sent as it is stored, byte for byte, in its own transfer syntax, not decoded or
 converted: a file that is not conformant arrives as it is. `store` proposes one presentation
 context for each SOP Class and transfer syntax among the files, over as many associations as
 that takes, at most 128 contexts each (PS3.8 §9.3.2.2). An instance whose transfer syntax the
-peer does not accept for its SOP Class is not sent (`not-accepted`); there is no option to choose
-the transfer syntax, as nothing is converted.
+peer does not accept for its SOP Class is not sent (`not-accepted`), unless
+[`--transfer-syntaxes`](#transcoding) says what to transcode it into.
 
 A Media Storage SOP Instance UID that is malformed (PS3.5 §9.1), such as one with an empty
 component, is sent as it is stored, as long as it is still digits and periods, 64 at most (PS3.5
@@ -61,6 +62,50 @@ whatever became of those before it; with it, `store` stops at the first instance
 stored and reports the rest as not sent (`stopped`), and a file that cannot be opened, named
 or in a directory, stops it before anything is sent.
 
+### Transcoding
+
+```bash
+dcmkit store --transfer-syntaxes JPEGLosslessSV1,ExplicitVRLittleEndian pacs.example.org 104 study/
+dcmkit store --transfer-syntaxes JPEGBaseline8Bit,ExplicitVRLittleEndian --allow-lossy \
+             --jpeg-quality 90 viewer.example.org 104 study/
+```
+
+`--transfer-syntaxes` names the transfer syntaxes to transcode into where the peer does not accept
+an instance's own, each a UID or a registry keyword, the preferred one first. They are proposed for
+every SOP Class beside those of the files. An instance whose own is accepted is still sent as it is
+stored; any other is sent as a copy, in the first of the list that is accepted for its SOP Class and
+that can hold its image. JPEG Baseline holds 8 bits, and no compressed transfer syntax takes a
+structured report, so an uncompressed one at the end of the list is a good idea. The files are never
+changed. The list takes the uncompressed transfer syntaxes, `RLELossless`, `JPEGLossless`,
+`JPEGLosslessSV1` and `JPEGBaseline8Bit`, as [`dcmkit conv`](writing.md#compressing-and-decompressing-the-images-of-a-file) does; any other is a usage
+error.
+
+One that compresses with a loss, JPEG Baseline, is taken only with `--allow-lossy`. The copy is then a
+new instance, with a new SOP Instance UID (PS3.3 §C.7.6.1.1.5); a structured report or a presentation
+state that refers to the original keeps naming the original. `--jpeg-quality` is the quality of JPEG
+Baseline, 1 to 100. Both need `--transfer-syntaxes`.
+
+The line of a copy says what was sent, and what the conversion noted:
+
+```text
+study/1.dcm: Success; sent in JPEGLosslessSV1 (1.2.840.10008.1.2.4.70)
+study/2.dcm: Success; sent in JPEGBaseline8Bit (1.2.840.10008.1.2.4.50), compressed with loss, as new SOP Instance UID 2.25.27182818284590452353602874713526624977
+study/3.dcm: no response: the peer aborted the association by the service-user before it responded; the copy it began to send is in JPEGLosslessSV1 (1.2.840.10008.1.2.4.70)
+study/4.dcm: not sent: for 1.2.840.10008.5.1.4.1.1.7, of the transfer syntaxes to transcode into only lossy ones were accepted (1.2.840.10008.1.2.4.50), and lossy compression is not allowed; --allow-lossy allows it
+```
+
+`no response` is a copy whose sending had begun, but to which no valid response came: the association
+ended, the time ran out, or the peer sent another message or a faulty one instead. The peer may have the
+copy or not. In JSON its `result` is `not-sent`, as for every instance without a valid response, and
+`sent_transfer_syntax` tells it from one of which nothing went out.
+
+The peer waits while an instance is transcoded, which takes long for a large one, and may give up:
+DCMTK's `storescp` does after 60 seconds, unless its `-ts` says otherwise. If it has, `store` opens the
+association once more for that instance and sends the finished copy there, and what follows. The timeouts
+of `store` itself do not run meanwhile.
+
+### The report
+
 It prints a line per file as it goes, then the counts:
 
 ```text
@@ -82,7 +127,7 @@ association by association. Unless every instance was stored, the failure goes t
 | Exit status | Kind | When |
 |-------------|------|------|
 | 0 | | every instance was stored, with Success or a Warning; skipped files do not count |
-| 1 | `failed` | an instance was not stored: answered with a Failure, not accepted, not readable, or not sent after `--stop-on-failure` |
+| 1 | `failed` | an instance was not stored: answered with a Failure, not accepted, not transcoded, not readable, or not sent after `--stop-on-failure` |
 | 2 | | a usage error, such as no path |
 | 3 | `rejected` | an association was rejected (A-ASSOCIATE-RJ) |
 | 4 | `aborted` | an association was aborted (A-ABORT), the peer broke the protocol, closed the connection or released the association before it answered, or the connection failed |
@@ -115,6 +160,9 @@ then a `summary` event:
 | `result` | `stored` (Success), `warning` (stored, with a Warning), `failed` (a Failure, or another status that does not say it was stored), `not-sent` or `skipped` |
 | `status` | once a response has come: its status, an integer |
 | `error_comment`, `offending_elements` | the Error Comment and the Offending Elements (as `(gggg,eeee)`) of the response, if it has them |
+| `sent_transfer_syntax` | of an instance sent as a transcoded copy: the transfer syntax the copy was sent in; `transfer_syntax` stays that of the file |
+| `sent_sop_instance` | of a copy compressed with a loss: its new SOP Instance UID; `sop_instance` stays that of the file |
+| `issues`, `warnings` | of a transcoded copy: what the conversion of the image found, and what the writer warned of, each an array of texts, if there are any |
 | `malformed_sop_instance` | of an instance sent with a malformed SOP Instance UID, as it is stored: why it is malformed |
 | `reason` | of a file not sent or skipped, as below |
 | `rejection`, `abort` | of an association rejected or aborted, the objects `echo` prints |
@@ -123,6 +171,10 @@ then a `summary` event:
 | `reason` | Why |
 |----------|-----|
 | `not-accepted` | no presentation context was accepted for the instance's SOP Class in its transfer syntax |
+| `no-target-accepted` | neither its own transfer syntax was accepted for its SOP Class, nor one of `--transfer-syntaxes` |
+| `lossy-not-allowed` | of those of `--transfer-syntaxes`, only ones that compress with a loss were accepted, without `--allow-lossy` |
+| `not-decodable` | its own transfer syntax was not accepted, and is one the library cannot decode to transcode it |
+| `transcoding-failed` | its data set or image is damaged, or no transfer syntax accepted can hold the image |
 | `unreadable` | the file cannot be read, or has a File Meta Information that cannot be read; or an entry or a subdirectory of a directory cannot be read |
 | `rejected` | its association was rejected |
 | `aborted` | its association was aborted, or failed, as it was sent or opened |

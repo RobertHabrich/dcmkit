@@ -33,13 +33,14 @@ dcmkit render --frame 2 image.dcm frame2.png
 dcmkit encapsulate --modality XC --patient-study-of earlier.dcm photo.jpg photo.dcm
 dcmkit echo --called-ae ARCHIVE pacs.example.org 104
 dcmkit store --called-ae ARCHIVE pacs.example.org 104 study/
+dcmkit store --transfer-syntaxes JPEGLosslessSV1,ExplicitVRLittleEndian pacs.example.org 104 study/
 dcmkit listen --output-dir received --bind 127.0.0.1 11112
 ```
 
 `dcmkit help <command>` lists the options of a command, and the
 [user guide](https://roberthabrich.github.io/dcmkit/) describes the network commands and
-`validate` in full. Compressed images are listed, sent and stored as they are; the command does
-not decompress them yet.
+`validate` in full. Compressed images are listed, sent and stored as they are. `dcmkit conv`
+converts them, and `dcmkit store --transfer-syntaxes` does so where the peer does not accept them.
 
 The network commands speak plain DICOM, without TLS. `dcmkit listen` without `--bind` listens on
 every interface of the machine.
