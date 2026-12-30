@@ -190,6 +190,14 @@ fn encoders() -> impl Strategy<Value = Encoder> {
         } else {
             (tile, start)
         };
+        // Up to a tile-part for each resolution level of each component of each precinct (PCRL, CPRL). A
+        // tile can have 255 (T.800 Table A.6), which the encoder does not check: at most 240 in tiles of
+        // 16, 135 with precincts of 16, but 1500 with precincts of 4 and no tiles.
+        let precinct = if in_parts && tile.is_none() {
+            precinct.map(|side| side.max(16))
+        } else {
+            precinct
+        };
         // The encoder has no lowest resolution level without a sample.
         let shortest = width
             .min(height)
