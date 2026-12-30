@@ -1,9 +1,10 @@
-# Fuzzing the reader and the network protocol
+# Fuzzing the reader, the network protocol and the codecs
 
 Coverage-guided fuzzing with [cargo-fuzz] and libFuzzer of `dcmkit::parser::read_file_with`, for
 REQ-PARSE-0006: whatever the input, reading returns a data set or a typed error with its byte
-offset, and never panics, hangs or allocates without bound; and of what `dcmkit::net` does with
-the bytes a peer sends, for REQ-NET-0001 to REQ-NET-0005.
+offset, and never panics, hangs or allocates without bound; of what `dcmkit::net` does with
+the bytes a peer sends, for REQ-NET-0001 to REQ-NET-0005; and of what `dcmkit::codecs` does with
+compressed images, for REQ-CODEC-0004, REQ-CODEC-0011 and REQ-CODEC-0013.
 
 This is a workspace of its own: the targets need a nightly toolchain and libFuzzer, which the
 stable workspace must not depend on.
@@ -15,6 +16,9 @@ stable workspace must not depend on.
 | `read_file` | arbitrary bytes |
 | `structured` | a plausible file built by [`arbitrary`] — Part-10 header, bare File Meta group or none; any of five encodings; elements, sequences, items and encapsulated Pixel Data with right or deliberately wrong lengths — then a few bytes damaged and possibly cut short. It reaches the structural error paths random bytes rarely get to. |
 | `net` | arbitrary bytes as an exchange with a peer: three bytes that choose the state the association starts in and the limits, then local events (timers, the connection, the application's requests), then the bytes the peer sends ([`src/net.rs`](src/net.rs) has the layout). |
+| `codec` | arbitrary bytes as the codestream of one frame, after ten that choose the transfer syntax, a limit and the attributes of the image ([`src/codecs/codec.rs`](src/codecs/codec.rs)). The transfer syntaxes are those the library has a decoder for in this build (see "A new codec" below). |
+| `transcode` | a small image instance and the transfer syntax to convert it to: 21 bytes that choose both transfer syntaxes, the limits, the attributes, the number of frames, the offset table, where the fragments are cut and whether there is an icon, then the pixel data ([`src/codecs/transcode.rs`](src/codecs/transcode.rs)). |
+| `encapsulate` | arbitrary bytes as a JPEG file. |
 
 The reader's targets apply [`check`](src/lib.rs): under every combination of `allow_raw` and
 `strict`,
@@ -37,6 +41,38 @@ machine with the events all that stands for, as the driver of an association doe
   and the connection the effects leave fit the state, and a lost connection ends the association;
 - every message is a command set, data of even length and an end, in an accepted presentation
   context.
+
+The targets of the codecs apply the checks in [`src/codecs/`](src/codecs/mod.rs), each to what the
+documentation promises. Nothing panics, every error is a typed one, and:
+
+- `codec`, of a frame that decodes: it is within the limit, and refused with a limit of one byte less;
+  it is as long as its description says; its samples can be read; and a decoder told to fill what is
+  missing gives the same frame, or says what is missing;
+- `transcode`, of an image that is converted: the result reads; the Pixel Data made is within the
+  limit, and refused with a limit of one byte less (checked up to 64 KiB of it only, as the image is
+  converted a second time for this); every frame decodes, to the samples it had if the target is
+  lossless, and the attributes say what the frames are; a loss is stated; and pixel data that is not to
+  be converted stays byte for byte;
+- `encapsulate`, of a file that is accepted: the codestream is that of the file, less the metadata
+  where it is to be removed; the instance is written and read; and removing the metadata changes neither
+  whether the frame decodes nor to what, and nothing the second time.
+
+### A new codec
+
+The targets find the codecs by asking the library, so one that every build has is fuzzed at once. The
+rest is by hand:
+
+- a codec behind a Cargo feature of `dcmkit` (ADR 0008, ADR 0009) is only there if the dependency in
+  [`Cargo.toml`](Cargo.toml) enables the feature. Without it, the codec is not fuzzed, and nothing says
+  so;
+- a decoder that can fill what is missing goes into `lenient` in `src/codecs/codec.rs`;
+- a transfer syntax that always loses something, as the library's own list has it, goes into
+  `lossy_source` in `src/codecs/transcode.rs`; one that can be lossless too, as JPEG 2000 can, does
+  not. With an encoder, what Photometric Interpretation its result has is checked
+  against the source for JPEG Baseline only, by `baseline_label` there;
+- it needs seeds (below). Those of a codec behind a feature can be made, and be expected by the test
+  that replays them, only where the feature is on;
+- its documented memory may need another `-malloc_limit_mb` ("In CI").
 
 ## Running
 
@@ -85,10 +121,13 @@ With the flags and seeds of CI, but for 60 seconds. libFuzzer adds what it finds
 directory, which has to exist; the others are only read.
 
 ```sh
-mkdir -p corpus/read_file corpus/structured corpus/net
+mkdir -p corpus/read_file corpus/structured corpus/net corpus/codec corpus/transcode corpus/encapsulate
 cargo +nightly-2026-10-01 fuzz run read_file corpus/read_file seeds regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
 cargo +nightly-2026-10-01 fuzz run structured corpus/structured -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
 cargo +nightly-2026-10-01 fuzz run net corpus/net seeds-net regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=64
+cargo +nightly-2026-10-01 fuzz run codec corpus/codec seeds-codec regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=5
+cargo +nightly-2026-10-01 fuzz run transcode corpus/transcode seeds-transcode regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=12
+cargo +nightly-2026-10-01 fuzz run encapsulate corpus/encapsulate seeds-jpeg seeds-encapsulate regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=4
 ```
 
 CI also seeds `read_file` with the conformance corpus. To do the same, fetch it on the host
@@ -100,8 +139,8 @@ It has to be inside the repository for the container to see it.
 
 The fuzzer writes the input that failed to `artifacts/<target>/` and prints its path. A CI
 run's finding is in its `fuzz-artifacts-<target>` download: unpack that into `fuzz/artifacts/`.
-Give the file instead of the directories to run just that input, with the target's limits (for
-`net`, `-malloc_limit_mb=64` too):
+Give the file instead of the directories to run just that input, with the target's limits (the
+`-malloc_limit_mb` of its command above too, where it has one):
 
 ```sh
 cargo +nightly-2026-10-01 fuzz run read_file artifacts/read_file/crash-<hash> -- -timeout=10 -rss_limit_mb=2048
@@ -114,6 +153,19 @@ seeded from the conformance corpus: for 5 minutes each nightly and on demand, an
 seconds on a pull request that changes this workspace or the workflow. `net` runs with
 `-malloc_limit_mb=64` as well: no length a peer claims may make the library allocate much, and
 its documented worst case is about 24 times an input of at most 64 KiB.
+
+The targets of the codecs have a `-malloc_limit_mb` too, for the largest single allocation. They set
+the limits that an application would, so it follows from these and from the memory that the codecs
+document beside the frame:
+
+| Target | Limits it sets | Largest allocation | `-malloc_limit_mb` |
+|---|---|---|---|
+| `codec` | a frame of 4 MiB | the frame, 4 MiB; beside it at most as much again for subsampled components, and 3 MiB for some lines | 5 |
+| `transcode` | a frame of 1 MiB, 4 MiB of Pixel Data | of an encoder, 10 MiB for some lines, or 8 bytes for each of up to a million samples; and the result as it grows, twice the Pixel Data | 12 |
+| `encapsulate` | a frame of 1 MiB | 3 MiB for some lines | 4 |
+
+An allocation of exactly the limit counts as over it. A codec that is added and documents more needs
+another number, here and in the workflow.
 
 ## Seeds and regressions
 
@@ -129,15 +181,25 @@ its documented worst case is about 24 times an input of at most 64 KiB.
   bump; the generator does not delete a seed that is renamed or dropped.
 - `seeds-jpeg/` — JPEG codestreams, without a DICOM file around them, written by the same command
   with the encoders of the decoder's tests: one per structure the decoder handles, of the lossless
-  process and, those named `dct-…`, of Baseline and Extended. No target reads them yet.
+  process and, those named `dct-…`, of Baseline and Extended. `encapsulate` reads them as they are.
+- `seeds-codec/`, `seeds-transcode/`, `seeds-encapsulate/` — the seeds of the targets of the codecs,
+  written by the same command from `crates/dcmkit/tests/integration/codecs/fuzz_seeds.rs`: the
+  codestreams of `seeds-jpeg/` with the attributes that go with them, and others of RLE Lossless and
+  Encapsulated Uncompressed; images to convert, from and to every transfer syntax with a codec; and
+  JPEG files with the segments of JFIF, Exif, Adobe and ICC profiles, and comments. A codec that is
+  added needs a seed that decodes and, with an encoder, one that is converted to it: the test that
+  replays them fails without. The generator does not delete a seed that is renamed or dropped, but the
+  test finds it.
 - `regressions/` — one file per fixed finding: the bytes that reached the reader, named
   `<target>-<short description>.dcm`, and for `net` the input, named
   `net-<short description>.bin`. For a `structured` finding, that is the rendered file, not
-  libFuzzer's artifact.
+  libFuzzer's artifact. The names for the targets of the codecs, and what to look at in their inputs,
+  are in [`regressions/README.md`](regressions/README.md).
 
 The reader's are replayed by `crates/dcmkit/tests/integration/parser/fuzz_inputs.rs` under the same
 checks on the stable toolchain, so a finding stays fixed in every `cargo test`; those of `net` by
-`crates/dcmkit/tests/integration/net/fuzz_inputs.rs`, which includes `src/net.rs` itself. To land a
+`crates/dcmkit/tests/integration/net/fuzz_inputs.rs`, which includes `src/net.rs` itself; and those of
+the codecs by `crates/dcmkit/tests/integration/codecs/fuzz_inputs.rs`, which includes `src/codecs/`. To land a
 finding: fix it, add its reproducer to `regressions/`, and keep `check` and the parser's test in
 step.
 
