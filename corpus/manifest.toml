@@ -65,6 +65,15 @@ mse = 0.06
 max_abs = 1
 mse = 0.04
 
+[decoded_tolerance.JPEGLSLossless]
+max_abs = 0
+mse = 0.0
+
+# T.87 §A.4.4 says what a decoder makes of a near-lossless sample, so they all have the same (#693).
+[decoded_tolerance.JPEGLSNearLossless]
+max_abs = 0
+mse = 0.0
+
 
 # --- pydicom ---------------------------------------------------------------------------------
 
@@ -4563,3 +4572,14 @@ gdcm = { outcome = "exact", why = "As DCMTK: 3 by 3 pixels, one block a componen
 
 [decoded."wg04/JPLY/RG3_JPLY"]
 gdcm = { outcome = "differs", nature = "samples", max_abs = 1024, why = "The loss carried 8 samples to 1024, above the 10 bits of Bits Stored (0028,0101): GDCM 3.2.6 cuts them to 10 bits, which makes 0. The library, as DCMTK, keeps them, and describes the frame with the 12 bits of the codestream" }
+
+[decoded."pydicom-data/JLSL_08_07_0_1F.dcm"]
+dcmtk = { outcome = "refuses", why = "The codestream has 7 bits a sample and does not state the thresholds T1, T2 and T3. dcmdjpls 3.7.0 works out other default ones than T.87 Figure C.5 for a MAXVAL below 128: it decodes a 7-bit image that states these thresholds, and refuses the same without them. CharLS 2.4.5 has the samples the library has" }
+gdcm = { outcome = "refuses", why = "As DCMTK: GDCM 3.2.6 works out other default thresholds than T.87 Figure C.5 for a MAXVAL below 128" }
+
+[decoded."pydicom-data/JLSL_16_15_1_1F.dcm"]
+gdcm = { outcome = "differs", nature = "samples", max_abs = 32768, why = "Signed samples of 15 bits in cells of 16: the low 15 bits are the same, and the top bit, which is not part of the sample (PS3.5 §8.1.1), is the sign in the buffer that GDCM 3.2.6 returns after it changed the transfer syntax. The library, as DCMTK, leaves it as the codestream has it, 0, and so does the buffer that GDCM returns without that change" }
+
+[decoded."gdcm/JPEG_LS_InvalidEscapeSequence_COM_padding.dcm"]
+dcmtk = { outcome = "refuses", why = "The coded data is padded with two bits of 1, where T.87 §A.1 has 0. dcmdjpls 3.7.0 finds data left over and refuses the image; with the two bits made 0, and nothing else changed, it has the samples the library has" }
+gdcm = { outcome = "refuses", why = "As DCMTK: GDCM 3.2.6 refuses the two padding bits of 1, and has the samples the library has once they are 0" }
