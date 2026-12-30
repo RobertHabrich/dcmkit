@@ -135,13 +135,11 @@ impl Regular {
             self.number >>= 1;
         }
         self.number += 1;
-        if self.bias <= -self.number {
-            self.bias = (self.bias + self.number).max(1 - self.number);
-            self.correction = (self.correction - 1).max(-128);
-        } else if self.bias > 0 {
-            self.bias = (self.bias - self.number).min(0);
-            self.correction = (self.correction + 1).min(127);
-        }
+        // Code segment A.13, without a branch: which way it goes is hard to foretell.
+        let change = i32::from(self.bias > 0) - i32::from(self.bias <= -self.number);
+        self.correction = (self.correction + change).clamp(-128, 127);
+        // Without a change it is in these bounds already.
+        self.bias = (self.bias - change * self.number).clamp(1 - self.number, 0);
     }
 }
 
