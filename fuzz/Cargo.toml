@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
-description = "cargo-fuzz targets for the DICOM reader (REQ-PARSE-0006) and the network protocol (REQ-NET-0001 to REQ-NET-0005); see README.md."
+description = "cargo-fuzz targets for the DICOM reader (REQ-PARSE-0006), the network protocol (REQ-NET-0001 to REQ-NET-0005) and the codecs (REQ-CODEC-0004, REQ-CODEC-0011, REQ-CODEC-0013); see README.md."
 
 [package.metadata]
 cargo-fuzz = true
@@ -12,7 +12,8 @@ cargo-fuzz = true
 [dependencies]
 arbitrary = { version = "1", features = ["derive"] }
 libfuzzer-sys = "0.4"
-# Without its feature `tokio`: the driver over tokio is no input a peer controls.
+# Without its feature `tokio`: the driver over tokio is no input a peer controls. But the feature of a
+# codec is to be enabled here: without it, no target would fuzz that codec, and none would say so.
 dcmkit = { path = "../crates/dcmkit" }
 
 # A workspace of its own: fuzz targets build with a nightly toolchain and libFuzzer, which the
@@ -37,6 +38,27 @@ bench = false
 [[bin]]
 name = "net"
 path = "fuzz_targets/net.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "codec"
+path = "fuzz_targets/codec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transcode"
+path = "fuzz_targets/transcode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "encapsulate"
+path = "fuzz_targets/encapsulate.rs"
 test = false
 doc = false
 bench = false
