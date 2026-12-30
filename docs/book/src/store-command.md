@@ -77,7 +77,7 @@ stored; any other is sent as a copy, in the first of the list that is accepted f
 that can hold its image. JPEG Baseline holds 8 bits, and no compressed transfer syntax takes a
 structured report, so an uncompressed one at the end of the list is a good idea. The files are never
 changed. The list takes the uncompressed transfer syntaxes, `RLELossless`, `JPEGLossless`,
-`JPEGLosslessSV1` and `JPEGBaseline8Bit`, as [`dcmkit conv`](writing.md#compressing-and-decompressing-the-images-of-a-file) does; any other is a usage
+`JPEGLosslessSV1`, `JPEGLSLossless` and `JPEGBaseline8Bit`, as [`dcmkit conv`](writing.md#compressing-and-decompressing-the-images-of-a-file) does; any other is a usage
 error.
 
 One that compresses with a loss, JPEG Baseline, is taken only with `--allow-lossy`. The copy is then a

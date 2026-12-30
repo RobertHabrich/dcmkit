@@ -202,9 +202,9 @@ writes them.
 ## Compressing and decompressing the images of a file
 
 `dcmkit::codecs::Transcoder` converts a file from any transfer syntax the library decodes to any it
-writes, the uncompressed ones and those with an encoder: RLE Lossless, JPEG Lossless and JPEG
-Baseline, or that of an encoder of your own. It writes the attributes that describe the pixel data to
-match, and leaves every other element as it was:
+writes, the uncompressed ones and those with an encoder: RLE Lossless, JPEG Lossless, JPEG-LS Lossless
+and JPEG Baseline, or that of an encoder of your own. It writes the attributes that describe the pixel
+data to match, and leaves every other element as it was:
 
 ```rust
 # use dcmkit::dictionary::{tags, uids};
@@ -300,6 +300,7 @@ input may be compressed too:
 ```text
 dcmkit conv --ts RLELossless in.dcm out.dcm
 dcmkit conv --ts JPEGLossless in.dcm out.dcm
+dcmkit conv --ts JPEGLSLossless in.dcm out.dcm
 dcmkit conv --ts ExplicitVRLittleEndian compressed.dcm native.dcm
 dcmkit conv --ts JPEGBaseline8Bit --allow-lossy --jpeg-quality 85 in.dcm out.dcm
 dcmkit conv --ts JPEGBaseline8Bit --allow-lossy --lossy-uid keep in.dcm out.dcm
@@ -426,6 +427,14 @@ stored, signed or unsigned, and unsigned `PALETTE COLOR`, `RGB` and `YBR_FULL` (
 and refuses any other frame instead of changing it. The Bits Stored of a frame are kept, and the
 description of the result has them in cells of 8 bits or 16, ending at the High Bit one below them:
 take the attributes of the pixel data from it, as for JPEG Baseline.
+
+## Compressing a frame as JPEG-LS
+
+JPEG-LS Lossless (`uids::JPEGLS_LOSSLESS`) mostly makes a shorter codestream than JPEG Lossless, and gives
+every sample back too. Every registry has a `JpegLsEncoder` for it, which takes and refuses the same
+frames as `JpegLosslessEncoder` (PS3.5 Table 8.2.3-1), has nothing to set either, and describes the
+result the same way. The components of a color frame are line-interleaved in one scan. Files in JPEG-LS
+Near-Lossless are only read: there is no encoder for it.
 
 ## Making a DICOM file from a JPEG file
 
