@@ -88,7 +88,8 @@ use view::{PixelData, view};
 /// The result of a lossless compression, or of none, is the same image and keeps its UID. Lossy Image
 /// Compression that is 01 stays 01. Where the source is in JPEG Baseline or JPEG Extended, which always
 /// lose something, and does not say so, it is set to 01 when the transfer syntax changes, as nothing
-/// else would tell later ([`TranscodeIssue::LossNotStated`]).
+/// else would tell later ([`TranscodeIssue::LossNotStated`]). A source in JPEG-LS Near-Lossless, which
+/// can be without a loss, is left as it is.
 ///
 /// A multi-frame image with functional groups has attributes for the derivation of each frame, such as
 /// Frame Type (0008,9007) and Derivation Image Sequence (0008,9124). They stay as they are.

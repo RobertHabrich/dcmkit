@@ -1,0 +1,126 @@
+//! The contexts of a scan: what the samples coded so far say of how the next one is to be coded (T.87
+//! §A.2.1, §A.5, §A.6, §A.7.2).
+
+use crate::codecs::jpeg_ls::parameters::Coding;
+
+/// The contexts of regular mode: T.87 has 365, one for each vector of quantized gradients without its
+/// sign.
+pub(super) const REGULAR: usize = 365;
+
+/// A context of regular mode. The names of T.87 are in capitals.
+///
+/// No sum overflows: an error is at most 2^15, and RESET at most 2^16 - 1, so A is below 2^31.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Regular {
+    /// The sum of the magnitudes of the errors: A.
+    sum: i32,
+    /// The sum of the errors: B.
+    bias: i32,
+    /// What the prediction is corrected by: C.
+    pub(super) correction: i32,
+    /// The samples there were: N.
+    number: i32,
+}
+
+/// A context of the samples that end a run.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Interruption {
+    /// A, for which the sums of [`Regular`] hold.
+    sum: i32,
+    /// N.
+    number: i32,
+    /// The errors below 0: Nn.
+    negative: i32,
+}
+
+/// The smallest number that is a power of 2 times `number`, at least 1, and not below `sum`: which one
+/// it is (T.87 Code segment A.10).
+#[inline]
+fn golomb(number: i32, sum: i32) -> u32 {
+    let close = number.leading_zeros().saturating_sub(sum.leading_zeros());
+    close + u32::from(number << close < sum)
+}
+
+impl Regular {
+    pub(super) fn new(coding: &Coding) -> Self {
+        Self {
+            sum: coding.first_sum(),
+            bias: 0,
+            correction: 0,
+            number: 1,
+        }
+    }
+
+    /// The Golomb coding variable k (T.87 §A.5.1).
+    #[inline]
+    pub(super) fn golomb(&self) -> u32 {
+        golomb(self.number, self.sum)
+    }
+
+    /// Whether the errors are mapped the other way round where k is 0 and nothing is lost (T.87
+    /// §A.5.2).
+    #[inline]
+    pub(super) fn mostly_negative(&self) -> bool {
+        2 * self.bias <= -self.number
+    }
+
+    /// Takes the `error` of a sample into account, of a magnitude of at most 2^15, which stands for
+    /// `step` times as much (T.87 §A.6).
+    #[inline]
+    pub(super) fn update(&mut self, error: i32, step: i32, reset: i32) {
+        self.bias += error * step;
+        self.sum += error.abs();
+        if self.number == reset {
+            self.sum >>= 1;
+            // Rounded down, as the formula of T.87 for a negative one comes to.
+            self.bias >>= 1;
+            self.number >>= 1;
+        }
+        self.number += 1;
+        if self.bias <= -self.number {
+            self.bias = (self.bias + self.number).max(1 - self.number);
+            self.correction = (self.correction - 1).max(-128);
+        } else if self.bias > 0 {
+            self.bias = (self.bias - self.number).min(0);
+            self.correction = (self.correction + 1).min(127);
+        }
+    }
+}
+
+impl Interruption {
+    pub(super) fn new(coding: &Coding) -> Self {
+        Self {
+            sum: coding.first_sum(),
+            number: 1,
+            negative: 0,
+        }
+    }
+
+    /// The Golomb coding variable k, for a sample next to which there are two that are alike or not:
+    /// `RItype`, 1 or 0 (T.87 §A.7.2, steps 4 and 5).
+    #[inline]
+    pub(super) fn golomb(&self, alike: bool) -> u32 {
+        let more = if alike { self.number >> 1 } else { 0 };
+        golomb(self.number, self.sum + more)
+    }
+
+    /// Whether an odd mapped error, one of which T.87 calls the flag `map`, is one below 0 (T.87 Code
+    /// segment A.21).
+    #[inline]
+    pub(super) fn odd_is_negative(&self, golomb: u32) -> bool {
+        golomb != 0 || 2 * self.negative >= self.number
+    }
+
+    /// Takes a sample into account whose `error` was `mapped` to a number (T.87 Code segment A.23).
+    #[inline]
+    pub(super) fn update(&mut self, error: i32, mapped: i32, alike: bool, reset: i32) {
+        self.negative += i32::from(error < 0);
+        self.sum += (mapped + 1 - i32::from(alike)) >> 1;
+        if self.number == reset {
+            self.sum >>= 1;
+            self.number >>= 1;
+            self.negative >>= 1;
+        }
+        self.number += 1;
+    }
+}

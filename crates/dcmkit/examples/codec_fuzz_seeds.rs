@@ -23,6 +23,13 @@ mod jpeg_encoder;
 #[path = "../tests/integration/codecs/jpeg_dct_encoder.rs"]
 mod jpeg_dct_encoder;
 
+#[allow(
+    dead_code,
+    reason = "shared with the tests of the decoder, which use the rest"
+)]
+#[path = "../tests/integration/codecs/jpeg_ls_encoder.rs"]
+mod jpeg_ls_encoder;
+
 #[path = "../tests/integration/codecs/fuzz_seeds.rs"]
 mod fuzz_seeds;
 
