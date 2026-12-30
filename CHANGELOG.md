@@ -145,6 +145,16 @@ Each release names the edition of the DICOM standard its tables are generated fr
   markers of JFIF or Adobe say otherwise than Photometric Interpretation, such as YCbCr for an image
   declared as `RGB`, the attribute is followed and the new `Contradiction::ColorSpace` reports it
   (#690).
+- **codecs:** JPEG-LS Lossless (1.2.840.10008.1.2.4.80) and JPEG-LS Near-Lossless
+  (1.2.840.10008.1.2.4.81) are decoded, by the codec `JpegLsDecoder` that every `CodecRegistry` has:
+  2 to 16 bits a sample, components in scans of their own, line- or sample-interleaved, with preset
+  coding parameters and restart intervals. So `dcmkit conv` and `Transcoder` convert such files too.
+  A frame is color-by-pixel, its colors as they were encoded, but for the color transforms of
+  Hewlett-Packard, which are not in the standard: in an image declared as `RGB` they are undone and
+  reported as a `Contradiction`. A codestream that is damaged is a `CodecError::Malformed`, and one of
+  a kind that is not decoded, with a mapping table or subsampled components, a
+  `CodecError::Unsupported`, both with a `JpegLsError` that says what. For an image whose codestream
+  ends too early, register `JpegLsDecoder::new().with_missing_filled(true)` (#693).
 - **codecs:** JPEG Baseline (1.2.840.10008.1.2.4.50) is encoded, by `JpegBaselineEncoder`, which every
   `CodecRegistry` has with its defaults: the quality 90, and color as YCbCr with chrominance shared by
   two pixels. `with_quality` takes 1 to 100, and `with_color` a `JpegColor`: `Ybr422`, `Ybr420` for a

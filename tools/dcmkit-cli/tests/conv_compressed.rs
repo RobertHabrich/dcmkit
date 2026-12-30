@@ -640,7 +640,8 @@ fn a_target_that_cannot_be_written_is_status_2_with_the_reason_and_no_file() {
     let input = fixture("refuse-in", image(8, 1), explicit());
     let out = scratch("refuse-out");
 
-    // No encoder: JPEG 2000 and JPEG-LS (PS3.6 Table A-1), even with --allow-lossy.
+    // No encoder: JPEG 2000, and JPEG-LS, which has a decoder (PS3.6 Table A-1), even with
+    // --allow-lossy.
     for name in [
         "JPEG2000",
         "JPEG2000Lossless",
