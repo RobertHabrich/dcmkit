@@ -647,13 +647,38 @@ fn a_second_loss_needs_allow_lossy_too() {
     );
 }
 
+/// The codec behind a feature of the library, which the command always has.
+#[test]
+fn a_jpeg_2000_image_is_decoded() {
+    // Covers: REQ-TOOL-0003
+    // A seed of the library's fuzz targets: after 10 bytes for the target, the codestream of a
+    // reversible image of 6 by 4 pixels. The samples are those it was encoded from.
+    let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/seeds-codec");
+    let seed = std::fs::read(seed.join("jpeg2000-gray-8.bin")).expect("the seed");
+    let mut set = image(8, 1);
+    set.set_u16s(tags::ROWS, &[4]).unwrap();
+    set.set_u16s(tags::COLUMNS, &[6]).unwrap();
+    let pixels = EncapsulatedPixelData::new(vec![], [seed[10..].to_vec()]);
+    set.insert(DataElement::encapsulated_pixel_data(pixels));
+    let input = fixture("jpeg2000-in", set, syntax(uids::JPEG2000_LOSSLESS));
+    let out = scratch("jpeg2000-out");
+    let output = conv(&["--ts", "ExplicitVRLittleEndian"], &input, &out);
+    assert!(output.status.success(), "{output:?}");
+    let bytes = std::fs::read(&out).unwrap();
+    let pixels =
+        (0..4_u8).flat_map(|y| (0..6_u8).map(move |x| x * y + x * 5 + if x > y { 128 } else { 0 }));
+    let file = read_back(&bytes);
+    let value = file.dataset.get(tags::PIXEL_DATA).unwrap().value_bytes();
+    assert_eq!(value, Some(&pixels.collect::<Vec<_>>()[..]));
+}
+
 #[test]
 fn a_target_that_cannot_be_written_is_status_2_with_the_reason_and_no_file() {
     // Covers: REQ-TOOL-0003
     let input = fixture("refuse-in", image(8, 1), explicit());
     let out = scratch("refuse-out");
 
-    // No encoder: JPEG 2000, and JPEG-LS Near-Lossless, which has a decoder (PS3.6 Table A-1), even
+    // No encoder, though there are decoders: JPEG 2000 and JPEG-LS Near-Lossless (PS3.6 Table A-1), even
     // with --allow-lossy.
     for name in ["JPEG2000", "JPEG2000Lossless", "JPEGLSNearLossless"] {
         let output = conv(&["--allow-lossy", "--ts", name], &input, &out);
