@@ -161,7 +161,7 @@ document beside the frame:
 | Target | Limits it sets | Largest allocation | `-malloc_limit_mb` |
 |---|---|---|---|
 | `codec` | a frame of 4 MiB | the frame, 4 MiB; beside it at most as much again for subsampled components, and 3 MiB for some lines | 5 |
-| `transcode` | a frame of 1 MiB, 4 MiB of Pixel Data | of an encoder, 10 MiB for some lines, or 8 bytes for each of up to a million samples; and the result as it grows, twice the Pixel Data | 12 |
+| `transcode` | a frame of 1 MiB, 4 MiB of Pixel Data | of an encoder, 10 MiB for some lines, 8 bytes for each of up to a million samples, or a codestream of JPEG-LS as it grows, which has at most 4 times the bits of the frame, twice; and the result as it grows, twice the Pixel Data | 12 |
 | `encapsulate` | a frame of 1 MiB | 3 MiB for some lines | 4 |
 
 An allocation of exactly the limit counts as over it. A codec that is added and documents more needs
