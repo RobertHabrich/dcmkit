@@ -2,7 +2,8 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-19
-- **Changed by:** [ADR 0009](0009-one-library-crate.md) (point 5: a module of `dcmkit`, not a crate)
+- **Changed by:** [ADR 0009](0009-one-library-crate.md) (point 5: a module of `dcmkit`, not a crate),
+  [ADR 0013](0013-jpeg-2000-of-our-own.md) (point 2: JPEG 2000 and HTJ2K are our own)
 - **Issue:** #50 · **Requirement:** REQ-CODEC-0004 to REQ-CODEC-0010
 
 ## Context
@@ -39,7 +40,8 @@ JPEG 2000 (ITU-T T.803). Lossless decoding has one right answer.
    interleave mode; encoding lossless). Clean-room as for the rest of the library: no code taken
    from libjpeg, libjpeg-turbo, CharLS or any other implementation; they are reference peers.
    These codecs are safe Rust.
-2. **JPEG 2000 and HTJ2K come from `openjp2`.** If its HTJ2K decoder does not decode the corpus,
+2. *(Changed by [ADR 0013](0013-jpeg-2000-of-our-own.md): JPEG 2000 and HTJ2K are our own.)*
+   **JPEG 2000 and HTJ2K come from `openjp2`.** If its HTJ2K decoder does not decode the corpus,
    the HTJ2K issue adds a second pure-Rust crate for HTJ2K alone and says why. **JPEG XL comes
    from `jxl`** (jxl-rs), or from `jxl-oxide` if `jxl` does not build for wasm32-unknown-unknown
    or cannot return 16-bit samples. Deflated Image Frame Compression uses `flate2`, as the parser
