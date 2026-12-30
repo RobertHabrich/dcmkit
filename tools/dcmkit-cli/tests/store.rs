@@ -12,11 +12,17 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use dcmkit::core::Tag;
+use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
+use dcmkit::encoding::TransferSyntax;
+use dcmkit::net::association::Association;
 use dcmkit::net::dimse::{ErrorComment, Status};
-use dcmkit::net::server::{Server, ServerOptions};
-use dcmkit::parser::{Implementation, ReadOptions, read_file_header_from};
+use dcmkit::net::negotiation::{Answer, AssociationRequest};
+use dcmkit::net::server::{Connection, Handler, Server, ServerOptions, Shutdown};
+use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
+use dcmkit::parser::{
+    Implementation, ReadOptions, WriteOptions, read_file, read_file_header_from, write_file,
+};
 use dcmkit::services::scp::Scp;
 use dcmkit::services::storage::{Received, Storage, StoreHandler, StoreResponse};
 use serde_json::Value;
@@ -300,6 +306,11 @@ struct InProcess {
 
 impl InProcess {
     fn start(status: Status) -> Self {
+        let storage = Storage::new(Answering(status));
+        Self::serving(Scp::new(Implementation::LIBRARY).with_service(storage))
+    }
+
+    fn serving(handler: impl Handler) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -309,8 +320,7 @@ impl InProcess {
             .block_on(Server::bind((Ipv4Addr::LOCALHOST, 0), ServerOptions::new()))
             .expect("binds");
         let port = server.local_addr().expect("an address").port();
-        let scp = Scp::new(Implementation::LIBRARY).with_service(Storage::new(Answering(status)));
-        runtime.spawn(server.serve(scp, std::future::pending()));
+        runtime.spawn(server.serve(handler, std::future::pending()));
         Self {
             runtime: Some(runtime),
             port,
@@ -1441,5 +1451,273 @@ fn naming_by_study_and_patient_is_shown_in_the_listening_event() {
             layout,
         ]);
         assert_eq!(listen.event()["naming"], layout);
+    }
+}
+
+// --- Transcoding ---
+
+/// Writes a grayscale Secondary Capture of instance `n`, 32 by 32 pixels of `bits` bits, in Explicit VR
+/// Little Endian into `dir`.
+fn image_file(dir: &Path, n: u32, bits: u16) -> PathBuf {
+    let mut image = Dataset::new();
+    for (tag, value) in [
+        (tags::SOP_CLASS_UID, uids::SECONDARY_CAPTURE_IMAGE_STORAGE),
+        (tags::SOP_INSTANCE_UID, &instance_uid(n)),
+        (tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2"),
+    ] {
+        image.set_str(tag, value).expect("a value");
+    }
+    for (tag, value) in [
+        (tags::SAMPLES_PER_PIXEL, 1),
+        (tags::ROWS, 32),
+        (tags::COLUMNS, 32),
+        (tags::BITS_ALLOCATED, bits),
+        (tags::BITS_STORED, bits),
+        (tags::HIGH_BIT, bits - 1),
+        (tags::PIXEL_REPRESENTATION, 0),
+    ] {
+        image.set_u16s(tag, &[value]).expect("a value");
+    }
+    let len = 1024 * usize::from(bits / 8);
+    // Unlike its neighbors, so that the quality tells.
+    let pixels: Vec<u8> = (0..len)
+        .map(|at| (at * 73 % 251).to_le_bytes()[0])
+        .collect();
+    let vr = if bits > 8 { Vr::Ow } else { Vr::Ob };
+    image.insert(DataElement::bytes(tags::PIXEL_DATA, vr, pixels));
+    let file = DicomFile::new(FileMeta::new(Dataset::new()), image);
+    let explicit = TransferSyntax::ExplicitVrLittleEndian;
+    let written = write_file(&file, explicit, WriteOptions::new()).expect("written");
+    let path = dir.join(format!("{n}.dcm"));
+    fs::write(&path, written.bytes).expect("writes the file");
+    path
+}
+
+/// The first value of `tag` in the file at `path`.
+fn value_in(path: &Path, tag: Tag) -> String {
+    let bytes = fs::read(path).expect("reads the file");
+    let file = read_file(&bytes).expect("a file");
+    let element = file.dataset.get(tag).expect("the element");
+    element.strings().expect("text").remove(0).into_owned()
+}
+
+/// `path` as an argument.
+fn arg(path: &Path) -> &str {
+    path.to_str().expect("UTF-8")
+}
+
+// Covers: REQ-TOOL-0012, REQ-SVC-0008
+#[test]
+fn an_instance_not_accepted_as_stored_is_transcoded_and_reported() {
+    let dir = scratch("transcode");
+    let input = dir.join("in");
+    fs::create_dir_all(&input).expect("makes the directory");
+    let eight = image_file(&input, 1, 8);
+    let before = fs::read(&eight).expect("reads the file");
+    image_file(&input, 2, 16);
+    let received = dir.join("received");
+    let listen = Listen::start(&[
+        "--output-dir",
+        arg(&received),
+        "--transfer-syntaxes=JPEGBaseline8Bit,RLELossless",
+    ]);
+    let run =
+        |options: &[&str]| store(&[options, &["127.0.0.1", &listen.port(), arg(&input)]].concat());
+    let sent_in = format!(
+        "--transfer-syntaxes=JPEGBaseline8Bit,{}",
+        uids::RLE_LOSSLESS
+    );
+    let sent_in = sent_in.as_str();
+
+    // Without loss, although a lossy one is preferred.
+    let output = run(&[sent_in]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let first = format!(
+        "{}: Success; sent in RLELossless ({})\n",
+        eight.display(),
+        uids::RLE_LOSSLESS
+    );
+    let printed = text(&output.stdout);
+    assert!(printed.starts_with(&first), "{printed}");
+    assert!(printed.ends_with("2 stored, 0 failed, 0 not sent, 0 skipped\n"));
+    let copy = received.join(format!("{}.dcm", instance_uid(1)));
+    assert_eq!(value_in(&copy, tags::SOP_INSTANCE_UID), instance_uid(1));
+
+    // With loss, but for the image JPEG Baseline cannot hold.
+    let output = run(&["--format=json", sent_in, "--allow-lossy"]);
+    assert_eq!(output.status.code(), Some(0));
+    let events = json_lines(&output);
+    let (lossy, lossless) = (&events[0], &events[1]);
+    assert_eq!(lossy["result"], "stored", "{lossy}");
+    // Those of the file, as ever.
+    assert_eq!(lossy["sop_instance"], instance_uid(1));
+    assert_eq!(lossy["transfer_syntax"], uids::EXPLICIT_VR_LITTLE_ENDIAN);
+    assert_eq!(lossy["sent_transfer_syntax"], uids::JPEG_BASELINE8_BIT);
+    let new = lossy["sent_sop_instance"].as_str().expect("a UID");
+    assert_ne!(new, instance_uid(1));
+    let copy = received.join(format!("{new}.dcm"));
+    assert_eq!(value_in(&copy, tags::SOP_INSTANCE_UID), new);
+    assert_eq!(value_in(&copy, tags::LOSSY_IMAGE_COMPRESSION), "01");
+    assert_eq!(lossless["sent_transfer_syntax"], uids::RLE_LOSSLESS);
+    assert_eq!(lossless.get("sent_sop_instance"), None, "{lossless}");
+    assert_eq!(fs::read(&eight).expect("reads the file"), before);
+
+    // The line of a lossy copy, and the quality.
+    let sizes = ["5", "100"].map(|quality| {
+        let options = [sent_in, "--allow-lossy", "--jpeg-quality", quality];
+        let output = store(&[&options[..], &["127.0.0.1", &listen.port(), arg(&eight)]].concat());
+        let printed = text(&output.stdout);
+        let line = printed.lines().next().expect("a line");
+        let (said, new) = line
+            .rsplit_once(" as new SOP Instance UID ")
+            .unwrap_or_else(|| panic!("{line}"));
+        let expected = format!(
+            "Success; sent in JPEGBaseline8Bit ({}), compressed with loss,",
+            uids::JPEG_BASELINE8_BIT
+        );
+        assert!(said.ends_with(&expected), "{line}");
+        let copy = received.join(format!("{new}.dcm"));
+        fs::metadata(copy).expect("the copy").len()
+    });
+    assert!(sizes[0] < sizes[1], "{sizes:?}");
+}
+
+// Covers: REQ-TOOL-0012, REQ-SVC-0008
+#[test]
+fn an_instance_that_cannot_be_transcoded_is_not_sent_for_a_reason_of_its_own() {
+    let dir = scratch("transcode-refused");
+    let secondary_capture = uids::SECONDARY_CAPTURE_IMAGE_STORAGE;
+    let native = image_file(&dir, 1, 8);
+    let foreign = dir.join("2.dcm");
+    let jpeg2000 = part10(secondary_capture, &instance_uid(2), uids::JPEG2000, &[0; 8]);
+    fs::write(&foreign, jpeg2000).expect("writes the file");
+    let sixteen = image_file(&dir, 3, 16);
+    let received = dir.join("received");
+    let listen = Listen::start(&[
+        "--output-dir",
+        arg(&received),
+        "--transfer-syntaxes=JPEGBaseline8Bit",
+    ]);
+    for (path, options, reason, message) in [
+        (
+            &native,
+            &["--transfer-syntaxes=RLELossless"][..],
+            "no-target-accepted",
+            "nor in a transfer syntax to transcode into",
+        ),
+        (
+            &native,
+            &["--transfer-syntaxes=RLELossless,JPEGBaseline8Bit"],
+            "lossy-not-allowed",
+            "; --allow-lossy allows it",
+        ),
+        (
+            &foreign,
+            &["--transfer-syntaxes=JPEGBaseline8Bit"],
+            "not-decodable",
+            uids::JPEG2000,
+        ),
+        (
+            &sixteen,
+            &["--transfer-syntaxes=JPEGBaseline8Bit", "--allow-lossy"],
+            "transcoding-failed",
+            "cannot be encoded: ",
+        ),
+        // Without the option, what it was.
+        (
+            &native,
+            &[],
+            "not-accepted",
+            "no presentation context was accepted for",
+        ),
+    ] {
+        let port = listen.port();
+        let to = ["--format=json", "127.0.0.1", &port, arg(path)];
+        let output = store(&[options, &to].concat());
+        assert_eq!(output.status.code(), Some(1), "{reason}");
+        let event = json_lines(&output).remove(0);
+        assert_eq!(event["result"], "not-sent", "{event}");
+        assert_eq!(event["reason"], reason, "{event}");
+        let said = event["message"].as_str().expect("a message");
+        assert!(said.contains(message), "{said}");
+        assert_eq!(event.get("sent_transfer_syntax"), None, "{event}");
+    }
+}
+
+// Covers: REQ-TOOL-0012
+#[test]
+fn what_store_cannot_transcode_into_is_a_usage_error_before_anything_is_read_or_sent() {
+    // Neither the file nor the peer is there.
+    let to = ["127.0.0.1", &closed_port(), "no-such-file.dcm"];
+    for (options, message) in [
+        (
+            &["--transfer-syntaxes=JPEG2000Lossless"][..],
+            "there is no encoder for the transfer syntax 1.2.840.10008.",
+        ),
+        (
+            &["--transfer-syntaxes=1.2.3.4"],
+            "unknown transfer syntax 1.2.3.4",
+        ),
+        (
+            &["--allow-lossy"],
+            "--allow-lossy needs --transfer-syntaxes",
+        ),
+    ] {
+        let output = store(&[options, &to].concat());
+        assert_eq!(output.status.code(), Some(2), "{options:?}");
+        assert_eq!(text(&output.stdout), "");
+        let said = text(&output.stderr);
+        assert!(said.contains(message), "{said}");
+    }
+}
+
+/// An SCP that answers as `Scp` does, and aborts the association once it has received a request.
+struct Aborting(Scp);
+
+impl Handler for Aborting {
+    async fn answer(&self, connection: &Connection, request: &AssociationRequest) -> Answer {
+        self.0.answer(connection, request).await
+    }
+
+    async fn serve<S>(&self, _: &Connection, association: &mut Association<S>, _: &Shutdown)
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
+    {
+        let _ = association.receive().await;
+        let _ = association.abort_in_place().await;
+    }
+}
+
+// Covers: REQ-TOOL-0012
+#[test]
+fn a_copy_without_a_response_is_not_said_to_be_unsent() {
+    let dir = scratch("transcode-aborted");
+    let image = image_file(&dir, 1, 8);
+    let explicit = dcmkit::core::Uid::new(uids::EXPLICIT_VR_LITTLE_ENDIAN).expect("a UID");
+    let lossless = dcmkit::core::Uid::new(uids::RLE_LOSSLESS).expect("a UID");
+    let sent = |accepted, options: &[&str]| {
+        let storage = Storage::new(Answering(Status::SUCCESS)).with_transfer_syntaxes([accepted]);
+        let scp = Scp::new(Implementation::LIBRARY).with_service(storage);
+        let scp = InProcess::serving(Aborting(scp));
+        let output = store(&[options, &["127.0.0.1", &scp.port(), arg(&image)]].concat());
+        assert_eq!(output.status.code(), Some(4), "{}", text(&output.stderr));
+        text(&output.stdout)
+            .lines()
+            .next()
+            .expect("a line")
+            .to_owned()
+    };
+    let why = "the peer aborted the association by the service-user before it responded";
+    let path = image.display();
+    assert_eq!(
+        sent(lossless, &["--transfer-syntaxes=RLELossless"]),
+        format!(
+            "{path}: no response: {why}; the copy it began to send is in RLELossless ({})",
+            uids::RLE_LOSSLESS
+        )
+    );
+    // One sent as it is stored has the line it always had, with the option too.
+    for options in [&["--transfer-syntaxes=RLELossless"][..], &[]] {
+        assert_eq!(sent(explicit, options), format!("{path}: not sent: {why}"));
     }
 }

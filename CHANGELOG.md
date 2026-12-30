@@ -247,6 +247,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   SOP Instance UID of a lossy copy, and `NotSent::Transcode` why an instance could not be. An
   association that ends while an instance is transcoded is opened again, once for each such instance.
   Without the option nothing changes (#801).
+- **tools:** `dcmkit store --transfer-syntaxes TS[,TS...]` does that on the command line, with
+  `--allow-lossy` for transfer syntaxes that compress with a loss and `--jpeg-quality` for JPEG Baseline.
+  A line says in which transfer syntax a copy was sent, and under which new SOP Instance UID; in JSON
+  `sent_transfer_syntax`, `sent_sop_instance`, `issues` and `warnings` do (#801).
 - **parser:** `WriteError::OutOfMemory`, where there is no memory for the encoded data set in
   `write_file`, `transcode` or `transcode_dataset`, which aborted the process. For a deflated target it
   is about the data set before it is deflated; what the deflated one needs beside it can still abort

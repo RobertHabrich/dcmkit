@@ -1,15 +1,31 @@
 //! `dcmkit store` — send files to a peer by C-STORE, as a Storage SCU (PS3.4 Annex B).
 //!
 //! Usage: `dcmkit store [--ae-title T] [--called-ae T] [--priority low|medium|high]
-//! [--stop-on-failure] [--connect-timeout S] [--acse-timeout S] [--dimse-timeout S]
-//! [--format text|json] [--] <host> <port> <path>...`. Each path is a file or a directory. A
+//! [--stop-on-failure] [--transfer-syntaxes TS[,TS...] [--allow-lossy] [--jpeg-quality 1-100]]
+//! [--connect-timeout S] [--acse-timeout S] [--dimse-timeout S] [--format text|json] [--] <host>
+//! <port> <path>...`. Each path is a file or a directory. A
 //! file is opened with `dcmkit::services::storage::Instance::open`, which reads its File Meta
 //! Information (PS3.10 §7.1) and nothing of its data set; the instances are sent with
 //! `dcmkit::services::storage::StoreScu`, over as many associations with the application entity at
 //! `<host>` and `<port>` as their presentation contexts need (PS3.8 §9.3.2.2), one context per SOP
 //! Class and transfer syntax. Each data set is sent as it is stored, byte for byte, in its own
-//! transfer syntax, never converted (REQ-SVC-0007): an instance whose transfer syntax the peer
-//! does not accept for its SOP Class is not sent. Every association is released.
+//! transfer syntax (REQ-SVC-0007): an instance whose transfer syntax the peer does not accept for
+//! its SOP Class is not sent, unless `--transfer-syntaxes` says what to transcode it into. Every
+//! association is released.
+//!
+//! `--transfer-syntaxes TS[,TS...]` are transfer syntaxes, by UID or registry keyword, the preferred
+//! one first (REQ-TOOL-0012): they are proposed for every SOP Class too, and an instance whose own is
+//! not accepted is sent as a copy in the first of them that is accepted and can hold its image, as
+//! `dcmkit::services::storage::Transcoding` does it; the file is never changed. One that compresses with
+//! a loss is taken only with `--allow-lossy`, and the copy then has a new SOP Instance UID.
+//! `--jpeg-quality` is the quality of JPEG Baseline, as in `dcmkit conv`. A transfer syntax that is
+//! unknown or has no encoder, and either of the other two options without this one, are usage errors.
+//! What was sent as a copy is told on the file's line, after its status: `; sent in <transfer
+//! syntax>`, for a lossy copy `, compressed with loss, as new SOP Instance UID <uid>`, and then what the
+//! conversion noted (`; note: ...`) and the writer warned of (`; warning: ...`). Where the sending
+//! of such a copy began, but no valid response to it came, the line is `<path>: no response: <why>; the
+//! copy it began to send is in <transfer syntax>`: the association ended, the time ran out, or the peer
+//! sent another message or a faulty one instead.
 //!
 //! A directory is walked, its subdirectories too, the entries of each in the order of their
 //! names; a symbolic link to a directory is not followed, one to a file is. A file in a directory
@@ -47,8 +63,8 @@
 //! Output goes through [`crate::out`]; a closed stdout does not change the exit status.
 //!
 //! Exit status: 0 when every instance was stored, with Success or a Warning (skipped files do not
-//! count); 1 when one was not: answered with a Failure, not accepted, not readable, or not sent
-//! after `--stop-on-failure`; 2 for a usage error; and as for `echo` when an association could
+//! count); 1 when one was not: answered with a Failure, not accepted, not transcoded, not readable,
+//! or not sent after `--stop-on-failure`; 2 for a usage error; and as for `echo` when an association could
 //! not be established or was lost, before 1, the first one met: 3 when it was rejected; 4 when
 //! it was aborted, the peer broke the protocol or closed the connection, or the connection
 //! failed; 5 when the connection could not be opened (refused, unreachable, or a host name that
@@ -61,31 +77,38 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use dcmkit::core::UidError;
+use dcmkit::codecs::Transcoder;
+use dcmkit::core::{Uid, UidError};
 use dcmkit::dictionary::uids;
+use dcmkit::encoding::TransferSyntax;
 use dcmkit::net::association::{AssociateError, AssociationError, AssociationOptions, Timer};
 use dcmkit::net::dimse::{CStoreRsp, Priority, StatusClass};
 use dcmkit::net::negotiation::AeTitle;
 use dcmkit::net::pdu::{Abort, AssociateRj};
 use dcmkit::parser::Implementation;
-use dcmkit::services::storage::{Instance, NotSent, StoreError, StoreScu};
+use dcmkit::services::storage::{
+    Instance, NotSent, StoreError, StoreScu, TranscodeRefusal, TranscodedCopy, Transcoding,
+};
 
 use crate::args;
+use crate::conv;
 use crate::json::Object;
 use crate::network::{self, Format};
 use crate::out::Stdout;
 
 const USAGE: &str =
     "usage: dcmkit store [--ae-title T] [--called-ae T] [--priority low|medium|high]
-                   [--stop-on-failure] [--connect-timeout S] [--acse-timeout S]
-                   [--dimse-timeout S] [--format text|json]
-                   [--] <host> <port> <path>...
+                   [--stop-on-failure]
+                   [--transfer-syntaxes TS[,TS...] [--allow-lossy] [--jpeg-quality 1-100]]
+                   [--connect-timeout S] [--acse-timeout S] [--dimse-timeout S]
+                   [--format text|json] [--] <host> <port> <path>...
 
 Sends DICOM files to the application entity at <host> and <port> by C-STORE (PS3.4
 Annex B), each data set as it is stored, in its own transfer syntax; one the peer does not
-accept is not sent. A malformed SOP Instance UID that is still digits and periods is sent as it
-is stored, and reported. A path is a file or a directory, walked with its subdirectories in the
-order of the names; in a directory, a file without the DICM prefix, or a DICOMDIR, is skipped.
+accept is not sent, unless --transfer-syntaxes says what to transcode it into. A malformed SOP
+Instance UID that is still digits and periods is sent as it is stored, and reported. A path is
+a file or a directory, walked with its subdirectories in the order of the names; in a directory,
+a file without the DICM prefix, or a DICOMDIR, is skipped.
 It prints a line per file as it goes, and the counts; the text is for people to read, not a
 stable format to parse; for that, `--format json` prints a JSON object per line.
 
@@ -93,25 +116,40 @@ stable format to parse; for that, `--format json` prints a JSON object per line.
   --called-ae T        the peer's AE title, the called one (ANY-SCP by default)
   --priority P         the priority of the requests: low, medium or high (medium by default)
   --stop-on-failure    stop at the first instance not stored; the rest are not sent
+  --transfer-syntaxes TS[,TS...]
+                       transcode an instance whose own transfer syntax the peer does not accept
+                       into the first of these it accepts that can hold the image; each a UID or
+                       a keyword such as JPEGLosslessSV1 or ExplicitVRLittleEndian, the preferred
+                       one first; the file is not changed
+  --allow-lossy        with --transfer-syntaxes: also into one that compresses with a loss, such
+                       as JPEGBaseline8Bit; the copy sent is a new instance with a new SOP
+                       Instance UID
+  --jpeg-quality 1-100
+                       with --transfer-syntaxes: the quality of JPEG Baseline
   --connect-timeout S  seconds to wait for the TCP connection (30 by default)
   --acse-timeout S     seconds to wait for the answer to the association request and to its
                        release (30 by default)
   --dimse-timeout S    seconds to wait for each response, while the association is established
                        (60 by default)
-  --format text        a line per file, `<path>: <status>`, `<path>: not sent: <why>` or
-                       `<path>: skipped: <why>`, then the counts; a failure on stderr as
-                       `dcmkit store: <kind>: <detail>` (the default)
+  --format text        a line per file, `<path>: <status>`, `<path>: not sent: <why>`,
+                       `<path>: skipped: <why>` or, for a transcoded copy that was being sent
+                       but got no valid response, `<path>: no response: <why>`; then the
+                       counts; a failure on stderr as `dcmkit store: <kind>: <detail>` (the
+                       default)
   --format json        a JSON object per line: per file {\"event\":\"instance\"} with path,
                        sop_class, sop_instance, transfer_syntax, result (stored, warning,
                        failed, not-sent, skipped), status, error_comment, offending_elements,
-                       malformed_sop_instance, reason, rejection, abort, message; then
-                       {\"event\":\"summary\"} with
+                       malformed_sop_instance, reason, rejection, abort, message, and of a
+                       transcoded one sent_transfer_syntax, sent_sop_instance (a lossy copy's
+                       new UID), issues, warnings; then {\"event\":\"summary\"} with
                        result, peer, ae_title, called_ae, counts, message
   -h, --help           print this help
   --                   end of options: what follows are the host, the port and the paths
 
 The reason of a file not sent or skipped is one of not-accepted, unreadable, rejected,
-aborted, refused, timeout, association-lost, stopped, protocol, error, not-part-10 and dicomdir.
+aborted, refused, timeout, association-lost, stopped, protocol, error, not-part-10 and dicomdir;
+with --transfer-syntaxes also no-target-accepted, lossy-not-allowed, not-decodable and
+transcoding-failed.
 An AE title is 1 to 16 characters of printable ASCII without a backslash; a timeout is a
 positive decimal number of seconds, such as 0.5.
 
@@ -144,6 +182,8 @@ struct Args {
     format: Format,
     priority: Priority,
     stop_on_failure: bool,
+    /// `--transfer-syntaxes`, with what goes with it.
+    transcoding: Option<Transcoding>,
     /// The files and directories, as given.
     paths: Vec<PathBuf>,
 }
@@ -151,6 +191,34 @@ struct Args {
 /// A usage error: exit status 2 and `message` with the usage after it.
 fn usage_error(message: &str) -> (u8, String) {
     (2, format!("dcmkit store: {message}\n{USAGE}"))
+}
+
+/// The transcoding `--transfer-syntaxes`, `--allow-lossy` and `--jpeg-quality` ask for, or the message
+/// of the usage error.
+fn transcoding(
+    transfer_syntaxes: Option<&[Uid]>,
+    allow_lossy: bool,
+    jpeg_quality: Option<u8>,
+) -> Result<Option<Transcoding>, String> {
+    let Some(transfer_syntaxes) = transfer_syntaxes else {
+        let without = |option| Err(format!("{option} needs --transfer-syntaxes"));
+        return match (allow_lossy, jpeg_quality) {
+            (true, _) => without("--allow-lossy"),
+            (_, Some(_)) => without("--jpeg-quality"),
+            _ => Ok(None),
+        };
+    };
+    let targets = transfer_syntaxes
+        .iter()
+        .map(|uid| {
+            TransferSyntax::from_uid(uid.as_str())
+                .ok_or_else(|| format!("--transfer-syntaxes: unknown transfer syntax {uid}"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let transcoder = Transcoder::new(conv::codecs_for(jpeg_quality)?);
+    let transcoding = Transcoding::new(transcoder, targets)
+        .map_err(|error| format!("--transfer-syntaxes: {error}"))?;
+    Ok(Some(transcoding.with_lossy(allow_lossy)))
 }
 
 /// Parses the arguments after the command name; `Err` carries the exit status and message.
@@ -162,6 +230,9 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     let mut format = Format::Text;
     let mut priority = Priority::Medium;
     let mut stop_on_failure = false;
+    let mut transfer_syntaxes = None;
+    let mut allow_lossy = false;
+    let mut jpeg_quality = None;
     let mut operands = Vec::new();
     let mut args = args.into_iter();
     let usage = |message: String| usage_error(&message);
@@ -181,6 +252,14 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             return Err((0, USAGE.to_owned()));
         } else if option == "--stop-on-failure" {
             stop_on_failure = true;
+        } else if option == "--allow-lossy" {
+            allow_lossy = true;
+        } else if let Some(list) = network::option_value(option, "--transfer-syntaxes", &mut args) {
+            let uids = network::parse_uids(&list)
+                .map_err(|error| usage_error(&format!("--transfer-syntaxes: {error}")))?;
+            transfer_syntaxes = Some(uids);
+        } else if let Some(value) = network::option_value(option, "--jpeg-quality", &mut args) {
+            jpeg_quality = Some(conv::parse_jpeg_quality(&value).map_err(usage)?);
         } else if let Some(value) = network::option_value(option, "--ae-title", &mut args) {
             ae_title = network::parse_ae_title("--ae-title", &value).map_err(usage)?;
         } else if let Some(value) = network::option_value(option, "--called-ae", &mut args) {
@@ -201,6 +280,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             return Err(usage_error(&format!("unknown option {option}")));
         }
     }
+    let transcoding =
+        transcoding(transfer_syntaxes.as_deref(), allow_lossy, jpeg_quality).map_err(usage)?;
     if operands.len() < 2 {
         return Err(usage_error("needs a host, a port, and a file or directory"));
     }
@@ -225,6 +306,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
         format,
         priority,
         stop_on_failure,
+        transcoding,
         paths,
     })
 }
@@ -338,6 +420,9 @@ struct Entry<'a> {
     /// Why the SOP Instance UID the request was sent with is malformed, where it is
     /// ([`Outcome::malformed_sop_instance`](dcmkit::services::storage::Outcome::malformed_sop_instance)).
     malformed_sop_instance: Option<UidError>,
+    /// The transfer syntax of the transcoded copy that was sent, and what was made of it, where one
+    /// was ([`Outcome::transcoded`](dcmkit::services::storage::Outcome::transcoded)).
+    copy: Option<(Uid, &'a TranscodedCopy)>,
 }
 
 impl<'a> Entry<'a> {
@@ -353,6 +438,7 @@ impl<'a> Entry<'a> {
             abort: None,
             kind: None,
             malformed_sop_instance: None,
+            copy: None,
         }
     }
 
@@ -568,11 +654,32 @@ fn entry_text(entry: &Entry<'_>) -> String {
     let mut text = match (entry.result, entry.response) {
         (_, Some(response)) => format!("{path}: {}", response_text(response)),
         (FileResult::Skipped, _) => format!("{path}: skipped: {message}"),
+        // Its request went out, or began to: no telling what the peer has of it.
+        _ if entry.copy.is_some() => format!("{path}: no response: {message}"),
         _ => format!("{path}: not sent: {message}"),
     };
     if let (Some(why), Some(instance)) = (entry.malformed_sop_instance, entry.instance) {
         let uid = sop_instance_text(instance);
         text = format!("{text}; with malformed SOP Instance UID {uid} as stored: {why}");
+    }
+    if let Some((transfer_syntax, copy)) = entry.copy {
+        text.push_str(match entry.response {
+            Some(_) => "; sent in ",
+            None => "; the copy it began to send is in ",
+        });
+        text.push_str(&conv::syntax_name(transfer_syntax.as_str()));
+        if let Some(new) = copy.sop_instance {
+            text.push_str(", compressed with loss, as new SOP Instance UID ");
+            text.push_str(new.as_str());
+        }
+        for issue in &copy.issues {
+            text.push_str("; note: ");
+            text.push_str(&issue.to_string());
+        }
+        for warning in &copy.warnings {
+            text.push_str("; warning: ");
+            text.push_str(&warning.to_string());
+        }
     }
     text
 }
@@ -580,6 +687,19 @@ fn entry_text(entry: &Entry<'_>) -> String {
 /// The SOP Instance UID of `instance` as text: a malformed one too is digits and periods.
 fn sop_instance_text(instance: &Instance) -> String {
     String::from_utf8_lossy(instance.sop_instance().as_bytes()).into_owned()
+}
+
+/// `values` as a JSON array of strings.
+fn json_strings<T: ToString>(values: &[T]) -> String {
+    let values: Vec<String> = values
+        .iter()
+        .map(|value| {
+            let mut text = String::new();
+            crate::json::string(&mut text, &value.to_string());
+            text
+        })
+        .collect();
+    format!("[{}]", values.join(","))
 }
 
 /// An entry as a JSON object, on one line, without its newline.
@@ -606,15 +726,19 @@ fn entry_json(entry: &Entry<'_>) -> String {
             .as_ref()
             .and_then(|tags| tags.valid())
         {
-            let tags: Vec<String> = tags
-                .iter()
-                .map(|tag| {
-                    let mut text = String::new();
-                    crate::json::string(&mut text, &tag.to_string());
-                    text
-                })
-                .collect();
-            object.raw("offending_elements", &format!("[{}]", tags.join(",")));
+            object.raw("offending_elements", &json_strings(tags));
+        }
+    }
+    if let Some((transfer_syntax, copy)) = entry.copy {
+        object.string("sent_transfer_syntax", transfer_syntax.as_str());
+        if let Some(new) = copy.sop_instance {
+            object.string("sent_sop_instance", new.as_str());
+        }
+        if !copy.issues.is_empty() {
+            object.raw("issues", &json_strings(&copy.issues));
+        }
+        if !copy.warnings.is_empty() {
+            object.raw("warnings", &json_strings(&copy.warnings));
         }
     }
     if let Some(why) = entry.malformed_sop_instance {
@@ -780,6 +904,21 @@ fn answered<'a>(path: &'a Path, instance: &'a Instance, response: &'a CStoreRsp)
     entry
 }
 
+/// The reason of an instance that was not transcoded, a token, and the message.
+fn refused(refusal: &TranscodeRefusal) -> (&'static str, String) {
+    let message = refusal.to_string();
+    match refusal {
+        TranscodeRefusal::NoTargetAccepted { .. } => ("no-target-accepted", message),
+        TranscodeRefusal::LossyNotAllowed { .. } => (
+            "lossy-not-allowed",
+            format!("{message}; --allow-lossy allows it"),
+        ),
+        TranscodeRefusal::NotDecodable { .. } => ("not-decodable", message),
+        TranscodeRefusal::Failed { .. } => ("transcoding-failed", message),
+        _ => ("error", message),
+    }
+}
+
 /// The entry of a file whose instance was not sent, for `why`.
 fn not_sent<'a>(path: &'a Path, instance: &'a Instance, why: &NotSent, args: &Args) -> Entry<'a> {
     let peer = || network::peer_text(&args.host, args.port);
@@ -827,6 +966,11 @@ fn not_sent<'a>(path: &'a Path, instance: &'a Instance, why: &NotSent, args: &Ar
             | StoreError::Malformed(_) => entry("protocol", error.to_string(), Kind::Failed),
             _ => entry("error", error.to_string(), Kind::Failed),
         },
+        // Nothing was sent, and the association goes on.
+        NotSent::Transcode(refusal) => {
+            let (reason, message) = refused(refusal);
+            entry(reason, message, Kind::Failed)
+        }
         NotSent::Associate(error) => match error.as_ref() {
             AssociateError::Connect(cause) => entry(
                 "refused",
@@ -887,10 +1031,13 @@ async fn run(args: &Args, report: &mut Report) {
         }
         return;
     }
-    let scu = StoreScu::new(Implementation::LIBRARY, args.ae_title, args.called_ae)
+    let mut scu = StoreScu::new(Implementation::LIBRARY, args.ae_title, args.called_ae)
         .with_priority(args.priority)
         .with_stop_on_failure(args.stop_on_failure)
         .with_association_options(args.options);
+    if let Some(transcoding) = &args.transcoding {
+        scu = scu.with_transcoding(transcoding.clone());
+    }
     let paths: Vec<&Path> = found
         .instances
         .iter()
@@ -907,6 +1054,7 @@ async fn run(args: &Args, report: &mut Report) {
             Err(why) => not_sent(path, &outcome.instance, why, args),
         };
         entry.malformed_sop_instance = outcome.malformed_sop_instance;
+        entry.copy = outcome.transfer_syntax.zip(outcome.transcoded.as_ref());
         report.file(&entry);
     }
 }
@@ -1009,6 +1157,7 @@ mod tests {
         assert_eq!(args.called_ae.as_str(), "ANY-SCP");
         assert_eq!(args.priority, Priority::Medium);
         assert!(!args.stop_on_failure);
+        assert!(args.transcoding.is_none());
         assert_eq!(args.options.connect_timeout.map(|t| t.as_secs()), Some(30));
         assert_eq!(args.options.artim_timeout.as_secs(), 30);
         assert_eq!(args.options.idle_timeout.map(|t| t.as_secs()), Some(60));
@@ -1054,7 +1203,7 @@ mod tests {
 
     #[test]
     fn usage_errors_exit_with_2() {
-        // Covers: REQ-TOOL-0006
+        // Covers: REQ-TOOL-0006, REQ-TOOL-0012
         for (args, message) in [
             (&[][..], "needs a host, a port, and a file or directory"),
             (
@@ -1073,9 +1222,45 @@ mod tests {
                 "unknown priority urgent",
             ),
             (&["--priority", "h", "1", "f"][..], "unknown priority h"),
+            (&["--lossy-uid", "new", "h", "1", "f"][..], "unknown option"),
             (
                 &["--transfer-syntaxes", "x", "h", "1", "f"][..],
-                "unknown option",
+                "--transfer-syntaxes: neither a UID nor a keyword of the registry: \"x\"",
+            ),
+            (
+                &["--transfer-syntaxes=", "h", "1", "f"][..],
+                "--transfer-syntaxes: ",
+            ),
+            (
+                &["--transfer-syntaxes=RLELossless,", "h", "1", "f"][..],
+                "--transfer-syntaxes: ",
+            ),
+            (
+                &["--transfer-syntaxes=CTImageStorage", "h", "1", "f"][..],
+                "--transfer-syntaxes: unknown transfer syntax 1.2.840.10008.",
+            ),
+            (
+                &["--transfer-syntaxes=RLELossless,JPEG2000", "h", "1", "f"][..],
+                "--transfer-syntaxes: there is no encoder for the transfer syntax \
+                 1.2.840.10008.",
+            ),
+            (
+                &["--allow-lossy", "h", "1", "f"][..],
+                "--allow-lossy needs --transfer-syntaxes",
+            ),
+            (
+                &["--jpeg-quality", "90", "h", "1", "f"][..],
+                "--jpeg-quality needs --transfer-syntaxes",
+            ),
+            (
+                &[
+                    "--transfer-syntaxes=JPEGBaseline8Bit",
+                    "--jpeg-quality=0",
+                    "h",
+                    "1",
+                    "f",
+                ][..],
+                "JPEG quality 0 is not one of 1 to 100",
             ),
             (
                 &["--format", "xml", "h", "1", "f"][..],
