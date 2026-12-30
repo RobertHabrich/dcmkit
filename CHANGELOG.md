@@ -202,6 +202,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   (`with_max_pixel_data_len`), where a compressed frame counts for its bytes and 72 more (#699).
 - **codecs:** `Encoder::keeps_unused_bits` tells whether an encoder keeps the bits of a cell outside
   Bits Stored, where older images have overlays. It is `false` unless an encoder says otherwise (#699).
+- **codecs:** `Encoder::is_lossy` tells whether an encoder changes samples, `false` unless it says
+  otherwise (`JpegBaselineEncoder` says `true`), and `CodecRegistry::is_lossy(uid)` gives it for a
+  transfer syntax, `None` where there is no encoder, so that a target can be known as lossy before
+  any frame is encoded (#701).
 - **parser:** `WriteError::OutOfMemory`, where there is no memory for the encoded data set in
   `write_file`, `transcode` or `transcode_dataset`, which aborted the process. For a deflated target it
   is about the data set before it is deflated; what the deflated one needs beside it can still abort
