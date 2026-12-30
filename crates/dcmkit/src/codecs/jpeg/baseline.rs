@@ -198,6 +198,11 @@ impl JpegBaselineEncoder {
 const METHOD: &str = "ISO_10918_1";
 
 impl Encoder for JpegBaselineEncoder {
+    /// Quantizing the transform coefficients discards information (PS3.3 §C.7.6.1.1.5).
+    fn is_lossy(&self) -> bool {
+        true
+    }
+
     fn encode(&self, frame: &[u8], description: &PixelDescription) -> Result<Encoded, CodecError> {
         use PhotometricInterpretation::{Rgb, YbrFull422};
         check_permitted(description).map_err(CodecError::unsupported)?;

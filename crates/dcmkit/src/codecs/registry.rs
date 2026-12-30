@@ -225,6 +225,28 @@ impl CodecRegistry {
         self.codecs.encoders.get(unpadded(uid)).cloned()
     }
 
+    /// Whether the encoder for the transfer syntax `uid` is lossy ([`Encoder::is_lossy`]), so that
+    /// converting an image to it can change samples: `Some(true)` for JPEG Baseline, `Some(false)`
+    /// for RLE Lossless. `None` where there is no encoder, and so no conversion to it.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit::codecs::CodecRegistry;
+    /// use dcmkit::dictionary::uids;
+    ///
+    /// let codecs = CodecRegistry::new();
+    /// assert_eq!(codecs.is_lossy(uids::JPEG_BASELINE8_BIT), Some(true));
+    /// assert_eq!(codecs.is_lossy(uids::RLE_LOSSLESS), Some(false));
+    /// assert_eq!(codecs.is_lossy(uids::JPEG2000), None, "no encoder");
+    /// ```
+    #[must_use]
+    pub fn is_lossy(&self, uid: &str) -> Option<bool> {
+        self.codecs
+            .encoders
+            .get(unpadded(uid))
+            .map(|encoder| encoder.is_lossy())
+    }
+
     /// Encodes `frame`, a native one as `description` says, for the transfer syntax `uid`, to what
     /// its fragments hold.
     ///

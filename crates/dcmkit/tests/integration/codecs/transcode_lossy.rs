@@ -362,6 +362,57 @@ fn the_method_of_a_codec_of_your_own_has_to_be_a_code() {
     }
 }
 
+/// What [`FirstByte`] says before it encodes anything.
+#[derive(Debug)]
+struct Declares(bool);
+
+impl Encoder for Declares {
+    fn encode(&self, frame: &[u8], description: &PixelDescription) -> Result<Encoded, CodecError> {
+        Ok(Encoded::new(
+            frame.to_vec(),
+            description.clone(),
+            Compression::Lossless,
+        ))
+    }
+
+    fn is_lossy(&self) -> bool {
+        self.0
+    }
+}
+
+// Covers: REQ-CODEC-0004
+#[test]
+fn the_registry_says_before_encoding_whether_a_target_is_lossy() {
+    let codecs = CodecRegistry::new();
+    // JPEG Baseline quantizes (PS3.3 §C.7.6.1.1.5); the others keep every sample.
+    for (uid, lossy) in [
+        (uids::JPEG_BASELINE8_BIT, true),
+        (uids::RLE_LOSSLESS, false),
+        (uids::JPEG_LOSSLESS, false),
+        (uids::JPEG_LOSSLESS_SV1, false),
+        (
+            uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
+            false,
+        ),
+    ] {
+        assert_eq!(codecs.is_lossy(uid), Some(lossy), "{uid}");
+    }
+    // A decoder alone is no target, and a padded UID is the same one.
+    assert_eq!(codecs.is_lossy(uids::JPEG_EXTENDED12_BIT), None);
+    assert_eq!(codecs.is_lossy(uids::JPEG2000), None);
+    assert_eq!(
+        codecs.is_lossy(&format!("{}\0", uids::RLE_LOSSLESS)),
+        Some(false)
+    );
+
+    let own = "1.2.826.0.1.3680043.9.9999.6";
+    let codecs = codecs.with_encoder(own, Declares(true));
+    assert_eq!(codecs.is_lossy(own), Some(true));
+    let codecs = codecs.with_encoder(own, Declares(false));
+    assert_eq!(codecs.is_lossy(own), Some(false));
+    assert_eq!(codecs.is_lossy(&format!("{own}\0")), Some(false));
+}
+
 // Covers: REQ-CODEC-0011
 #[test]
 fn a_mark_of_a_loss_stays_through_lossless_trips() {

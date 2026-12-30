@@ -89,6 +89,18 @@ pub trait Encoder: Debug + Send + Sync {
     fn keeps_unused_bits(&self) -> bool {
         false
     }
+
+    /// Whether this encoder changes samples, so that decoding what it makes gives another image than
+    /// the one it was given (PS3.3 §C.7.6.1.1.5). `false` unless an encoder says otherwise.
+    ///
+    /// It lets a caller ask before encoding anything whether a transfer syntax is a lossy target
+    /// ([`CodecRegistry::is_lossy`](crate::codecs::CodecRegistry::is_lossy)), for instance to ask a
+    /// user's consent. What an encoder returns with a frame ([`Encoded`]'s compression) stays what
+    /// [`Transcoder`](crate::codecs::Transcoder) goes by to mark a result as lossy, so the two should
+    /// agree.
+    fn is_lossy(&self) -> bool {
+        false
+    }
 }
 
 /// What the header of a codestream states of the image in it. `None` is what the codestream does
