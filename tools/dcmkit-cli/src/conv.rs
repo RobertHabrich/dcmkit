@@ -1,15 +1,17 @@
-//! `dcmkit conv` — convert a DICOM file to another uncompressed transfer syntax, or a supported
-//! private one; or write one from the DICOM JSON Model.
+//! `dcmkit conv` — convert a DICOM file to another transfer syntax, uncompressed, private or
+//! compressed; or write one from the DICOM JSON Model.
 //!
 //! Usage: `dcmkit conv [--raw] [--ts <name|uid>] [--sequence-length defined|undefined|keep]
-//! [--deflate-level 0-9] <in> <out>`. The input is read as a Part-10 file, or with `--raw` also as
-//! a bare data set whose encoding is inferred; it is written to `<out>` as a Part-10 file with a
-//! File Meta Information group (PS3.10 §7.1) in the transfer syntax `--ts` names, one of the
-//! uncompressed ones (PS3.5 §10, Annex A.1–A.3, A.5) by keyword or UID, or a supported private one
-//! by UID, which has no keyword (GE's 1.2.840.113619.5.2: Implicit VR Little Endian with
-//! big-endian Pixel Data), or in its own when `--ts` is absent. The conversion is
-//! `dcmkit::parser::transcode`: values do not change, and the writer stamps this library's
-//! implementation identity and a zero File Preamble on the new encoding. Elements of the groups
+//! [--deflate-level 0-9] [--jpeg-quality 1-100] [--allow-lossy] [--lossy-uid new|keep] <in>
+//! <out>`. The input is read as a Part-10 file, or with `--raw` also as a bare data set whose
+//! encoding is inferred; it is written to `<out>` as a Part-10 file with a File Meta Information
+//! group (PS3.10 §7.1) in the transfer syntax `--ts` names, one of the uncompressed ones (PS3.5
+//! §10, Annex A.1–A.3, A.5) by keyword or UID, a supported private one by UID, which has no
+//! keyword (GE's 1.2.840.113619.5.2: Implicit VR Little Endian with big-endian Pixel Data), or a
+//! compressed one that the library has an encoder for (PS3.5 Annex A.4), or in its own when `--ts`
+//! is absent. The conversion is `dcmkit::codecs::Transcoder`, which for two uncompressed transfer
+//! syntaxes is `dcmkit::parser::transcode`: values do not change, and the writer stamps this
+//! library's implementation identity and a zero File Preamble on the new encoding. Elements of the groups
 //! 0000, 0002, 0001, 0003, 0005, 0007 and FFFF found in the data set, at any depth, which a stored
 //! data set shall not hold (PS3.10 §7.1; PS3.5 §7.1, §7.5.1), are left out, and a value from
 //! Implicit VR too long for the 16-bit length of its VR in Explicit VR is written with VR UN there
@@ -20,6 +22,40 @@
 //! `--deflate-level` chooses how hard a Deflated Explicit VR Little Endian data set is compressed
 //! (PS3.5 Annex A.5), from 0 to 9, 6 by default; it is accepted with any target and changes only
 //! deflated output.
+//!
+//! # Compressed transfer syntaxes
+//! The Pixel Data is decoded where the input is compressed and the target is another transfer
+//! syntax, and encoded where the target is compressed, by the default
+//! `dcmkit::codecs::CodecRegistry`: Encapsulated Uncompressed, RLE Lossless, JPEG Lossless (both
+//! UIDs) and JPEG Baseline are written, and JPEG Extended is read besides them. Where input and
+//! target are the same compressed transfer syntax, the frames stay byte for byte, whatever
+//! `--jpeg-quality` says (a note on stderr tells so for JPEG Baseline).
+//!
+//! - **A lossy target needs `--allow-lossy`.** The registry says before anything is encoded whether
+//!   the target is lossy (`CodecRegistry::is_lossy`: JPEG Baseline). Converting to it from another
+//!   transfer syntax then is exit status 2 and writes nothing unless `--allow-lossy` is given, also
+//!   from a lossy source such as JPEG Extended: that is a second loss. A lossy source converted to
+//!   a lossless target is decoded exactly: no loss is added, the SOP Instance UID stays, and Lossy
+//!   Image Compression stays 01.
+//! - **A lossy result is a new instance** (PS3.3 §C.7.6.1.1.5): Lossy Image Compression 01 with its
+//!   ratio and method, `DERIVED` in Image Type, and by default a new SOP Instance UID, which
+//!   `--lossy-uid new` asks for too; `--lossy-uid keep` keeps the old one, which departs from the
+//!   standard, for a file that never leaves the system that knows both. stderr says the new UID
+//!   and the original, and prints what the conversion found
+//!   (`dcmkit::codecs::Transcoded::issues`).
+//! - **`--jpeg-quality 1-100`** is the quality of JPEG Baseline output (the encoder's own default
+//!   when absent). Like `--deflate-level`, every option here is accepted whatever the target is
+//!   and with `--from json`, which compresses nothing; each changes only what it concerns.
+//!   `--lossy-uid` and `--allow-lossy` are never an error on their own: without a lossy
+//!   conversion they have no effect.
+//! - **What cannot be written is exit status 2**, as a usage error is: a target without an
+//!   encoder (such as JPEG 2000 or JPEG-LS), and an image the target cannot hold (16-bit samples
+//!   in JPEG Baseline, floating-point Pixel Data, no Pixel Data, an overlay in the unused bits
+//!   that the target would lose; `ImageTranscodeError::NoEncoder`, `Encode`, `NoPixelData`,
+//!   `FloatingPoint`, `Overlay`), with the library's reason. Everything else that fails is exit
+//!   status 1: an unreadable file or damaged Pixel Data, a frame that is not like the first,
+//!   a limit passed (`--max` pixel data is the library's 2 GiB default), and write errors. The
+//!   file is read into memory and converted there.
 //!
 //! # From the DICOM JSON Model
 //! `dcmkit conv --from json [--ts <name|uid>] [--sequence-length …] [--deflate-level 0-9]
@@ -42,8 +78,8 @@
 //! - **Encapsulated Pixel Data.** An encapsulated transfer syntax (PS3.5 Annex A.4) is written
 //!   only for a data set whose top-level Pixel Data (7FE0,0010) is encapsulated, which the
 //!   decoder recognizes by its item structure, and an uncompressed one only for a data set that
-//!   holds no encapsulated value at any depth: nothing is compressed or decompressed. A Part-10
-//!   input still converts between the uncompressed transfer syntaxes only.
+//!   holds no encapsulated value at any depth: nothing is compressed or decompressed. (A Part-10
+//!   input is converted by the rules above.)
 //! - **`BulkDataURI`** (§F.2.6). A relative reference is resolved against the directory of the
 //!   document, or the one `--bulk-data-dir` names (RFC 3986 §5), and a `file:` URI names a local
 //!   file (RFC 8089); the whole file is the value. A file outside that directory, by name or
@@ -60,17 +96,23 @@
 //! stdout.
 //!
 //! Exit status: 0 when the file was written, 1 when it could not be read, converted, or written,
-//! 2 for a usage error. Nothing is written when reading or converting fails.
+//! 2 for a usage error or a conversion that cannot be done as asked (see above). Nothing is
+//! written when reading or converting fails.
 
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
-use dcmkit::dictionary::tags;
+use dcmkit::codecs::{
+    CodecRegistry, ImageTranscodeError, JpegBaselineEncoder, LossyUid, Transcoder,
+};
+use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::{DeflateLevel, EncodeOptions, ReadLengths, SequenceLength, TransferSyntax};
 use dcmkit::object::json::JsonDecoder;
 use dcmkit::object::{Dataset, DicomFile, FileMeta, Value};
-use dcmkit::parser::{ParseError, ReadOptions, TranscodeError, WriteOptions, Written};
+use dcmkit::parser::{
+    ParseError, ReadOptions, TranscodeError, WriteOptions, WriteWarning, Written,
+};
 
 use bulk_data::BulkData;
 
@@ -81,14 +123,18 @@ mod bulk_data;
 
 const USAGE: &str =
     "usage: dcmkit conv [--raw] [--ts <name|uid>] [--sequence-length defined|undefined|keep]
-                   [--deflate-level 0-9] [--] <in> <out>
+                   [--deflate-level 0-9] [--jpeg-quality 1-100] [--allow-lossy]
+                   [--lossy-uid new|keep] [--] <in> <out>
        dcmkit conv --from json [--ts <name|uid>] [--sequence-length defined|undefined|keep]
                    [--deflate-level 0-9] [--bulk-data-dir <dir>] [--bulk-data-anywhere]
                    [--] <in.json> <out>
 
-Converts a DICOM file to another uncompressed transfer syntax, or a supported private one, and
-writes it as a Part-10 file with a File Meta Information group. Values do not change; the new
-file declares this library as its implementation and has a zero File Preamble. With --from json,
+Converts a DICOM file to another transfer syntax, an uncompressed one, a supported private one
+or a compressed one, and writes it as a Part-10 file with a File Meta Information group. Values do
+not change, but the Pixel Data, which is decoded or encoded where the transfer syntax asks for it;
+the new file declares this library as its implementation and has a zero File Preamble. A lossy
+target, JPEG Baseline, needs --allow-lossy. Exit status 2 where the target cannot be written (no
+encoder, or the image does not fit it). With --from json,
 writes a Part-10 file from a DICOM JSON Model document (PS3.18 Annex F), such as
 `dcmkit dump --format json` prints.
 
@@ -97,7 +143,9 @@ writes a Part-10 file from a DICOM JSON Model document (PS3.18 Annex F), such as
                         ExplicitVRBigEndian, DeflatedExplicitVRLittleEndian;
                       a supported private one by UID only: 1.2.840.113619.5.2, GE's
                         (Implicit VR Little Endian, big-endian Pixel Data);
-                      with --from json, an encapsulated one, such as JPEGBaseline8Bit, for
+                      a compressed one with an encoder: EncapsulatedUncompressedExplicitVRLittleEndian,
+                        RLELossless, JPEGLossless, JPEGLosslessSV1, JPEGBaseline8Bit (lossy);
+                      with --from json, an encapsulated one, such as JPEG2000, for
                         encapsulated Pixel Data, which is written as it is;
                       the input's own when absent (with --from json, its (0002,0010), else
                         ExplicitVRLittleEndian)
@@ -109,6 +157,14 @@ writes a Part-10 file from a DICOM JSON Model document (PS3.18 Annex F), such as
                       each sequence and item in the form it was read with
   --deflate-level 0-9 how hard a deflated data set is compressed: 0 not at all, 9 the
                       most; 6 by default. Changes only DeflatedExplicitVRLittleEndian output
+  --jpeg-quality 1-100
+                      the quality of JPEGBaseline8Bit output; the encoder's own by default.
+                      Changes only that output; frames already in that syntax stay as they are
+  --allow-lossy       allow a lossy target (JPEGBaseline8Bit): the result is a new instance
+                      (PS3.3 C.7.6.1.1.5); without this option, exit status 2, nothing written
+  --lossy-uid new|keep
+                      the SOP Instance UID of a lossy result: a new one (the default), or the
+                      one it had, which departs from the standard
   --raw               also accept a bare data set without the Part-10 header, its encoding
                       inferred from its first elements
   --from dicom|json   what the input is: a DICOM file (the default) or a DICOM JSON Model
@@ -140,6 +196,12 @@ struct Args {
     to: Option<TransferSyntax>,
     encoding: EncodeOptions,
     deflate_level: DeflateLevel,
+    /// `--jpeg-quality`: the quality of JPEG Baseline output, 1 to 100.
+    jpeg_quality: Option<u8>,
+    /// `--allow-lossy`: a lossy target is permitted.
+    allow_lossy: bool,
+    /// `--lossy-uid`: the SOP Instance UID of a lossy result.
+    lossy_uid: LossyUid,
     /// `--bulk-data-dir`: the directory a `BulkDataURI` is resolved against.
     bulk_data_dir: Option<OsString>,
     /// `--bulk-data-anywhere`: a `BulkDataURI` may name a file outside that directory.
@@ -173,7 +235,8 @@ fn option_value(
 /// The transfer syntax `name` names, by UID or by its keyword in the UID registry (PS3.6
 /// Table A-1), ignoring case; or the usage error for it. Besides the uncompressed ones it accepts,
 /// by UID only, a private one the library supports (`TransferSyntax::from_uid`), and the
-/// encapsulated ones, which only `--from json` writes ([`cannot_write`]).
+/// encapsulated ones, of which the ones with an encoder are written from a DICOM file and any
+/// from JSON ([`cannot_write`]).
 fn parse_transfer_syntax(name: &str) -> Result<TransferSyntax, (u8, String)> {
     if name.is_empty() {
         return Err(usage_error("--ts needs a transfer syntax keyword or UID"));
@@ -191,8 +254,9 @@ fn parse_transfer_syntax(name: &str) -> Result<TransferSyntax, (u8, String)> {
 /// Why `dcmkit conv` does not write the transfer syntax `uid`, as a message.
 fn cannot_write(uid: &str) -> String {
     format!(
-        "cannot write {}: dcmkit conv writes the uncompressed transfer syntaxes, and with \
-         --from json the encapsulated ones for encapsulated Pixel Data",
+        "cannot write {}: dcmkit conv writes the uncompressed transfer syntaxes and the \
+         compressed ones the library has an encoder for, and with --from json the encapsulated \
+         ones for encapsulated Pixel Data",
         syntax_name(uid)
     )
 }
@@ -245,6 +309,28 @@ fn parse_deflate_level(level: &str) -> Result<DeflateLevel, (u8, String)> {
         .ok_or_else(|| usage_error(&format!("deflate level {level} is not one of 0 to 9")))
 }
 
+/// The quality `quality` names for `--jpeg-quality`, or the usage error for it.
+fn parse_jpeg_quality(quality: &str) -> Result<u8, (u8, String)> {
+    if quality.is_empty() {
+        return Err(usage_error("--jpeg-quality needs a quality from 1 to 100"));
+    }
+    quality
+        .parse()
+        .ok()
+        .filter(|quality| (1..=100).contains(quality))
+        .ok_or_else(|| usage_error(&format!("JPEG quality {quality} is not one of 1 to 100")))
+}
+
+/// The SOP Instance UID policy `name` names for `--lossy-uid`, or the usage error for it.
+fn parse_lossy_uid(name: &str) -> Result<LossyUid, (u8, String)> {
+    match name {
+        "new" => Ok(LossyUid::New),
+        "keep" => Ok(LossyUid::Keep),
+        "" => Err(usage_error("--lossy-uid needs new or keep")),
+        other => Err(usage_error(&format!("unknown lossy UID policy {other}"))),
+    }
+}
+
 /// Parses the arguments after the program name; `Err` carries the exit status and message.
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, String)> {
     let mut raw = false;
@@ -254,6 +340,9 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     let mut bulk_data_anywhere = false;
     let mut encoding = EncodeOptions::new();
     let mut deflate_level = DeflateLevel::default();
+    let mut jpeg_quality = None;
+    let mut allow_lossy = false;
+    let mut lossy_uid = LossyUid::New;
     let mut paths = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -272,6 +361,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             raw = true;
         } else if option == "--bulk-data-anywhere" {
             bulk_data_anywhere = true;
+        } else if option == "--allow-lossy" {
+            allow_lossy = true;
         } else if option == "-h" || option == "--help" {
             return Err((0, USAGE.to_owned()));
         } else if let Some(value) = option_value(option, "--ts", &mut args) {
@@ -280,6 +371,10 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             encoding = parse_sequence_length(&value)?;
         } else if let Some(value) = option_value(option, "--deflate-level", &mut args) {
             deflate_level = parse_deflate_level(&value)?;
+        } else if let Some(value) = option_value(option, "--jpeg-quality", &mut args) {
+            jpeg_quality = Some(parse_jpeg_quality(&value)?);
+        } else if let Some(value) = option_value(option, "--lossy-uid", &mut args) {
+            lossy_uid = parse_lossy_uid(&value)?;
         } else if let Some(value) = option_value(option, "--from", &mut args) {
             from = parse_input_format(&value)?;
         } else if let Some(value) = option_value(option, "--bulk-data-dir", &mut args) {
@@ -302,13 +397,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
                 "--bulk-data-dir and --bulk-data-anywhere apply to --from json only",
             ));
         }
-        // Encapsulated Pixel Data is not compressed here, nor decompressed.
-        InputFormat::Dicom => {
-            if let Some(syntax) = to.filter(|syntax| syntax.is_encapsulated()) {
-                return Err(usage_error(&cannot_write(syntax.uid())));
-            }
-        }
-        InputFormat::Json => {}
+        InputFormat::Dicom | InputFormat::Json => {}
     }
     let mut paths = paths.into_iter();
     match (paths.next(), paths.next(), paths.next()) {
@@ -318,6 +407,9 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
             to,
             encoding,
             deflate_level,
+            jpeg_quality,
+            allow_lossy,
+            lossy_uid,
             bulk_data_dir,
             bulk_data_anywhere,
             input,
@@ -328,63 +420,184 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
     }
 }
 
-/// Reads, converts and writes as `args` say; `Err` is the message for a failure.
-fn run(args: &Args) -> Result<(), String> {
+/// Why `dcmkit conv` fails: the exit status, 1 or 2, and the message.
+type Failure = (u8, String);
+
+/// Reads, converts and writes as `args` say; `Err` is the status and message for a failure.
+fn run(args: &Args) -> Result<(), Failure> {
     let input = args.input.to_string_lossy();
     let bytes = std::fs::read(&args.input)
-        .map_err(|err| format!("dcmkit conv: cannot read {input}: {err}"))?;
+        .map_err(|err| (1, format!("dcmkit conv: cannot read {input}: {err}")))?;
     let converted = match args.from {
         InputFormat::Dicom => convert_dicom(args, &bytes)?,
-        InputFormat::Json => convert_json(args, &bytes)?,
+        InputFormat::Json => convert_json(args, &bytes).map_err(|message| (1, message))?,
     };
 
     // Only now, so that a failure above leaves no partial output behind.
     std::fs::write(&args.output, converted).map_err(|err| {
-        format!(
-            "dcmkit conv: cannot write {}: {err}",
-            args.output.to_string_lossy()
+        (
+            1,
+            format!(
+                "dcmkit conv: cannot write {}: {err}",
+                args.output.to_string_lossy()
+            ),
         )
     })
 }
 
+/// The status of a conversion that failed with `error`: 2 where the request cannot be met, since the
+/// target has no encoder or cannot hold the image, 1 for a file or a run that fails.
+const fn status_of(error: &ImageTranscodeError) -> u8 {
+    match error {
+        ImageTranscodeError::NoEncoder { .. }
+        | ImageTranscodeError::NoPixelData
+        | ImageTranscodeError::FloatingPoint { .. }
+        | ImageTranscodeError::Encode { .. }
+        | ImageTranscodeError::Overlay { .. } => 2,
+        _ => 1,
+    }
+}
+
+/// The codecs of the library, with JPEG Baseline at `quality` if one is asked for.
+fn codecs_for(quality: Option<u8>) -> Result<CodecRegistry, Failure> {
+    let codecs = CodecRegistry::new();
+    let Some(quality) = quality else {
+        return Ok(codecs);
+    };
+    let encoder = JpegBaselineEncoder::new()
+        .with_quality(quality)
+        .map_err(|err| usage_error(&format!("--jpeg-quality: {err}")))?;
+    Ok(codecs.with_encoder(uids::JPEG_BASELINE8_BIT, encoder))
+}
+
+/// Refuses a target that converting to cannot be done as asked, before anything is encoded: a
+/// compressed target other than the source's without an encoder, or a lossy one without
+/// `--allow-lossy`. The frames of the source's own transfer syntax stay as they are.
+fn check_target(
+    args: &Args,
+    codecs: &CodecRegistry,
+    from: Option<TransferSyntax>,
+    to: TransferSyntax,
+) -> Result<(), Failure> {
+    if !to.is_encapsulated() || from == Some(to) {
+        return Ok(());
+    }
+    let input = args.input.to_string_lossy();
+    let name = syntax_name(to.uid());
+    match codecs.is_lossy(to.uid()) {
+        None => Err((
+            2,
+            format!(
+                "dcmkit conv: cannot convert {input}: cannot write {name}: dcmkit conv has no \
+                 encoder for it"
+            ),
+        )),
+        Some(true) if !args.allow_lossy => Err((
+            2,
+            format!(
+                "dcmkit conv: cannot convert {input}: {name} is a lossy transfer syntax: the \
+                 image would not be the same, and would be a new instance (PS3.3 §C.7.6.1.1.5); \
+                 --allow-lossy converts to it anyway"
+            ),
+        )),
+        Some(_) => Ok(()),
+    }
+}
+
 /// The Part-10 file `bytes`, the DICOM file `args.input` holds, converted as `args` say.
-fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, String> {
+fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
     let input = args.input.to_string_lossy();
 
     let file = dcmkit::parser::read_file_with(bytes, ReadOptions::new().with_allow_raw(args.raw))
-        .map_err(|err| match err {
-        ParseError::Truncated { .. } | ParseError::MissingMagic { .. } if !args.raw => {
-            format!("dcmkit conv: {input}: {err}; to read a bare data set, use --raw")
-        }
-        err => format!("dcmkit conv: {input}: {err}"),
+        .map_err(|err| {
+        (
+            1,
+            match err {
+                ParseError::Truncated { .. } | ParseError::MissingMagic { .. } if !args.raw => {
+                    format!("dcmkit conv: {input}: {err}; to read a bare data set, use --raw")
+                }
+                err => format!("dcmkit conv: {input}: {err}"),
+            },
+        )
     })?;
     for warning in &file.warnings {
         eprintln!("dcmkit conv: warning: {warning}");
     }
 
-    let to = args
-        .to
-        .or_else(|| file.meta.transfer_syntax())
-        .ok_or_else(|| {
+    let from = file.meta.transfer_syntax();
+    let to = args.to.or(from).ok_or_else(|| {
+        (
+            1,
             format!(
                 "dcmkit conv: {input}: {}",
                 TranscodeError::NoSourceTransferSyntax
-            )
-        })?;
+            ),
+        )
+    })?;
+    let codecs = codecs_for(args.jpeg_quality)?;
+    check_target(args, &codecs, from, to)?;
+    if args.jpeg_quality.is_some() && from == Some(to) && to.uid() == uids::JPEG_BASELINE8_BIT {
+        eprintln!(
+            "dcmkit conv: note: --jpeg-quality has no effect: the frames are in {} already and \
+             stay as they are",
+            syntax_name(to.uid())
+        );
+    }
+
     let options = WriteOptions::new()
         .with_encoding(args.encoding)
         .with_deflate_level(args.deflate_level);
-    dcmkit::parser::transcode(&file, to, options)
-        .map(warned)
-        .map_err(|err| format!("dcmkit conv: cannot convert {input}: {err}"))
+    let lossy = from != Some(to) && codecs.is_lossy(to.uid()) == Some(true);
+    let engine = Transcoder::new(codecs)
+        .with_write_options(options)
+        .with_lossy_uid(args.lossy_uid);
+    let transcoded = engine.transcode(&file, to).map_err(|err| {
+        (
+            status_of(&err),
+            format!("dcmkit conv: cannot convert {input}: {err}"),
+        )
+    })?;
+
+    warn_all(&transcoded.warnings);
+    for issue in &transcoded.issues {
+        eprintln!("dcmkit conv: note: {issue}");
+    }
+    if lossy {
+        let original = file
+            .dataset
+            .get(tags::SOP_INSTANCE_UID)
+            .and_then(|element| element.strings().ok())
+            .and_then(|values| values.first().map(|uid| uid.trim().to_owned()));
+        match (&transcoded.sop_instance_uid, original) {
+            (Some(new), Some(original)) => eprintln!(
+                "dcmkit conv: note: lossy compression: the image is a new instance with SOP \
+                 Instance UID {new}; the original is {original}"
+            ),
+            (Some(new), None) => eprintln!(
+                "dcmkit conv: note: lossy compression: the image is a new instance with SOP \
+                 Instance UID {new}"
+            ),
+            (None, Some(original)) => eprintln!(
+                "dcmkit conv: note: lossy compression: the SOP Instance UID {original} is \
+                 kept, which departs from PS3.3 §C.7.6.1.1.5"
+            ),
+            (None, None) => {}
+        }
+    }
+    Ok(transcoded.bytes)
 }
 
-/// The bytes `written`, its warnings printed to stderr as those of the read are: what the writer
-/// left out of the data set, such as group 0002 elements in it, or wrote with VR UN.
-fn warned(written: Written) -> Vec<u8> {
-    for warning in &written.warnings {
+/// `warnings` printed to stderr as those of the read are: what the writer left out of the data set,
+/// such as group 0002 elements in it, or wrote with VR UN.
+fn warn_all(warnings: &[WriteWarning]) {
+    for warning in warnings {
         eprintln!("dcmkit conv: warning: {warning}");
     }
+}
+
+/// The bytes `written`, its warnings printed ([`warn_all`]).
+fn warned(written: Written) -> Vec<u8> {
+    warn_all(&written.warnings);
     written.bytes
 }
 
@@ -581,16 +794,16 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     };
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
+        Err((status, message)) => {
             eprintln!("{message}");
-            ExitCode::FAILURE
+            ExitCode::from(status)
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, InputFormat, parse_args};
+    use super::{Args, InputFormat, LossyUid, parse_args};
     use dcmkit::dictionary::uids;
     use dcmkit::encoding::{
         DeflateLevel, EncodeOptions, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA,
@@ -651,15 +864,18 @@ mod tests {
     }
 
     #[test]
-    fn encapsulated_and_unknown_transfer_syntaxes_are_usage_errors() {
+    fn compressed_and_unknown_transfer_syntaxes() {
         // Covers: REQ-TOOL-0003
-        let jpeg = parse(&["--ts", "JPEGBaseline8Bit", "a", "b"]).expect_err("refused");
-        assert_eq!(jpeg.0, 2);
-        let expected = format!(
-            "dcmkit conv: cannot write JPEGBaseline8Bit ({})",
-            uids::JPEG_BASELINE8_BIT
-        );
-        assert!(jpeg.1.starts_with(&expected), "{}", jpeg.1);
+        // A compressed target is named like any other; whether it can be written is a matter of
+        // the encoders, which the run decides (exit status 2 there).
+        for (name, uid) in [
+            ("JPEGBaseline8Bit", uids::JPEG_BASELINE8_BIT),
+            ("rlelossless", uids::RLE_LOSSLESS),
+            ("JPEG2000", uids::JPEG2000),
+        ] {
+            let by_name = parse(&["--ts", name, "a", "b"]).expect("parses");
+            assert_eq!(by_name.to, TransferSyntax::from_uid(uid), "{name}");
+        }
         let unknown = parse(&["--ts", "Morse", "a", "b"]).expect_err("refused");
         assert!(
             unknown
@@ -739,6 +955,66 @@ mod tests {
                 "{}",
                 missing.1
             );
+        }
+    }
+
+    #[test]
+    fn lossy_options() {
+        // Covers: REQ-TOOL-0003
+        let none = parse(&["a", "b"]).expect("parses");
+        assert_eq!(none.jpeg_quality, None);
+        assert!(!none.allow_lossy);
+        assert_eq!(none.lossy_uid, LossyUid::New);
+        for quality in 1..=100_u8 {
+            let text = quality.to_string();
+            let spaced = parse(&["--jpeg-quality", &text, "a", "b"]).expect("parses");
+            let joined = format!("--jpeg-quality={quality}");
+            let joined = parse(&[&joined, "a", "b"]).expect("parses");
+            assert_eq!(
+                (spaced.jpeg_quality, joined.jpeg_quality),
+                (Some(quality), Some(quality))
+            );
+        }
+        for bad in ["0", "101", "-5", "high", "80.5", "256", " 80"] {
+            let refused = parse(&["--jpeg-quality", bad, "a", "b"]).expect_err("refused");
+            assert_eq!(refused.0, 2, "{bad}");
+            let expected = format!("dcmkit conv: JPEG quality {bad} is not one of 1 to 100");
+            assert!(refused.1.starts_with(&expected), "{}", refused.1);
+        }
+        for args in [&["--jpeg-quality"][..], &["--jpeg-quality=", "a", "b"]] {
+            let missing = parse(args).expect_err("refused");
+            assert!(missing.1.starts_with("dcmkit conv: --jpeg-quality needs"));
+        }
+        // Only the options themselves can be wrong: with any target, and with JSON, they parse.
+        let all = parse(&[
+            "--allow-lossy",
+            "--lossy-uid",
+            "keep",
+            "--jpeg-quality=50",
+            "--from=json",
+            "--ts",
+            "RLELossless",
+            "a",
+            "b",
+        ])
+        .expect("parses");
+        assert!(all.allow_lossy);
+        assert_eq!(all.lossy_uid, LossyUid::Keep);
+        let new = parse(&["--lossy-uid=new", "a", "b"]).expect("parses");
+        assert_eq!(new.lossy_uid, LossyUid::New);
+        let keep = parse(&["--lossy-uid", "keep", "a", "b"]).expect("parses");
+        assert_eq!(keep.lossy_uid, LossyUid::Keep);
+        for (args, message) in [
+            (
+                &["--lossy-uid", "old", "a", "b"][..],
+                "unknown lossy UID policy old",
+            ),
+            (&["--lossy-uid"], "--lossy-uid needs"),
+            (&["--lossy-uid=", "a", "b"], "--lossy-uid needs"),
+        ] {
+            let refused = parse(args).expect_err("refused");
+            assert_eq!(refused.0, 2, "{args:?}");
+            assert!(refused.1.starts_with(&format!("dcmkit conv: {message}")));
         }
     }
 

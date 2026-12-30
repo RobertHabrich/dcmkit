@@ -580,7 +580,6 @@ fn usage_errors_exit_with_status_2() {
         &["a.dcm", "b.dcm", "c.dcm"],
         &["--frobnicate", "a.dcm", "b.dcm"],
         &["--ts", "Morse", "a.dcm", "b.dcm"],
-        &["--ts", "JPEGBaseline8Bit", "a.dcm", "b.dcm"],
         &["--ts"],
         &["--sequence-length", "sometimes", "a.dcm", "b.dcm"],
         &["--sequence-length"],

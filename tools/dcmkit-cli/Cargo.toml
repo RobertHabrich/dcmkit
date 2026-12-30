@@ -15,7 +15,7 @@ categories = ["command-line-utilities", "science"]
 include = ["/src", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
 
 # Argument handling and I/O only: the listing is `dcmkit::object::listing`, the JSON
-# `dcmkit::object::json`, the conversion `dcmkit::parser::transcode`, the validation
+# `dcmkit::object::json`, the conversion `dcmkit::codecs::Transcoder`, the validation
 # `dcmkit::validate`, the associations `dcmkit::net`, the C-ECHO, C-STORE, C-FIND, C-MOVE and C-GET
 # `dcmkit::services`, and the queries `dcmkit::query`.
 [[bin]]
