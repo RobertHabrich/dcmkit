@@ -659,6 +659,73 @@ asks, and where a marker of the codestream says otherwise, `frame.contradictions
 `Contradiction::ColorSpace`. To go by the marker, correct Photometric Interpretation in the data set
 and decode again.
 
+### Images in JPEG 2000
+
+JPEG 2000 is decoded with the feature `jpeg2000`, by the crate `openjp2`, all in Rust:
+
+```sh
+cargo add dcmkit --features jpeg2000
+```
+
+Every `CodecRegistry` then has the decoder, and nothing else changes. Without the feature, a frame in one
+of its two transfer syntaxes is an error that names it:
+
+```rust
+# use dcmkit::core::Vr;
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::object::{DataElement, Dataset, EncapsulatedPixelData};
+# let mut dataset = Dataset::new();
+# for (tag, value) in [
+#     (tags::SAMPLES_PER_PIXEL, 1),
+#     (tags::ROWS, 1),
+#     (tags::COLUMNS, 2),
+#     (tags::BITS_ALLOCATED, 8),
+#     (tags::BITS_STORED, 8),
+#     (tags::HIGH_BIT, 7),
+#     (tags::PIXEL_REPRESENTATION, 0),
+# ] {
+#     dataset.set_u16s(tag, &[value])?;
+# }
+# dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+# let pixels = EncapsulatedPixelData::new(vec![], [vec![0xFF, 0x4F]]);
+# dataset.insert(DataElement::encapsulated_pixel_data(pixels));
+use dcmkit::codecs::{CodecError, CodecRegistry, ImageFrameError, ImageFrames};
+
+let codecs = CodecRegistry::new();
+let frames = ImageFrames::of(&dataset, uids::JPEG2000, &codecs)?;
+if let Err(ImageFrameError::Codec { source, .. }) = frames.get(0) {
+    match source {
+        CodecError::NoDecoder { feature, .. } => assert_eq!(feature, Some("jpeg2000")),
+        damaged => println!("{damaged}"),
+    }
+}
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+- **A cut or damaged codestream is an error.** No part of an image is made up.
+- **Color comes as `RGB`** where the codestream says that its colors were transformed, whatever
+  Photometric Interpretation says, and as the data set declares it otherwise.
+- **Samples are signed if the codestream or Pixel Representation says so.** The standard has the
+  codestream decide, but there are images where only the attribute is right. The bits are the same in
+  either case, and `frame.contradictions()` tells.
+- **A wrong number of tile-parts is not an error** if all of the data is there. `frame.contradictions()`
+  tells.
+- **Memory** beside the frame is at most 8 times the limit on a frame
+  (`DecodeLimits::with_max_frame_len`) and 1 MiB, and three copies of the codestream; a codestream that
+  would take more is refused before anything is decoded.
+- **Time** is bounded as well: a small codestream can state so many packets, or such an order of them,
+  that looking for them takes far longer than decoding does. That shows in its headers, and is
+  `Jpeg2000Error::TooManySteps`. A large image cut into code blocks of fewer than 16 by 16 samples can
+  take as long, and is `Jpeg2000Error::TooManyBlocks`. No limit changes either, and an image cut as is
+  usual is below both.
+- **One image is decoded at a time** in a process, as `openjp2` has a lock. Threads that decode JPEG 2000
+  wait for each other.
+- **`openjp2` can panic on a damaged codestream.** The library catches that and returns an error, which
+  takes `panic = "unwind"`, the default. In a program built with `panic = "abort"` it ends the program.
+
+High-Throughput JPEG 2000 is not decoded, nor is a codestream with a region of interest, and nothing is
+encoded in JPEG 2000 yet.
+
 ## Showing an image
 
 `Renderer` turns a frame into the 8-bit picture a screen shows. Make one per image and keep it. It
