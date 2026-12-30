@@ -118,6 +118,7 @@ fn split(group: Group, targets: &[Uid]) -> Vec<Group> {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+    use std::sync::LazyLock;
 
     use proptest::prelude::*;
 
@@ -222,9 +223,10 @@ mod tests {
     // Covers: REQ-SVC-0008
     #[test]
     fn of_more_than_127_transfer_syntaxes_the_first_127_are_proposed() {
-        let targets: Vec<&'static str> = (0..130)
-            .map(|n| &*Box::leak(made_up(5000 + n).as_str().to_owned().into_boxed_str()))
-            .collect();
+        // `TransferSyntax::Encapsulated` has a `&'static str`; what a static holds is no leak for Miri.
+        static TARGETS: LazyLock<Vec<Uid>> =
+            LazyLock::new(|| (0..130).map(|n| made_up(5000 + n)).collect());
+        let targets: Vec<&'static str> = TARGETS.iter().map(Uid::as_str).collect();
         let codecs = targets.iter().fold(CodecRegistry::new(), |codecs, uid| {
             codecs.with_encoder(uid, Unused)
         });
