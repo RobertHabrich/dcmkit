@@ -180,6 +180,9 @@ pub struct DecodedExpect {
     pub gdcm: Option<PeerExpect>,
     /// The library's own decoder, where it cannot decode the image: no comparison is made.
     pub ours: Option<PeerExpect>,
+    /// The id of a file that has the same image uncompressed: the frames the library decodes must be
+    /// those, all of them. For an image that no peer decodes.
+    pub original: Option<String>,
 }
 
 /// What one decoder does with an image where that is not agreement within the tolerance, or is more.
@@ -441,8 +444,13 @@ impl Manifest {
                 ("gdcm", &expect.gdcm),
                 ("ours", &expect.ours),
             ];
-            if peers.iter().all(|(_, peer)| peer.is_none()) {
+            if peers.iter().all(|(_, peer)| peer.is_none()) && expect.original.is_none() {
                 problems.push(format!("decoded.{id}: names no decoder"));
+            }
+            if let Some(original) = &expect.original
+                && (original == id || !self.files.iter().any(|entry| entry.id == *original))
+            {
+                problems.push(format!("decoded.{id}.original: no other file {original}"));
             }
             let syntax = self.files.iter().find(|entry| entry.id == *id);
             let syntax = syntax.and_then(|entry| entry.transfer_syntax.as_deref());
@@ -792,6 +800,14 @@ dcmtk = { outcome = "differs", nature = "samples", max_abs = 7, why = "other sam
                 "no such file",
             ),
             ("[decoded.\"s/rle.dcm\"]", "names no decoder"),
+            (
+                "[decoded.\"s/rle.dcm\"]\noriginal = \"s/rle.dcm\"",
+                "no other file",
+            ),
+            (
+                "[decoded.\"s/rle.dcm\"]\noriginal = \"s/other.dcm\"",
+                "no other file",
+            ),
             (
                 "[decoded.\"s/rle.dcm\"]\ngdcm = { outcome = \"refuses\", why = \" \" }",
                 "say why",

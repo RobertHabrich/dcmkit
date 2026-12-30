@@ -12,7 +12,7 @@ description = "Conformance corpus harness: fetch the manifest's files, check par
 # code for. Like xtask, uses default clippy rather than the workspace pedantic set.
 
 [dependencies]
-dcmkit = { workspace = true }
+dcmkit = { workspace = true, features = ["jpeg2000"] }
 dcmkit-edit-oracle = { path = "../../crates/dcmkit-edit-oracle", version = "0.0.0" }
 ruzstd = "0.9"
 serde = { version = "1", features = ["derive"] }

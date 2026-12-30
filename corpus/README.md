@@ -772,8 +772,8 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   Lossless filling what a frame lacks (`RleLossless::with_missing_filled`): one corpus file lacks
   its last byte, and the library refuses it by default.
 - **The peers:** DCMTK with the decoder of the transfer syntax's row in `pixel_parity::SYNTAXES`
-  (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG, colour conversion off, `dcmdjpls` for JPEG-LS),
-  beside `$DCMTK_DCMDUMP`, to an Explicit VR Little Endian file whose Pixel Data is read back; GDCM
+  (`dcmdrle` for RLE Lossless, `dcmdjpeg` for JPEG, colour conversion off, `dcmdjpls` for JPEG-LS;
+  none for JPEG 2000), beside `$DCMTK_DCMDUMP`, to an Explicit VR Little Endian file whose Pixel Data is read back; GDCM
   with [`harness/gdcm_decode.py`](harness/gdcm_decode.py), the `python-gdcm` wheel in the Python of
   `$PYTHON`, which changes the transfer syntax to Explicit VR Little Endian as `gdcmconv --raw`
   does and writes the bytes. Adding a codec adds its row, its tolerance, and, where the comparison
@@ -816,6 +816,17 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   than T.87 has below 8 bits, and one whose coded data is padded with bits of 1 instead of 0. For
   one of signed samples of 15 bits, GDCM fills the bit above with the sign as it changes the transfer
   syntax.
+- Of the 37 **JPEG 2000 Lossless Only** and 27 **JPEG 2000** files the library decodes 62, and 58 of them
+  are exact against GDCM (#695). DCMTK has no decoder of it that is free. The tolerance is 0 also for
+  `JPEG2000`, whose rounding T.800 leaves to the decoder, as GDCM uses OpenJPEG and the library a port of
+  it. For the same reason GDCM would share a fault of both. Two differ: an image whose codestream says
+  that the samples are unsigned and the data set that they are signed, as which the library reads them,
+  the 13 bits of each sample the same; and one with 8 bits a sample in the codestream and 16 allocated, of
+  which GDCM returns cells of 8 bits, with the same values. Two of 1 bit a sample crash GDCM; the corpus
+  has the same images uncompressed, their `original`, and every frame is that. The two the library does
+  not decode have a header that other bytes overwrote, and 65535 bits allocated.
+- **An `original`** in the `[decoded."<file id>"]` table is the id of another file of the corpus, with the
+  same image uncompressed: every frame the library decodes must be that file's, byte for byte.
 - **Needs:** DCMTK's `dcmdrle`, `dcmdjpeg` and `dcmdjpls` beside `dcmdump`, and a Python that imports `gdcm`.
   Without them `--interop` runs the rest and prints that the comparison is skipped; where `CI` is
   set, as it is in GitHub Actions, that fails the run. The step is part of
@@ -844,7 +855,7 @@ REQ-CODEC-0006, ADR 0008 decision 6), `harness/src/transcode_peers.rs`, as part 
   transfer syntax: exact. For JPEG Baseline, with what the library decodes from the result, within
   `[decoded_tolerance.JPEGBaseline8Bit]`: T.81 leaves the rounding of the inverse transform and the
   interpolation of subsampled chrominance to the decoder (#690), and the library's Baseline color is
-  `YBR_FULL_422`. In the public corpus the largest difference of any sample of 87 images is 1, with a
+  `YBR_FULL_422`. In the public corpus the largest difference of any sample of 105 images is 1, with a
   mean squared error of 0.02 at most, against both DCMTK and GDCM, within the 2 and 0.06 of the manifest.
 - **Unsupported pairs are listed, not failed:** the summary has a line for each peer and transfer
   syntax, with its counts, and says `no decoder` where the table says the peer has none. In the
@@ -867,7 +878,7 @@ REQ-CODEC-0006, ADR 0008 decision 6), `harness/src/transcode_peers.rs`, as part 
 - **Adding an encoder:** its transfer syntax goes into `TARGETS` (`transcode_image.rs`) and into
   `pixel_parity::SYNTAXES` with the peers that decode it and `[decoded_tolerance.<keyword>]`; the test
   `every_encoder_of_the_library_is_a_target_with_its_peers_named` fails until it does.
-- **Cost:** about 1400 results are decoded, each by up to three processes; a run of the transcoded
+- **Cost:** about 1500 results are decoded, each by up to three processes; a run of the transcoded
   images with `--interop` took 160 s on a Windows machine, 37 s of it without the peers, before JPEG-LS
   was one of the targets.
 
