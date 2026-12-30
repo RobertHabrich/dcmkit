@@ -52,10 +52,10 @@ Pillars: **1) correctness** (tests + static analysis), **2) performance**, **3) 
   of parts not vendored are not checked.
 - Keep the modules of `dcmkit` focused; respect their layering (each uses only those before it):
   core → dictionary → encoding → object → parser → net → services, and core → dictionary → iod
-  (the PS3.3/PS3.4 tables) beside them; parser → codecs (pixel data, ADR 0008) → services; object
-  and iod → validate (the validator) and → query (the Query/Retrieve models and matcher, PS3.4
-  Annex C), and query → services; parser and iod → deid (de-identification, PS3.15) and → fileset
-  (DICOMDIRs, PS3.3 Annex F). `cargo xtask lint-layers` gates this in `crates/dcmkit/src/`
+  (the PS3.3/PS3.4 tables) beside them; parser and iod → codecs (pixel data, ADR 0008) → services;
+  object and iod → validate (the validator) and → query (the Query/Retrieve models and matcher,
+  PS3.4 Annex C), and query → services; parser and iod → deid (de-identification, PS3.15) and →
+  fileset (DICOMDIRs, PS3.3 Annex F). `cargo xtask lint-layers` gates this in `crates/dcmkit/src/`
   (ADR 0009).
 
 ## Deferred work — no bare TODOs
