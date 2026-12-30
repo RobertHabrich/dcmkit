@@ -58,6 +58,7 @@ mod codegen;
 mod deid;
 mod dist;
 mod gb18030;
+mod git;
 mod iod;
 mod lint;
 mod multibyte;

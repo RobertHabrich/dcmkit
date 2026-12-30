@@ -264,7 +264,6 @@ fn collect_source_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
 mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::process::Command;
 
     use std::process::ExitCode;
 
@@ -435,7 +434,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .expect("xtask is nested under the workspace root");
-        let output = Command::new("git")
+        let output = crate::git::command(root)
             .args([
                 "ls-files",
                 "--cached",
@@ -444,7 +443,6 @@ mod tests {
                 "--",
                 "*Cargo.toml",
             ])
-            .current_dir(root)
             .output()
             .expect("git runs");
         assert!(
