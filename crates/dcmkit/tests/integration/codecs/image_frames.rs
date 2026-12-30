@@ -367,21 +367,21 @@ fn a_transfer_syntax_without_a_codec_is_an_error_of_the_frame() {
     let set = image(GRAY, (1, 2), 8, 1);
     let loaded = with_fragments(set.clone(), vec![], vec![vec![1, 2]]);
     let (unread, _) = deferred(set, &[vec![], vec![1, 2]]);
-    let padded = format!("{}\0", uids::JPEG2000);
+    let padded = format!("{}\0", uids::JPEG2000MC);
     for set in [&loaded, &unread] {
         let frames = ImageFrames::of(set, &padded, &codecs).unwrap();
         assert_eq!(frames.len(), 1);
         assert_eq!(
             frames.load(0, &mut Untouched).unwrap_err().to_string(),
             "frame 0, counted from 0, cannot be given: there is no decoder for the transfer \
-             syntax 1.2.840.10008.1.2.4.91"
+             syntax 1.2.840.10008.1.2.4.93"
         );
     }
     let description = PixelDescription::of(&loaded).unwrap();
     let error = codecs.encode(&padded, &[1, 2], &description).unwrap_err();
     assert!(
         matches!(&error, CodecError::NoEncoder { uid, feature: None }
-        if uid == uids::JPEG2000)
+        if uid == uids::JPEG2000MC)
     );
 
     let feature = Some("jpeg2000");
@@ -391,6 +391,39 @@ fn a_transfer_syntax_without_a_codec_is_an_error_of_the_frame() {
         "there is no decoder for the transfer syntax 1.2; the Cargo feature `jpeg2000` of dcmkit \
          has one"
     );
+}
+
+/// The feature is named where there would be a decoder with it, and for nothing that it does not bring.
+// Covers: REQ-CODEC-0004
+#[test]
+fn the_feature_that_brings_a_decoder_is_named() {
+    let codecs = CodecRegistry::new();
+    let set = with_fragments(image(GRAY, (1, 2), 8, 1), vec![], vec![vec![1, 2]]);
+    let description = PixelDescription::of(&set).unwrap();
+    for (uid, expected) in [
+        (uids::JPEG2000_LOSSLESS, Some("jpeg2000")),
+        (uids::JPEG2000, Some("jpeg2000")),
+        (uids::JPEG2000MC_LOSSLESS, None),
+        (uids::JPEG2000MC, None),
+        (uids::HTJ2K_LOSSLESS, None),
+        (uids::HTJ2K, None),
+    ] {
+        let error = codecs.encode(uid, &[1, 2], &description).unwrap_err();
+        assert!(
+            matches!(error, CodecError::NoEncoder { feature: None, .. }),
+            "{uid}"
+        );
+        let there = cfg!(feature = "jpeg2000") && expected.is_some();
+        let frames = ImageFrames::of(&set, uid, &codecs).unwrap();
+        let ImageFrameError::Codec { source, .. } = frames.get(0).unwrap_err() else {
+            panic!("{uid}");
+        };
+        match source {
+            CodecError::NoDecoder { feature, .. } if !there => assert_eq!(feature, expected),
+            CodecError::Malformed(_) if there => {}
+            other => panic!("{uid}: {other}"),
+        }
+    }
 }
 
 /// By the header where it states something, by the data set otherwise.

@@ -41,8 +41,8 @@ pub(super) fn decode_frame(
     })
 }
 
-/// The description of the native frame that decoding a codestream of JPEG or JPEG-LS gives, where the
-/// data set has that of `declared`: color-by-pixel, of `precision` bits a sample, from 2 to 16.
+/// The description of the native frame that decoding a codestream of JPEG, JPEG-LS or JPEG 2000 gives,
+/// where the data set has that of `declared`: color-by-pixel, of `precision` bits a sample, from 1 to 16.
 ///
 /// The samples are the bits that were compressed, and what they are only the data set says. If they are
 /// unsigned and `all_count`, as a loss can carry one past what it was, Bits Stored is at least the

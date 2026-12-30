@@ -42,6 +42,8 @@ const BASELINE: TransferSyntax = compressed(uids::JPEG_BASELINE8_BIT);
 const LOSSLESS: TransferSyntax = compressed(uids::JPEG_LOSSLESS_SV1);
 /// One without a codec.
 const JPEG2000: TransferSyntax = compressed(uids::JPEG2000);
+/// One that no build has a decoder for.
+const NO_DECODER: TransferSyntax = compressed(uids::JPEG2000MC);
 
 const fn compressed(uid: &'static str) -> TransferSyntax {
     TransferSyntax::Encapsulated { uid }
@@ -659,7 +661,7 @@ async fn each_reason_not_to_transcode_is_its_own() {
     let instances = vec![
         native.clone(),
         // That it cannot be decoded is the reason even where the loss would be one too.
-        foreign(2, syntax(JPEG2000)),
+        foreign(2, syntax(NO_DECODER)),
         foreign(3, made_up(77)),
     ];
     let outcomes = sent(&scu, &lossy_only, instances).await;
@@ -672,7 +674,7 @@ async fn each_reason_not_to_transcode_is_its_own() {
         ),
         "{outcomes:?}"
     );
-    for (outcome, own) in outcomes[1..].iter().zip([syntax(JPEG2000), made_up(77)]) {
+    for (outcome, own) in outcomes[1..].iter().zip([syntax(NO_DECODER), made_up(77)]) {
         assert!(
             matches!(
                 refusal(outcome),
@@ -684,7 +686,7 @@ async fn each_reason_not_to_transcode_is_its_own() {
     assert!(lossy_only.stored().is_empty());
 
     let other = accepting(&[LOSSLESS]);
-    let outcomes = sent(&scu, &other, vec![native, foreign(2, syntax(JPEG2000))]).await;
+    let outcomes = sent(&scu, &other, vec![native, foreign(2, syntax(NO_DECODER))]).await;
     assert!(
         matches!(
             refusal(&outcomes[0]),

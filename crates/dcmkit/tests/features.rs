@@ -1,5 +1,6 @@
 //! What each feature brings into an application's dependency graph (ADR 0009, point 3): an
-//! application that only reads and writes files has no async runtime in it, and none has another
+//! application that only reads and writes files has no async runtime and no decoder of JPEG 2000 in it,
+//! and none has another
 //! package of this workspace.
 
 use std::process::Command;
@@ -33,20 +34,24 @@ fn has(dependencies: &[String], package: &str) -> bool {
 }
 
 #[test]
-fn tokio_comes_only_with_its_feature() {
+fn a_dependency_comes_only_with_its_feature() {
     // Miri cannot start a process.
     if cfg!(miri) {
         return;
     }
-    for (features, tokio, jiff) in [
-        (&[][..], false, false),
-        (&["--features", "tokio"], true, false),
-        (&["--features", "jiff"], false, true),
-        (&["--all-features"], true, true),
+    for (features, tokio, jiff, openjp2) in [
+        (&[][..], false, false, false),
+        (&["--features", "tokio"], true, false, false),
+        (&["--features", "jiff"], false, true, false),
+        (&["--features", "jpeg2000"], false, false, true),
+        (&["--all-features"], true, true, true),
     ] {
         let found = dependencies(features);
         assert_eq!(has(&found, "tokio"), tokio, "{features:?}");
         assert_eq!(has(&found, "jiff"), jiff, "{features:?}");
+        assert_eq!(has(&found, "openjp2"), openjp2, "{features:?}");
+        // Which its own feature would bring, and which no feature here does.
+        assert!(!has(&found, "rayon"), "{features:?}");
         // The service classes and the layers below them are modules: a package of their own would
         // have to be published with `dcmkit`.
         assert!(
