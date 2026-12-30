@@ -27,7 +27,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `crates/dcmkit/src/net` | Network protocol (PS3.7, PS3.8): PDUs, association negotiation, the Upper Layer state machine, DIMSE-C command sets and their fragments, without any I/O; with the feature `tokio`, associations over tokio as requestor and acceptor, and a server of many at once |
 | `crates/dcmkit/src/services` | Service classes (PS3.4) over those associations, as SCU and SCP: the Verification Service Class (C-ECHO); always on tokio, so only with the feature `tokio` |
 | `crates/dcmkit-edit-oracle`, `crates/dcmkit-test-support` | Helpers of the tests, never published |
-| `tools/dcmkit-cli` | The `dcmkit` CLI: `dcmkit dump` prints the elements of a DICOM file, `dcmkit conv` converts one between the uncompressed transfer syntaxes or writes one from the DICOM JSON Model, `dcmkit validate` validates files against the IOD of their SOP Class, `dcmkit echo` checks that a DICOM application entity answers a C-ECHO, `dcmkit listen` answers C-ECHO requests as a Verification SCP and with `--output-dir` stores what it receives, `dcmkit probe` tells which presentation contexts and negotiation items a DICOM application entity accepts, `dcmkit store` sends files to one by C-STORE, `dcmkit find` queries one by C-FIND, `dcmkit move` and `dcmkit get` retrieve from one by C-MOVE and C-GET |
+| `tools/dcmkit-cli` | The `dcmkit` CLI: `dcmkit dump` prints the elements of a DICOM file, `dcmkit conv` converts one between transfer syntaxes, compressed ones too, or writes one from the DICOM JSON Model, `dcmkit validate` validates files against the IOD of their SOP Class, `dcmkit echo` checks that a DICOM application entity answers a C-ECHO, `dcmkit listen` answers C-ECHO requests as a Verification SCP and with `--output-dir` stores what it receives, `dcmkit probe` tells which presentation contexts and negotiation items a DICOM application entity accepts, `dcmkit store` sends files to one by C-STORE, `dcmkit find` queries one by C-FIND, `dcmkit move` and `dcmkit get` retrieve from one by C-MOVE and C-GET |
 | `docs/book` | The user guide, an mdBook (`mdbook build docs/book`) whose examples run as doc tests |
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
 | `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
@@ -178,7 +178,7 @@ let text = Json::dataset(&file.dataset).to_json()?;
 let set = JsonDecoder::new().dataset(&text)?;
 ```
 
-`dcmkit conv` converts a DICOM file to another uncompressed transfer syntax — Implicit VR Little
+`dcmkit conv` converts a DICOM file to another transfer syntax — Implicit VR Little
 Endian, Explicit VR Little or Big Endian, or Deflated Explicit VR Little Endian — named by keyword
 (in any case) or UID, or GE's private one (1.2.840.113619.5.2: Implicit VR Little Endian with
 big-endian Pixel Data), which has no keyword and is named by UID — and writes it as a Part-10
@@ -204,8 +204,23 @@ delimiters, or `keep` for the form each was read with. `--deflate-level` (0 to 9
 sets how hard a deflated data set is compressed; any level reads back the same, and it changes
 nothing for the other targets. The new file declares this library as its
 implementation and has a zero File Preamble. A bare data set is read only with `--raw`; the
-encapsulated transfer syntaxes are refused, as source and as target, since converting them means
-compressing or decompressing Pixel Data. Nothing is written when reading or converting fails.
+Pixel Data is decoded or encoded where the transfer syntax asks for it. Nothing is written
+when reading or converting fails.
+
+It also compresses, to the transfer syntaxes the library has an encoder for: Encapsulated
+Uncompressed, RLE Lossless, JPEG Lossless and JPEG Baseline, and reads compressed files:
+
+```bash
+dcmkit conv --ts RLELossless in.dcm out.dcm
+dcmkit conv --ts ExplicitVRLittleEndian compressed.dcm native.dcm
+dcmkit conv --ts JPEGBaseline8Bit --allow-lossy --jpeg-quality 85 in.dcm out.dcm
+```
+
+JPEG Baseline is lossy, so it needs `--allow-lossy`; its result is a new instance, with a new SOP
+Instance UID unless `--lossy-uid keep` is given (which departs from PS3.3 §C.7.6.1.1.5). A file
+already in the target transfer syntax keeps its frames, and a lossy image converted to a lossless
+syntax is decoded exactly. A target without an encoder, or one that cannot hold the image, is exit
+status 2 with the reason and no file.
 
 `dcmkit conv --from json` writes a Part-10 file from a DICOM JSON Model document (PS3.18 Annex F)
 instead, the inverse of `dcmkit dump --format json`: a JSON object, or an array of exactly one.

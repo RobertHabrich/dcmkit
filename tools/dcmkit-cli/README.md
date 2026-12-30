@@ -14,7 +14,7 @@ Without Rust, take the built command for Windows, macOS or Linux from the
 | Command | What it does |
 |---------|--------------|
 | `dcmkit dump` | Prints the elements of a file, as a listing or as the DICOM JSON Model |
-| `dcmkit conv` | Converts a file between the uncompressed transfer syntaxes, or writes one from JSON |
+| `dcmkit conv` | Converts a file between transfer syntaxes, compressed ones too, or writes one from JSON |
 | `dcmkit render` | Writes a frame of an image as a PNG picture, with the window or VOI LUT you choose |
 | `dcmkit validate` | Validates files against the IOD of their SOP Class |
 | `dcmkit echo` | Checks that a node answers a C-ECHO |

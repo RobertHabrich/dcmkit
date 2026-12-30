@@ -269,6 +269,43 @@ as it is, and needs no codec. A compressed icon in an item is made native.
 `transcode_from` takes a source for the values left unread, and `transcode_dataset` a data set without a
 file around it.
 
+To know whether a target is lossy before anything is encoded, ask the registry. It says so for each
+transfer syntax that has an encoder, and `None` for one without (`Encoder::is_lossy` is what it asks):
+
+```rust
+use dcmkit::codecs::CodecRegistry;
+use dcmkit::dictionary::uids;
+
+let codecs = CodecRegistry::new();
+assert_eq!(codecs.is_lossy(uids::JPEG_BASELINE8_BIT), Some(true));
+assert_eq!(codecs.is_lossy(uids::RLE_LOSSLESS), Some(false));
+assert_eq!(codecs.is_lossy(uids::JPEG2000), None);
+```
+
+### From the command line
+
+`dcmkit conv` does the same on files. `--ts` names the target, uncompressed or compressed, and the
+input may be compressed too:
+
+```text
+dcmkit conv --ts RLELossless in.dcm out.dcm
+dcmkit conv --ts JPEGLossless in.dcm out.dcm
+dcmkit conv --ts ExplicitVRLittleEndian compressed.dcm native.dcm
+dcmkit conv --ts JPEGBaseline8Bit --allow-lossy --jpeg-quality 85 in.dcm out.dcm
+dcmkit conv --ts JPEGBaseline8Bit --allow-lossy --lossy-uid keep in.dcm out.dcm
+```
+
+A lossy target, JPEG Baseline, is written only with `--allow-lossy`; without it the command ends with
+exit status 2 and writes nothing, and says why. The result is a new instance, as above: `stderr` gives
+its new SOP Instance UID and the original. `--lossy-uid keep` keeps the old one, which departs from
+PS3.3 §C.7.6.1.1.5, for a file that never leaves your system. `--jpeg-quality` (1 to 100) sets the
+quality of JPEG Baseline output. A file already in the target transfer syntax keeps its frames byte
+for byte, and its UID, so no `--allow-lossy` is needed. Converting a lossy image to a lossless
+syntax decodes it exactly and adds no loss, so nothing is asked for either. A target without an
+encoder, such as JPEG 2000, and an image the target cannot hold, such as 16-bit samples in JPEG
+Baseline, are also exit status 2 with the reason and no file; a file that cannot be read or decoded
+is exit status 1.
+
 ## Compressing a frame as JPEG Baseline
 
 `CodecRegistry::encode` compresses one native frame. For JPEG Baseline, a lossy compression of 8-bit

@@ -116,7 +116,9 @@ they fit together.
 The `dcmkit` command carries the tools built on the library as subcommands: `dcmkit dump` lists
 a file's elements (`--format json` prints the DICOM JSON Model, `--lossless` with it keeps the VR
 of values the model cannot carry, `--raw` shows text as stored rather than decoded), and
-`dcmkit conv` converts a file between the uncompressed transfer syntaxes (or, with `--from json`,
+`dcmkit conv` converts a file between transfer syntaxes, compressing or decompressing its images where
+it has to ([Compressing and decompressing the images of a
+file](writing.md#compressing-and-decompressing-the-images-of-a-file)) (or, with `--from json`,
 writes one from the DICOM JSON Model), and `dcmkit validate`
 validates files against the IOD of their SOP Class ([Validating from the command
 line](validate-command.md)); `dcmkit echo` checks that a DICOM application entity answers a
