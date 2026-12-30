@@ -519,6 +519,10 @@ impl Encoder for Relabels {
     fn keeps_unused_bits(&self) -> bool {
         true
     }
+
+    fn is_lossy(&self) -> bool {
+        false
+    }
 }
 
 impl Decoder for Relabels {

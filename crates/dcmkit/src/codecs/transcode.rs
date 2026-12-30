@@ -339,6 +339,52 @@ impl Transcoder {
         self
     }
 
+    /// Whether converting from `from` to `to` compresses the image with a loss, and so makes another
+    /// one of it (PS3.3 §C.7.6.1.1.5): for asking a user's consent before anything is converted.
+    ///
+    /// - `Some(true)` where `to` is compressed, is not `from`, and its encoder is lossy
+    ///   ([`Encoder::is_lossy`](crate::codecs::Encoder::is_lossy)). That `from` is lossy already
+    ///   changes nothing: it is a further loss.
+    /// - `Some(false)` for an uncompressed `to`, for one whose encoder is lossless, and for the
+    ///   transfer syntax the image is in, whose frames stay as they are.
+    /// - `None` where `to` is compressed, is not `from`, and has no encoder: there is no conversion to
+    ///   it ([`ImageTranscodeError::NoEncoder`]).
+    ///
+    /// `from` is a [`TransferSyntax`], or an `Option` of one: `None`, for a source that names none the
+    /// library knows, is another than any `to`.
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit::codecs::Transcoder;
+    /// use dcmkit::dictionary::uids;
+    /// use dcmkit::encoding::TransferSyntax;
+    ///
+    /// let transcoder = Transcoder::default();
+    /// let explicit = TransferSyntax::ExplicitVrLittleEndian;
+    /// let compressed = |uid| TransferSyntax::Encapsulated { uid };
+    /// let baseline = compressed(uids::JPEG_BASELINE8_BIT);
+    ///
+    /// assert_eq!(transcoder.adds_loss(explicit, baseline), Some(true));
+    /// assert_eq!(transcoder.adds_loss(explicit, compressed(uids::RLE_LOSSLESS)), Some(false));
+    /// // The image is lossy already: decoding it loses nothing more, compressing it anew does.
+    /// assert_eq!(transcoder.adds_loss(baseline, explicit), Some(false));
+    /// assert_eq!(transcoder.adds_loss(baseline, baseline), Some(false), "the frames stay");
+    /// let extended = compressed(uids::JPEG_EXTENDED12_BIT);
+    /// assert_eq!(transcoder.adds_loss(extended, baseline), Some(true));
+    /// assert_eq!(transcoder.adds_loss(explicit, compressed(uids::JPEG2000)), None, "no encoder");
+    /// ```
+    #[must_use]
+    pub fn adds_loss(
+        &self,
+        from: impl Into<Option<TransferSyntax>>,
+        to: TransferSyntax,
+    ) -> Option<bool> {
+        if !to.is_encapsulated() || from.into() == Some(to) {
+            return Some(false);
+        }
+        self.codecs.is_lossy(to.uid())
+    }
+
     /// Converts `file`, read from the transfer syntax its File Meta Information names, to `to`, as a
     /// Part-10 file.
     ///

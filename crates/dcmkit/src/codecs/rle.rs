@@ -407,6 +407,10 @@ impl Encoder for RleLossless {
     fn keeps_unused_bits(&self) -> bool {
         true
     }
+
+    fn is_lossy(&self) -> bool {
+        false
+    }
 }
 
 /// Checks that RLE may hold a frame of `description`, by PS3.5 Table 8.2.2-1, which is about the

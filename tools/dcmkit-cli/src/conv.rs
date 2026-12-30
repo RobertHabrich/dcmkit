@@ -31,9 +31,9 @@
 //! target are the same compressed transfer syntax, the frames stay byte for byte, whatever
 //! `--jpeg-quality` says (a note on stderr tells so for JPEG Baseline).
 //!
-//! - **A lossy target needs `--allow-lossy`.** The registry says before anything is encoded whether
-//!   the target is lossy (`CodecRegistry::is_lossy`: JPEG Baseline). Converting to it from another
-//!   transfer syntax then is exit status 2 and writes nothing unless `--allow-lossy` is given, also
+//! - **A lossy target needs `--allow-lossy`.** The library says before anything is encoded whether
+//!   the conversion adds a loss (`Transcoder::adds_loss`: to JPEG Baseline). Converting to it from
+//!   another transfer syntax then is exit status 2 and writes nothing unless `--allow-lossy` is given, also
 //!   from a lossy source such as JPEG Extended: that is a second loss. A lossy source converted to
 //!   a lossless target is decoded exactly: no loss is added, the SOP Instance UID stays, and Lossy
 //!   Image Compression stays 01.
@@ -475,16 +475,13 @@ fn codecs_for(quality: Option<u8>) -> Result<CodecRegistry, Failure> {
 /// `--allow-lossy`. The frames of the source's own transfer syntax stay as they are.
 fn check_target(
     args: &Args,
-    codecs: &CodecRegistry,
+    engine: &Transcoder,
     from: Option<TransferSyntax>,
     to: TransferSyntax,
 ) -> Result<(), Failure> {
-    if !to.is_encapsulated() || from == Some(to) {
-        return Ok(());
-    }
     let input = args.input.to_string_lossy();
     let name = syntax_name(to.uid());
-    match codecs.is_lossy(to.uid()) {
+    match engine.adds_loss(from, to) {
         None => Err((
             2,
             format!(
@@ -534,8 +531,13 @@ fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
             ),
         )
     })?;
-    let codecs = codecs_for(args.jpeg_quality)?;
-    check_target(args, &codecs, from, to)?;
+    let options = WriteOptions::new()
+        .with_encoding(args.encoding)
+        .with_deflate_level(args.deflate_level);
+    let engine = Transcoder::new(codecs_for(args.jpeg_quality)?)
+        .with_write_options(options)
+        .with_lossy_uid(args.lossy_uid);
+    check_target(args, &engine, from, to)?;
     if args.jpeg_quality.is_some() && from == Some(to) && to.uid() == uids::JPEG_BASELINE8_BIT {
         eprintln!(
             "dcmkit conv: note: --jpeg-quality has no effect: the frames are in {} already and \
@@ -544,13 +546,6 @@ fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
         );
     }
 
-    let options = WriteOptions::new()
-        .with_encoding(args.encoding)
-        .with_deflate_level(args.deflate_level);
-    let lossy = from != Some(to) && codecs.is_lossy(to.uid()) == Some(true);
-    let engine = Transcoder::new(codecs)
-        .with_write_options(options)
-        .with_lossy_uid(args.lossy_uid);
     let transcoded = engine.transcode(&file, to).map_err(|err| {
         (
             status_of(&err),
@@ -562,7 +557,7 @@ fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
     for issue in &transcoded.issues {
         eprintln!("dcmkit conv: note: {issue}");
     }
-    if lossy {
+    if engine.adds_loss(from, to) == Some(true) {
         let original = file
             .dataset
             .get(tags::SOP_INSTANCE_UID)

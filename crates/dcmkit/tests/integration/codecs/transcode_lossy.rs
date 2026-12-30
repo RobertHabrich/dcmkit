@@ -6,6 +6,7 @@ use dcmkit::codecs::{
 };
 use dcmkit::core::{UidGenerator, Vr};
 use dcmkit::dictionary::{tags, uids};
+use dcmkit::encoding::TransferSyntax;
 use dcmkit::object::{DataElement, Dataset};
 use dcmkit::parser::{WriteOptions, read_file, transcode};
 
@@ -332,6 +333,10 @@ impl Encoder for FirstByte {
             lossy,
         ))
     }
+
+    fn is_lossy(&self) -> bool {
+        true
+    }
 }
 
 // Covers: REQ-CODEC-0011
@@ -411,6 +416,97 @@ fn the_registry_says_before_encoding_whether_a_target_is_lossy() {
     let codecs = codecs.with_encoder(own, Declares(false));
     assert_eq!(codecs.is_lossy(own), Some(false));
     assert_eq!(codecs.is_lossy(&format!("{own}\0")), Some(false));
+}
+
+/// It returns the frame as it is, called what `returns` says, after it said `says` of itself.
+#[derive(Debug)]
+struct Claims {
+    says: bool,
+    returns: Compression,
+}
+
+impl Encoder for Claims {
+    fn encode(&self, frame: &[u8], description: &PixelDescription) -> Result<Encoded, CodecError> {
+        let returns = self.returns.clone();
+        Ok(Encoded::new(frame.to_vec(), description.clone(), returns))
+    }
+
+    fn is_lossy(&self) -> bool {
+        self.says
+    }
+}
+
+// Covers: REQ-CODEC-0004, REQ-CODEC-0011
+#[test]
+fn a_loss_an_encoder_did_not_declare_is_refused() {
+    let target = compressed(uids::JPEG2000);
+    let lossy = || Compression::Lossy {
+        method: "OWN_1".into(),
+    };
+    let transcoded = |says, returns| {
+        let encoder = Claims { says, returns };
+        let codecs = CodecRegistry::new().with_encoder(target.uid(), encoder);
+        Transcoder::new(codecs).transcode(&file(EXPLICIT, original()), target)
+    };
+    let refused = transcoded(false, lossy()).unwrap_err();
+    assert!(
+        matches!(
+            &refused,
+            ImageTranscodeError::Encode {
+                frame: 0,
+                source: CodecError::UndeclaredLoss { method },
+            } if method == "OWN_1"
+        ),
+        "{refused}"
+    );
+    // Said beforehand, a loss is fine; and so is one that did not come.
+    let result = transcoded(true, lossy()).unwrap();
+    assert!(result.sop_instance_uid.is_some());
+    let result = transcoded(true, Compression::Lossless).unwrap();
+    assert_eq!(result.sop_instance_uid, None);
+    assert!(transcoded(false, Compression::Lossless).is_ok());
+}
+
+// Covers: REQ-CODEC-0011
+#[test]
+fn which_conversions_add_a_loss() {
+    let transcoder = Transcoder::default();
+    let rle = compressed(uids::RLE_LOSSLESS);
+    let extended = compressed(uids::JPEG_EXTENDED12_BIT);
+    let without = compressed(uids::JPEG2000);
+    for (from, to, adds) in [
+        (EXPLICIT, BASELINE, Some(true)),
+        (rle, BASELINE, Some(true)),
+        // A second loss.
+        (extended, BASELINE, Some(true)),
+        (EXPLICIT, rle, Some(false)),
+        (BASELINE, rle, Some(false)),
+        (BASELINE, EXPLICIT, Some(false)),
+        (
+            EXPLICIT,
+            TransferSyntax::ImplicitVrLittleEndian,
+            Some(false),
+        ),
+        // The frames stay, with an encoder or without.
+        (BASELINE, BASELINE, Some(false)),
+        (without, without, Some(false)),
+        (EXPLICIT, without, None),
+        (EXPLICIT, extended, None),
+    ] {
+        assert_eq!(transcoder.adds_loss(from, to), adds, "{from:?} to {to:?}");
+    }
+    // A source of which nothing is known is another than any target.
+    assert_eq!(transcoder.adds_loss(None, BASELINE), Some(true));
+    assert_eq!(transcoder.adds_loss(None, EXPLICIT), Some(false));
+
+    // It asks the encoder that is registered.
+    let own = Claims {
+        says: false,
+        returns: Compression::Lossless,
+    };
+    let codecs = CodecRegistry::new().with_encoder(BASELINE.uid(), own);
+    let transcoder = Transcoder::new(codecs);
+    assert_eq!(transcoder.adds_loss(EXPLICIT, BASELINE), Some(false));
 }
 
 // Covers: REQ-CODEC-0011

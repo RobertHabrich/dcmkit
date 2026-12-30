@@ -233,10 +233,12 @@ Each release names the edition of the DICOM standard its tables are generated fr
   without an encoder, such as JPEG 2000, and an image the target cannot hold, such as 16-bit samples in
   JPEG Baseline, are exit status 2 with the reason; before, `--ts` named uncompressed transfer syntaxes
   only for a DICOM file.
-- **codecs:** `Encoder::is_lossy` tells whether an encoder changes samples, `false` unless it says
-  otherwise (`JpegBaselineEncoder` says `true`), and `CodecRegistry::is_lossy(uid)` gives it for a
-  transfer syntax, `None` where there is no encoder, so that a target can be known as lossy before
-  any frame is encoded (#701).
+- **codecs:** `Encoder::is_lossy`, which every encoder has to implement, tells whether it changes
+  samples, and `CodecRegistry::is_lossy(uid)` gives it for a transfer syntax, `None` where there is no
+  encoder, so that a target can be known as lossy before any frame is encoded (#701).
+  `Transcoder::adds_loss(from, to)` says whether a conversion is a new loss: not for the transfer
+  syntax an image has already, nor for an uncompressed target. An encoder that says it is lossless and
+  returns a frame compressed with a loss is refused with `CodecError::UndeclaredLoss` (#929).
 - **parser:** `WriteError::OutOfMemory`, where there is no memory for the encoded data set in
   `write_file`, `transcode` or `transcode_dataset`, which aborted the process. For a deflated target it
   is about the data set before it is deflated; what the deflated one needs beside it can still abort
