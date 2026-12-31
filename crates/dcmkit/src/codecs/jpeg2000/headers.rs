@@ -36,8 +36,16 @@ pub(super) mod modes {
     /// the magnitude refinement from the fifth bit plane on, before which there are 10 passes.
     pub(in crate::codecs::jpeg2000) const BYPASS: u8 = 0x01;
     pub(in crate::codecs::jpeg2000) const FIRST_BYPASSED: u8 = 10;
+    /// Each coding pass starts with the contexts as at first.
+    pub(in crate::codecs::jpeg2000) const RESET: u8 = 0x02;
     /// Each coding pass ends its segment of the data.
     pub(in crate::codecs::jpeg2000) const TERMINATE: u8 = 0x04;
+    /// No context looks at the next four rows.
+    pub(in crate::codecs::jpeg2000) const CAUSAL: u8 = 0x08;
+    /// Each segment ends in the way of T.800 §D.4.2 or §D.6, which shows whether its data are damaged.
+    pub(in crate::codecs::jpeg2000) const PREDICTABLE: u8 = 0x10;
+    /// Each bit plane ends with a symbol that is known.
+    pub(in crate::codecs::jpeg2000) const SEGMENTATION: u8 = 0x20;
 }
 
 /// The most decomposition levels (T.800 Table A.15).
