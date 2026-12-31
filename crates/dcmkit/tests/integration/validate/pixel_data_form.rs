@@ -202,17 +202,21 @@ fn pixel_data_in_an_item_may_be_native() {
 }
 
 #[test]
-fn a_value_without_bytes_and_a_value_left_unread_are_reported_only_where_certain() {
+fn a_value_without_bytes_and_a_value_left_unread_are_reported_by_what_is_known() {
     // Covers: REQ-VAL-0010
-    // No bytes: nothing to say of the form.
-    assert!(form(&dataset(vec![pixel_data(Vr::Ob, &[])])).is_empty());
+    // No bytes: not Encapsulated Format either.
+    let no_bytes = |found: Vec<Finding>| {
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].message.contains("has no bytes"), "{found:#?}");
+    };
+    no_bytes(form(&dataset(vec![pixel_data(Vr::Ob, &[])])));
     let deferred = |length: u32| {
         let range = ByteRange { offset: 0, length };
         let value = DeferredValue::new(range, ByteOrder::LittleEndian);
         DataElement::new(tags::PIXEL_DATA, Vr::Ob, Value::Deferred(value))
     };
-    // Left unread with no length: nothing.
-    assert!(form(&dataset(vec![deferred(0)])).is_empty());
+    // Left unread with no length: no bytes.
+    no_bytes(form(&dataset(vec![deferred(0)])));
     // Left unread with a length: not Encapsulated Format, which has an undefined length.
     let found = form(&dataset(vec![deferred(8)]));
     assert_eq!(found.len(), 1, "{found:#?}");

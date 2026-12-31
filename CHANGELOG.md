@@ -372,6 +372,10 @@ Each release names the edition of the DICOM standard its tables are generated fr
   ([ADR 0012](docs/decisions/0012-pixel-data-not-examined.md), #862).
 
 ### Fixed
+- **validate:** `V0210` (`Rule::PixelDataNotEncapsulated`) also reports top-level Pixel Data
+  (7FE0,0010) of length zero in an encapsulated transfer syntax, which it passed over: a value with
+  no bytes is not in Encapsulated Format either (PS3.5 §A.4). A file that had no error can now have
+  one (#974).
 - **codecs:** `Transcoder` writes Planar Configuration (0028,0006) 1 for an ultrasound image of
   `YBR_FULL` that it converts to RLE Lossless, with the samples in planes, as PS3.3 Table C.8-23
   (§C.8.5.6.1.16) asks; it wrote 0, which dciodvfy reports as an unrecognized enumerated value. That

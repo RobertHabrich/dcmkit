@@ -430,9 +430,10 @@ pub enum Rule {
     /// The top-level data set of an encapsulated transfer syntax holds Pixel Data (7FE0,0010) that
     /// is not in Encapsulated Format, or Float or Double Float Pixel Data (PS3.5 §A.4, §8.2). PS3.5
     /// §A.4 says of Pixel Data under such a transfer syntax: "It shall be Encapsulated Format if
-    /// present in the top-level Data Set", and its length shall be undefined. One rule, three
+    /// present in the top-level Data Set", and its length shall be undefined. One rule, four
     /// messages, reported once for the element:
     /// - native Pixel Data, a value of bytes of a defined length;
+    /// - Pixel Data with no bytes, a value of length zero, which is not Encapsulated Format either;
     /// - the same written as a sequence of items of a defined length, named as such where the value
     ///   begins with an item tag (FFFE,E000);
     /// - Float Pixel Data (7FE0,0008) or Double Float Pixel Data (7FE0,0009), which "shall not" be
@@ -442,10 +443,10 @@ pub enum Rule {
     /// icon); and only where the [transfer
     /// syntax](crate::validate::ValidateOptions::transfer_syntax) is known to be encapsulated,
     /// Encapsulated Uncompressed Explicit VR Little Endian included, Deflated Explicit VR Little
-    /// Endian not. Not reported for a value without bytes. A value left unread is reported by
-    /// its defined length alone, which shows that it is not Encapsulated Format, and is worded so
-    /// (its bytes are not seen, so it is not called native). It is a different fault from the VR of that
-    /// Pixel Data ([`Rule::VrNotSelected`]), which may be reported for the same element.
+    /// Endian not. A value left unread is reported by its defined length alone, which shows that
+    /// it is not Encapsulated Format, and is worded so (its bytes are not seen, so it is not
+    /// called native). It is a different fault from the VR of that Pixel Data
+    /// ([`Rule::VrNotSelected`]), which may be reported for the same element.
     PixelDataNotEncapsulated = 210,
 
     /// A value is longer than its VR allows (PS3.5 §6.2, Table 6.2-1): in bytes, AE 16, AS 4,
