@@ -135,6 +135,13 @@ fn native_message(length: u64) -> String {
     )
 }
 
+/// The message of a Pixel Data value of length zero in an encapsulated transfer syntax.
+fn no_bytes_message() -> String {
+    "Pixel Data (7FE0,0010) has no bytes, a value of length zero, in an encapsulated transfer \
+     syntax; at the top level it shall be in Encapsulated Format, of undefined length (PS3.5 §A.4)"
+        .to_owned()
+}
+
 /// What the dictionary or the standard says of a tag, for these checks.
 struct Expected<'e> {
     /// The name to describe the element by, empty for none.
@@ -606,8 +613,9 @@ impl Walk<'_, '_, '_> {
     /// there, once: Pixel Data (7FE0,0010) that is not in Encapsulated Format (a value of bytes,
     /// read from a defined length, which names a sequence of items if it begins with an item tag),
     /// or Float Pixel Data (7FE0,0008) or Double Float Pixel Data (7FE0,0009), which are native
-    /// whatever the transfer syntax (§8.2). A value without bytes is not looked at, nor is one
-    /// whose bytes are not read, but for its defined length.
+    /// whatever the transfer syntax (§8.2). A value of length zero is reported too: it has no
+    /// bytes, so it is not in Encapsulated Format either. A value whose bytes are not read is
+    /// looked at by its defined length alone.
     fn pixel_data_form(&mut self, element: &DataElement<'_>) {
         if !self.path.is_empty() || self.part != Part::Dataset || self.encapsulated != Some(true) {
             return;
@@ -631,7 +639,8 @@ impl Walk<'_, '_, '_> {
             return;
         }
         let message = match &element.value {
-            Value::Bytes(bytes) if bytes.is_empty() => return,
+            // No bytes: not Encapsulated Format, which is a sequence of items of undefined length.
+            Value::Bytes(bytes) if bytes.is_empty() => no_bytes_message(),
             // A defined-length sequence of items: the form of Encapsulated Format with a length
             // where "the length shall be undefined".
             Value::Bytes(bytes) if bytes.starts_with(&ITEM_TAG) => format!(
@@ -649,10 +658,8 @@ impl Walk<'_, '_, '_> {
                  Format, of undefined length (PS3.5 §A.4)",
                 element.value_len()
             ),
-            Value::Deferred(_)
-            | Value::Encapsulated(_)
-            | Value::DeferredEncapsulated(_)
-            | Value::Sequence(_) => return,
+            Value::Deferred(_) => no_bytes_message(),
+            Value::Encapsulated(_) | Value::DeferredEncapsulated(_) | Value::Sequence(_) => return,
         };
         self.report(Rule::PixelDataNotEncapsulated, tag, message);
     }
