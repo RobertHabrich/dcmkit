@@ -804,3 +804,44 @@ fn quality_and_policy_that_are_not_valid_are_usage_errors() {
         assert!(help.contains(word), "{word}: {help}");
     }
 }
+
+#[test]
+fn a_color_ultrasound_image_gets_the_photometric_interpretation_of_each_target() {
+    // Covers: REQ-VAL-0009, REQ-TOOL-0003
+    let mut set = image(8, 3);
+    set.set_str(tags::SOP_CLASS_UID, uids::ULTRASOUND_IMAGE_STORAGE)
+        .unwrap();
+    let input = fixture("ultrasound-in", set, explicit());
+    let lossy = scratch("ultrasound-JPEGBaseline8Bit");
+    // From RGB, and from the JPEG Baseline image made of it first.
+    for source in [&input, &lossy] {
+        for name in [
+            "JPEGBaseline8Bit",
+            "JPEGLossless",
+            "JPEGLosslessSV1",
+            "JPEGLSLossless",
+            "RLELossless",
+            "EncapsulatedUncompressedExplicitVRLittleEndian",
+            "ExplicitVRLittleEndian",
+        ] {
+            let out = if source == &input && name == "JPEGBaseline8Bit" {
+                lossy.clone()
+            } else {
+                scratch(&format!("ultrasound-out-{name}"))
+            };
+            let output = conv(&["--ts", name, "--allow-lossy"], source, &out);
+            assert!(output.status.success(), "{name}: {output:?}");
+            let report = Command::new(env!("CARGO_BIN_EXE_dcmkit"))
+                .arg("validate")
+                .arg(&out)
+                .output()
+                .expect("runs dcmkit validate");
+            let report = String::from_utf8_lossy(&report.stdout).into_owned();
+            // The image was looked at: it lacks attributes that its IOD requires.
+            assert!(report.contains("V0101"), "{name}: {report}");
+            for rule in ["V0403", "V0404"] {
+                assert!(!report.contains(rule), "{name}: {report}");
+            }
+        }
+    }
+}
