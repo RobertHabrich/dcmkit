@@ -1631,9 +1631,12 @@ fn a_frame_knows_its_index() {
     ));
     let fragments = EncapsulatedPixelData::new(vec![], vec![vec![1, 2], vec![1, 2]]);
     compressed.insert(DataElement::encapsulated_pixel_data(fragments));
-    let syntax = uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN;
+    let encapsulated = uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN;
     let codecs = CodecRegistry::new();
-    for set in [&native, &compressed] {
+    for (set, syntax) in [
+        (&native, uids::EXPLICIT_VR_LITTLE_ENDIAN),
+        (&compressed, encapsulated),
+    ] {
         let frames = ImageFrames::of(set, syntax, &codecs).unwrap();
         let [first, second] = [0, 1].map(|index| frames.get(index).unwrap());
         assert_eq!((first.index(), second.index()), (0, 1));

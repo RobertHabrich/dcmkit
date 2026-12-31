@@ -42,7 +42,9 @@ assert!(PixelDescription::of(&image).is_err(), "more bits stored than allocated"
 ## Reading frames
 
 `ImageFrames::of` takes the data set, the transfer syntax UID of the file (that of `file.meta`, or the one your
-application knows it by) and a `CodecRegistry`. It
+application knows it by) and a `CodecRegistry`. Under an encapsulated transfer syntax it refuses
+top-level Pixel Data that is not encapsulated (`ImageFrameError::NotEncapsulated`, PS3.5 Annex A.4);
+`ImageFrames::of_item` is for the image in an item, such as an icon, which may be native there. It
 gives the frames of the Pixel Data, native or compressed, in one form: `ImageFrame::data` is
 the bytes of the frame as `PixelDescription::frame_len` says, in little-endian order, whatever
 the codestream was. A native frame borrows its bytes from the data set:
@@ -122,7 +124,9 @@ println!("{} bytes", last.data().len());
 A compressed image has its frames as fragments (PS3.5 Annex A.4). `ImageFrames::of` finds the
 frames among them, by the offset table, or by the number of fragments, or by how the codestreams of
 the transfer syntax start, and decodes the one you ask for with the codec of the registry for the
-transfer syntax. `CodecRegistry::new()` has these:
+transfer syntax. Pixel Data that is not in fragments under an encapsulated transfer syntax is no
+compressed image: `of` refuses it with `ImageFrameError::NotEncapsulated`, where `of_item` takes
+the image in an item as it is. `CodecRegistry::new()` has these:
 
 | Transfer syntax | Decodes | Encodes |
 |---|---|---|

@@ -319,6 +319,18 @@ Each release names the edition of the DICOM standard its tables are generated fr
   SC Multi-frame Image Module no longer has that clause (#384).
 
 ### Changed
+- **codecs:** `ImageFrames::of` and `open` refuse Pixel Data (7FE0,0010) at the top level that was
+  read as one run of bytes, loaded or left unread, under a transfer syntax the library knows to be
+  encapsulated (Encapsulated Uncompressed among them; Deflated Explicit VR Little Endian is not
+  one), with the new `ImageFrameError::NotEncapsulated`, which names the transfer syntax. PS3.5
+  Annex A.4 requires Encapsulated Format there, and such bytes may be compressed, so they are no
+  longer given as native frames, where they were, or `Truncated` if they were too few. Pixel Data
+  with no bytes is refused alike. Native Pixel Data in an item, Float and Double Float Pixel Data, and
+  a transfer syntax the library does not know are as before; so is `NativeFrames::of`, which has no
+  transfer syntax to judge by. The image in an item, such as an icon, is read with the new
+  `ImageFrames::of_item` and `open_item`, which never refuse bytes for the transfer syntax. `Transcoder`
+  and `dcmkit conv` already refused such a file with `ImageTranscodeError::NotEncapsulated`;
+  `dcmkit render` now says so (#882).
 - **tools:** `dcmkit conv` reads a Part-10 file from the file, not whole into memory first, and
   converts the frames of the Pixel Data one at a time (`Transcoder::transcode_from`): a large
   multi-frame image that compresses well, such as a 300 MiB native one converted to RLE Lossless,

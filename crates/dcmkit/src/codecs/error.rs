@@ -457,6 +457,20 @@ pub enum ImageFrameError {
     #[error(transparent)]
     Native(NativeFrameError),
 
+    /// The transfer syntax is an encapsulated one, which requires the Pixel Data (7FE0,0010) of the
+    /// data set itself to be in Encapsulated Format (PS3.5 Annex A.4), and it was read as one run of
+    /// bytes, loaded or left unread. Such bytes are not given as native frames, since they may be
+    /// compressed. [`ImageFrames::of_item`](crate::codecs::ImageFrames::of_item) does not refuse
+    /// them, for the image in an item.
+    #[error(
+        "the transfer syntax {uid} is an encapsulated one, but the Pixel Data is not \
+         encapsulated (PS3.5 Annex A.4)"
+    )]
+    NotEncapsulated {
+        /// The transfer syntax UID, without padding.
+        uid: String,
+    },
+
     /// The fragments of compressed pixel data do not tell the frames apart.
     #[error(transparent)]
     Frames(#[from] FrameError),
