@@ -30,8 +30,6 @@
 //!
 //! - `jiff` turns on the conversions between `object::{Date, Time, DateTime}` and the `jiff`
 //!   crate's date-time types (see the documentation of [`object`]).
-//! - `jpeg2000` turns on the decoder of JPEG 2000, `codecs::Jpeg2000Decoder`, which every
-//!   `codecs::CodecRegistry` then has.
 //! - `tokio` turns on `net::association`, associations driven over tokio, `net::server`, a
 //!   server of them over TCP, and the module `services`, the service classes on them. Without it,
 //!   `net` has the protocol without any I/O, there is no `services`, and an application that

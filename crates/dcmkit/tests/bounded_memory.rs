@@ -2,8 +2,8 @@
 //! proportion to the value sizes (REQ-PARSE-0005), and that neither does a deferred read from a
 //! source (REQ-PARSE-0013); and that a long Specific Character Set value is interpreted once per
 //! data set that has it, not once per sequence (REQ-PARSE-0006). And that transcoding an image takes no
-//! more memory than its limit allows, and gives an error where there is none (REQ-CODEC-0011). And, with
-//! the feature `jpeg2000`, that decoding JPEG 2000 takes no more than its documentation says, however
+//! more memory than its limit allows, and gives an error where there is none (REQ-CODEC-0011). And
+//! that decoding JPEG 2000 takes no more than its documentation says, however
 //! finely the codestream cuts the image (REQ-CODEC-0004).
 //! And that a frame that is deflated takes at most twice its length, whatever its stream inflates to
 //! (REQ-CODEC-0010).
@@ -701,7 +701,6 @@ fn a_frame_whose_buffer_grows_takes_at_most_twice_its_length() {
     }
 }
 
-#[cfg(feature = "jpeg2000")]
 mod jpeg2000 {
     use dcmkit::codecs::{
         CodecError, DecodeLimits, DecodeRequest, Decoder, Jpeg2000Decoder, Jpeg2000Error,

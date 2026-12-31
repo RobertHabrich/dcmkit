@@ -3,7 +3,7 @@
 //! `seeds-encapsulate/`, as `codecs/fuzz_seeds.rs` of the integration tests has them. Each is checked
 //! as its target checks it before it is written.
 //!
-//! Usage: `cargo run -p dcmkit --features jpeg2000 --example codec_fuzz_seeds -- <dir>`. The codestreams of
+//! Usage: `cargo run -p dcmkit --example codec_fuzz_seeds -- <dir>`. The codestreams of
 //! `seeds-jpeg/`, which `encapsulate` takes as well, have an example of their own, `jpeg_fuzz_seeds`.
 
 use std::path::{Path, PathBuf};

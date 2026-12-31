@@ -2,6 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-25
+- **Changed by:** [ADR 0013](0013-jpeg-2000-of-our-own.md) (point 5: without the feature `jpeg2000`)
 - **Issue:** #836 · **Requirement:** REQ-WEB-0001 to REQ-WEB-0007, REQ-TOOL-0013
 
 ## Context
@@ -42,7 +43,9 @@ Web Worker; the rest is open. These facts decide most of it:
 4. **Built with `wasm-bindgen` alone, by one `cargo xtask` command.** The crate is pinned to an
    exact version, and the command refuses a `wasm-bindgen` tool of another version. No `wasm-pack`,
    no nightly compiler.
-5. **One module with every codec**, the features `jpeg2000` and `jpeg-xl` included, as the preview
+5. *(Changed by [ADR 0013](0013-jpeg-2000-of-our-own.md), point 3: JPEG 2000 has no feature and is
+   in every build; `jpeg-xl` is the only one.)*
+   **One module with every codec**, the features `jpeg2000` and `jpeg-xl` included, as the preview
    shows what the library decodes. The build prints its compressed size. If those two features add
    more than 2 MB to the download, the preview gets a build of its own and the other pages one
    without them; only the worker's loader knows which.

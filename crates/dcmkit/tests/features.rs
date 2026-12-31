@@ -42,7 +42,6 @@ fn a_dependency_comes_only_with_its_feature() {
         (&[][..], false, false),
         (&["--features", "tokio"], true, false),
         (&["--features", "jiff"], false, true),
-        (&["--features", "jpeg2000"], false, false),
         (&["--all-features"], true, true),
     ] {
         let found = dependencies(features);

@@ -44,13 +44,13 @@
 //!
 //! Clippy, the tests, the doc tests and the API docs run with `--all-features`, and cargo-deny
 //! checks the dependencies of every feature (`deny.toml`): the code behind the optional features
-//! of `dcmkit`, `tokio`, `jiff` and `jpeg2000`, is checked as the rest is.
+//! of `dcmkit`, `tokio` and `jiff`, is checked as the rest is.
 //!
 //! What `--all-features` cannot see is checked apart, on `dcmkit` alone (ADR 0009, point 3).
 //! Without any feature, as an application that asks for none has it: clippy over every target, the
 //! doc tests, the API docs, and the tests of `net`, the one module that has code without `tokio`
-//! that is used otherwise with it, so that no pure module comes to use the driver or tokio, and those of
-//! `codecs`, of which `jpeg2000` changes what a registry has (#695). With each feature alone: clippy over the library. The other tests do not run again: a feature adds
+//! that is used otherwise with it, so that no pure module comes to use the driver or tokio. With each
+//! feature alone: clippy over the library. The other tests do not run again: a feature adds
 //! modules and conversions, and changes nothing else they see.
 //!
 //! The packages of crates.io, `dcmkit` and `dcmkit-cli`, are put together as a publish does it, and
@@ -85,7 +85,7 @@ const ACTIONLINT_FLAGS: [&str; 2] = ["-shellcheck=", "-pyflakes="];
 
 /// The optional features of `dcmkit`, each of which is checked alone too. ci.yml names the same
 /// ones, and a test here compares them with the manifest.
-const FEATURES: [&str; 3] = ["jiff", "jpeg2000", "tokio"];
+const FEATURES: [&str; 2] = ["jiff", "tokio"];
 
 pub fn run(root: &Path) -> ExitCode {
     run_on(root, &mut Local { root })
@@ -369,15 +369,12 @@ fn packaged_library() -> Task {
 }
 
 /// The name of the step of [`tests_bare`].
-const TESTS_BARE: &str = "tests of net and codecs, dcmkit without features";
+const TESTS_BARE: &str = "tests of net, dcmkit without features";
 
 /// The unit and integration tests of the module `net`, its protocol parts, without the feature
-/// `tokio`, and of `codecs` without the decoder that `jpeg2000` brings: those whose name holds `net::`
-/// or `codecs::`.
+/// `tokio`: those whose name holds `net::`.
 fn tests_bare() -> Task {
-    cargo(&[
-        "test", "-p", "dcmkit", "--lib", "--tests", "--", "net::", "codecs::",
-    ])
+    cargo(&["test", "-p", "dcmkit", "--lib", "--tests", "--", "net::"])
 }
 
 /// The name of the step of [`doc_tests_bare`].
@@ -754,7 +751,6 @@ mod tests {
             clippy(),
             clippy_bare(),
             clippy_with("jiff"),
-            clippy_with("jpeg2000"),
             clippy_with("tokio"),
             cargo(&["deny", "check"]),
             Task::Trace,

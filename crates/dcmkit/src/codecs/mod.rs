@@ -210,7 +210,6 @@ mod encode;
 mod error;
 mod image;
 mod jpeg;
-#[cfg(feature = "jpeg2000")]
 mod jpeg2000;
 mod jpeg_ls;
 mod markers;
@@ -242,7 +241,6 @@ pub use error::{
 pub use image::{ImageFrame, ImageFrames};
 pub use jpeg::{JpegBaselineEncoder, JpegColor, JpegDecoder, JpegError, JpegLosslessEncoder};
 pub use jpeg_ls::{JpegLsDecoder, JpegLsEncoder, JpegLsError};
-#[cfg(feature = "jpeg2000")]
 pub use jpeg2000::{Jpeg2000Decoder, Jpeg2000Error};
 pub use native::NativeFrames;
 pub use photometric::PhotometricInterpretation;

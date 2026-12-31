@@ -18,7 +18,7 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `crates/dcmkit/src/encoding` | Transfer syntaxes and Explicit VR Little Endian element codec |
 | `crates/dcmkit/src/object` | In-memory model: data sets, file meta, files; their human-readable listing and DICOM JSON Model |
 | `crates/dcmkit/src/parser` | Reading Part-10 DICOM files |
-| `crates/dcmkit/src/codecs` | Pixel data: what the pixel data of an image is, by the attributes that describe it, checked (size, how samples are stored and what they mean, size of a frame), and the frames of uncompressed Pixel Data, in memory or left unread; the frames of any image through the codec for its transfer syntax, so far those of RLE Lossless, JPEG Baseline, Extended and Lossless, JPEG-LS, Deflated Image Frame Compression, Encapsulated Uncompressed and, with the feature `jpeg2000`, JPEG 2000, or one of your own; frames encoded as RLE Lossless, JPEG Baseline, JPEG Lossless and JPEG-LS Lossless; the samples of a frame as numbers, color by pixel or by plane; YCbCr converted to RGB; frames, grayscale and color, rendered for display; whole files and data sets transcoded to and from the compressed transfer syntaxes |
+| `crates/dcmkit/src/codecs` | Pixel data: what the pixel data of an image is, by the attributes that describe it, checked (size, how samples are stored and what they mean, size of a frame), and the frames of uncompressed Pixel Data, in memory or left unread; the frames of any image through the codec for its transfer syntax, so far those of RLE Lossless, JPEG Baseline, Extended and Lossless, JPEG-LS, Deflated Image Frame Compression, JPEG 2000 and Encapsulated Uncompressed, or one of your own; frames encoded as RLE Lossless, JPEG Baseline, JPEG Lossless and JPEG-LS Lossless; the samples of a frame as numbers, color by pixel or by plane; YCbCr converted to RGB; frames, grayscale and color, rendered for display; whole files and data sets transcoded to and from the compressed transfer syntaxes |
 | `crates/dcmkit/src/iod` | IOD, module and macro tables (PS3.3), SOP Class → IOD mapping and the keys of the Query/Retrieve Information Models (PS3.4), generated from the vendored standard |
 | `crates/dcmkit/src/query` | Queries of the Query/Retrieve Service Class (PS3.4 Annex C) without the network: the Patient and Study Root models with the keys of each level, typed matching keys read from and written to Identifiers, and an in-memory matcher |
 | `crates/dcmkit/src/validate` | Validation of a data set against the IOD of its SOP Class (PS3.3, PS3.5 §7.4), with findings by rule, severity and tag path, as JSON too |
@@ -32,8 +32,8 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `xtask` | Repository automation (table codegen, requirement/test traceability) |
 | `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
 
-To use the library, `cargo add dcmkit`, with the feature `tokio` for the network, `jpeg2000` for
-images in JPEG 2000 and `jiff` for conversions to that crate's date-time types; all are off by default. To use the command,
+To use the library, `cargo add dcmkit`, with the feature `tokio` for the network and
+`jiff` for conversions to that crate's date-time types; both are off by default. To use the command,
 `cargo install --locked dcmkit-cli`, or
 [download it built](https://roberthabrich.github.io/dcmkit/getting-started.html#installing-the-command)
 for Windows, macOS or Linux. The [user guide](https://roberthabrich.github.io/dcmkit/) starts from
