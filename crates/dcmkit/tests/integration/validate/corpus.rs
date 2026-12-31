@@ -6,7 +6,8 @@
 //! header. The VR and VM
 //! findings of severity error or warning are those `corpus-vr-vm.tsv` lists, file by file, the
 //! value-format findings of severity error or warning those `corpus-values.tsv` lists, and the
-//! Enumerated Value and Defined Term findings those `corpus-enums.tsv` lists. Without a cache the
+//! Enumerated Value, Defined Term and Photometric Interpretation findings (`V04xx`) those
+//! `corpus-enums.tsv` lists. Without a cache the
 //! test says so on stderr and passes.
 //!
 //! The lists vouch for findings element by element; `cargo xtask corpus test` checks, file by

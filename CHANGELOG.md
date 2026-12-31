@@ -44,6 +44,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
   | the number of entries of a LUT descriptor, `as_u16s()?[0]` | `as_i16s()?[0] as u16`: its first and third values are unsigned whatever the VR |
 
 ### Added
+- **validate, CLI:** two new errors about the Photometric Interpretation (0028,0004), so a file that
+  had no finding, or none of severity error, can now have one, and `dcmkit validate` can exit
+  differently for it. `V0403` (`Rule::PhotometricNotForTransferSyntax`): a standard value that PS3.5 §8.2
+  does not allow for the transfer syntax, such as `YBR_FULL` under JPEG Baseline, which allows
+  `YBR_FULL_422` and `RGB`, or `YBR_RCT` in native Pixel Data; checked with or without an IOD, and in icons.
+  `V0404` (`Rule::PhotometricNotForUltrasound`): one that the US Image Module does not allow for the
+  transfer syntax in a color ultrasound image (PS3.3 §C.8.5.6.1.2), such as `YBR_FULL_422` uncompressed.
+  The transfer syntax is that of the File Meta Information or of
+  `ValidateOptions::with_transfer_syntax`; without one only native Pixel Data is checked, by `V0403` (#850).
 - **codecs:** a decoder can say that the codestream of a frame was compressed with a loss:
   `Decoded::with_loss(method)`, with the Defined Term of Lossy Image Compression Method (0028,2114)
   or a term of its own, and `Decoded::loss`. `ImageFrame::loss` gives it for a frame of

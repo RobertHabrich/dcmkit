@@ -62,7 +62,15 @@ pub struct ValidateOptions<'a> {
     /// [`object::InBandPrivateDictionary`]: crate::object::InBandPrivateDictionary
     pub in_band_private_dictionary: bool,
     /// The transfer syntax the data set was encoded in, or `None` (the default) when it is not
-    /// known. Only whether it is explicit VR matters: under Implicit VR (PS3.5 §7.1.3) the
+    /// known.
+    ///
+    /// It says which Photometric Interpretations (0028,0004) the data set may have
+    /// ([`Rule::PhotometricNotForTransferSyntax`](crate::validate::Rule::PhotometricNotForTransferSyntax),
+    /// [`Rule::PhotometricNotForUltrasound`](crate::validate::Rule::PhotometricNotForUltrasound)): with
+    /// `None`, only native Pixel Data that the data set and its items hold is checked for that, by the
+    /// first rule.
+    ///
+    /// And it says whether the VRs are the encoder's: under Implicit VR (PS3.5 §7.1.3) the
     /// parser can give a private data element no VR but UN, which so says nothing of what the
     /// encoder wrote; under Explicit VR (PS3.5 §7.1.2) UN was written. A private element encoded
     /// as UN whose [private dictionary](Self::private_dictionary) entry gives VRs is reported as
@@ -97,7 +105,9 @@ pub struct ValidateOptions<'a> {
     /// be absent, nor does an attribute that would select a VR
     /// ([`Rule::VrNotSelected`](crate::validate::Rule::VrNotSelected)), such as Pixel
     /// Representation (0028,0103) or Float Pixel Data (7FE0,0008), select one where it may be so
-    /// unread, by its value or by its absence. An element the data set does hold at or after this
+    /// unread, by its value or by its absence. A Photometric Interpretation (0028,0004) that was read is
+    /// still checked against the [transfer syntax](Self::transfer_syntax), Pixel Data at or after
+    /// this tag being unread, not absent. An element the data set does hold at or after this
     /// tag is checked as any other. A header read, up to Pixel Data (7FE0,0010), is
     /// `with_stopped_before(tags::PIXEL_DATA)`.
     pub stopped_before: Option<Tag>,

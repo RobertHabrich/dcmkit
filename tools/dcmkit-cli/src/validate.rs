@@ -10,8 +10,9 @@
 //! has none, the Media Storage SOP Class UID (0002,0002) of its
 //! File Meta Information (PS3.10 §7.1), the two reported (`V0004`) when they differ: the presence
 //! of attributes by type (PS3.5 §7.4), the VR and VM of each data element (PS3.5 §6.2, §6.4), the
-//! format of each value (PS3.5 §6.2), and the Enumerated Values and Defined Terms of the IOD's
-//! modules (PS3.5 §6.3; PS3.3 Annex C). The elements of the File Meta Information are checked
+//! format of each value (PS3.5 §6.2), the Enumerated Values and Defined Terms of the IOD's
+//! modules (PS3.5 §6.3; PS3.3 Annex C), and the Photometric Interpretation against the transfer
+//! syntax (`V0403`, PS3.5 §8.2; `V0404`, PS3.3 §C.8.5.6.1.2). The elements of the File Meta Information are checked
 //! too, by their types in PS3.10 Table 7.1-1, their VRs and VMs and the formats of their values,
 //! and its File Meta Information Version (0002,0001) against PS3.10 §7.1 (`V0005`); a file
 //! without Part-10 header is reported (`V0006`), and so are a File Meta Information read in

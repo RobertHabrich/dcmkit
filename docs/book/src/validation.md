@@ -32,7 +32,8 @@ of the tables gives one warning: `V0009` for a retired SOP Class of the standard
 pinned edition keeps only as a stub ("Retired. See PS3.3-1993"), naming the SOP Class that
 replaced it per PS3.4 Table B.6-1 where there is one (`dcmkit::iod::replacement_sop_class`);
 `V0002` for a private or non-storage SOP Class. Only the checks that need no IOD follow, those of
-the VRs and VMs (below): a retired SOP Class is never validated against the IOD of its
+the VRs, VMs and value formats, and of the Photometric Interpretation against the transfer syntax
+(below): a retired SOP Class is never validated against the IOD of its
 replacement, which postdates it; `validate_against` with that IOD does so on request.
 
 A file read from disk is validated with `validate_file`, which takes the whole `DicomFile`: when
@@ -628,6 +629,55 @@ assert_eq!(
     "Image Type (0008,0008): value 3 \"SPIRAL\" is none of the Defined Terms for Value 3 of the \
      CT Image Module (PS3.3 §C.8.2.1): AXIAL, LOCALIZER"
 );
+```
+
+The Photometric Interpretation (0028,0004) depends on the transfer syntax too, and the value
+lists do not say so. It is checked with or without an IOD, in the data set and in each sequence item that
+holds Pixel Data (7FE0,0010), such as an icon:
+
+| Rule | Severity | What |
+|------|----------|------|
+| `V0403` | `Error` | a standard value that PS3.5 §8.2 does not allow for the transfer syntax: for JPEG, RLE, JPEG-LS, JPEG 2000, HTJ2K and JPEG XL by the codec's table there, for video `YBR_PARTIAL_420` (MPEG2 also `MONOCHROME2`), for native Pixel Data anything but `YBR_RCT`, `YBR_ICT` and `YBR_PARTIAL_420` |
+| `V0404` | `Error` | an ultrasound image (the US Image Module) with more than one Sample per Pixel has a standard value that PS3.3 §C.8.5.6.1.2 does not allow for the transfer syntax: `YBR_FULL_422` for lossy JPEG, `YBR_RCT` or `YBR_ICT` for JPEG 2000, `YBR_PARTIAL_420` for video, `RGB` for the rest, and `YBR_FULL` where it, or Table C.8-23, has that |
+
+So `YBR_FULL` under JPEG Baseline, which many encoders write, is a `V0403`: the table has `YBR_FULL_422`
+and `RGB`. For ultrasound the standard contradicts itself: the sentence of §C.8.5.6.1.2 names
+`YBR_FULL` for RLE alone, but Table C.8-23 (§C.8.5.6.1.16) gives its Planar Configuration for
+uncompressed, lossless JPEG, lossless JPEG-LS and reversible JPEG 2000 images too. The validator
+reports only what neither allows.
+
+The transfer syntax is that of the File Meta Information for `validate_file`, and otherwise the one
+you give with `ValidateOptions::with_transfer_syntax`; without one, only
+native Pixel Data is checked, by `V0403`. With one, a header read without its Pixel Data is checked too; a
+data set that has none is not. A private
+or misspelled value is a `V0402`, not a `V0403`. Transfer syntaxes the standard gives no values for are
+not checked: the retired JPEG processes, JPEG 2000 Part 2, Encapsulated Uncompressed and Deflated Image Frame. Nor
+does the validator look into the compressed frames: it does not tell whether their colors are what
+the value says.
+
+```rust
+use dcmkit::dictionary::{tags, uids};
+use dcmkit::encoding::TransferSyntax;
+use dcmkit::object::Dataset;
+use dcmkit::validate::{Rule, ValidateOptions, validate_with};
+
+let mut header = Dataset::new();
+header.set_str(tags::PHOTOMETRIC_INTERPRETATION, "YBR_FULL")?;
+let options = ValidateOptions::new()
+    .with_transfer_syntax(TransferSyntax::from_uid(uids::JPEG_BASELINE8_BIT).expect("known"))
+    .with_stopped_before(tags::PIXEL_DATA);
+let report = validate_with(&header, &options);
+let finding = report
+    .findings
+    .iter()
+    .find(|f| f.rule == Rule::PhotometricNotForTransferSyntax)
+    .expect("found");
+assert_eq!(
+    finding.message,
+    "Photometric Interpretation (0028,0004) \"YBR_FULL\" is not allowed under JPEG Baseline \
+     (Process 1): PS3.5 Table 8.2.1-1 allows MONOCHROME1, MONOCHROME2, YBR_FULL_422, RGB"
+);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 Two policies of the validator, not rules of the standard, keep false findings out. A conditional

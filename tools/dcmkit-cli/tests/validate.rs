@@ -978,3 +978,34 @@ fn a_closed_stdout_does_not_hide_an_unreadable_file() {
         assert!(!stderr.contains("panicked"), "{stderr}");
     }
 }
+
+#[test]
+fn a_photometric_interpretation_the_transfer_syntax_does_not_allow_is_an_error() {
+    // Covers: REQ-VAL-0009
+    let mut dataset = Dataset::new();
+    set(&mut dataset, tags::SOP_CLASS_UID, uids::RAW_DATA_STORAGE);
+    set(
+        &mut dataset,
+        tags::SOP_INSTANCE_UID,
+        "1.2.826.0.1.3680043.9.9999.850",
+    );
+    set(&mut dataset, tags::PHOTOMETRIC_INTERPRETATION, "YBR_RCT");
+    dataset.insert(DataElement::bytes(
+        tags::PIXEL_DATA,
+        Vr::Ob,
+        &[0, 0, 0, 0][..],
+    ));
+    let path = part10("validate-photometric.dcm", dataset);
+    let expected = "\n  V0403 error (0028,0004): Photometric Interpretation (0028,0004) \"YBR_RCT\" \
+                    is not allowed for native Pixel Data (Explicit VR Little Endian): PS3.5 §8.2 ";
+    // The header says it as well as the file.
+    for args in [
+        vec![path.as_os_str()],
+        vec![OsStr::new("--header-only"), path.as_os_str()],
+    ] {
+        let output = validate(&args);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stdout = text(&output.stdout);
+        assert!(stdout.contains(expected), "{stdout}");
+    }
+}

@@ -244,8 +244,9 @@ elsewhere cannot copy local files such as keys into the file written. Other sche
 `https`), hosts and network shares are refused even then: only local files are read.
 
 `dcmkit validate` validates files against the IOD of their SOP Class (`dcmkit::validate`): the
-presence of attributes by type, the VR, VM and format of each value, and the Enumerated Values
-and Defined Terms of the IOD's modules. It prints per file the findings by rule, severity and tag
+presence of attributes by type, the VR, VM and format of each value, the Enumerated Values
+and Defined Terms of the IOD's modules, and the Photometric Interpretation against the transfer
+syntax. It prints per file the findings by rule, severity and tag
 path, or with `--format json` one JSON array of the reports, and exits with 1 when any finding is
 an error or a file cannot be read. `--private-dictionary FILE` checks private data elements too,
 against a private dictionary in DCMTK's `.dic` format:

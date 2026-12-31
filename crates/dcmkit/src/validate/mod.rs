@@ -139,6 +139,18 @@
 //! (the macros of the value types of an SR content item without a Value Type) is reported only
 //! if its value breaches the lists of each.
 //!
+//! The Photometric Interpretation (0028,0004) against the transfer syntax, whether an IOD was found
+//! or not, in the data set and in the items that hold Pixel Data, such as an icon: a standard value
+//! that PS3.5 §8.2 does not allow for the transfer syntax of encapsulated Pixel Data, or for native
+//! Pixel Data, is an error ([`Rule::PhotometricNotForTransferSyntax`]); and, with an IOD, one that the
+//! US Image Module does not allow for the transfer syntax in a color ultrasound image (PS3.3
+//! §C.8.5.6.1.2), an error too ([`Rule::PhotometricNotForUltrasound`]). There, `YBR_FULL` is allowed
+//! where PS3.3 Table C.8-23 has it, although the module's sentence names it for RLE alone: the
+//! standard contradicts itself, and what one of its passages allows is not reported. The transfer
+//! syntax is the one [`ValidateOptions::transfer_syntax`] or the File Meta Information gives; of a data
+//! set without one, only native Pixel Data is checked, by the first rule. The compressed frames are not
+//! looked at.
+//!
 //! A standard attribute at the top level of the data set that no module of the IOD lists is a
 //! Standard Extended Attribute, which a Storage SCP of Level 2 stores (PS3.4 §B.4.1): allowed,
 //! and reported for information, [`Rule::NotInIod`]. Private data elements, Group Lengths, the
@@ -215,6 +227,7 @@ mod finding;
 mod json;
 mod meta;
 mod options;
+mod photometric;
 mod placement;
 mod presence;
 mod report;
@@ -244,7 +257,8 @@ use crate::validate::collect::Collector;
 /// that replaced it (PS3.4 Table B.6-1) where there is one, else (a private or non-storage SOP
 /// Class) a [`Rule::UnknownSopClass`] finding. Either way the report's `iod` is `None`, and only
 /// the checks that need no IOD follow: the VRs and VMs of the data elements against the data
-/// dictionary, and the formats of their values. A retired SOP Class is never validated against
+/// dictionary, the formats of their values, and the Photometric Interpretation against the transfer
+/// syntax. A retired SOP Class is never validated against
 /// the IOD of its replacement; [`validate_against`] does so on request.
 ///
 /// A data set read from a Part-10 file is better validated with [`validate_file`], which also
@@ -504,6 +518,7 @@ fn against(dataset: &Dataset<'_>, iod: &'static Iod, mut found: Collector<'_>) -
     placement::check(dataset, &mut found);
     vr_vm::check(dataset, &mut found);
     values::check(dataset, &mut found);
+    photometric::check(dataset, Some(iod), &mut found);
     Report::new(Some(iod), found.into_findings())
 }
 
@@ -512,6 +527,7 @@ fn without_iod(dataset: &Dataset<'_>, mut found: Collector<'_>) -> Report {
     placement::check(dataset, &mut found);
     vr_vm::check(dataset, &mut found);
     values::check(dataset, &mut found);
+    photometric::check(dataset, None, &mut found);
     Report::new(None, found.into_findings())
 }
 

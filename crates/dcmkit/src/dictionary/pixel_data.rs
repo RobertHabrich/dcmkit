@@ -7,7 +7,6 @@
 use crate::dictionary::generated::pixel_data_tables::PIXEL_DATA_CONSTRAINTS;
 
 /// What a table of PS3.5 §8.2 allows under one transfer syntax.
-#[allow(dead_code, reason = "the validator is what uses it")]
 #[derive(Debug)]
 pub(crate) struct PixelDataConstraints {
     /// The UID of the transfer syntax.
@@ -21,7 +20,6 @@ pub(crate) struct PixelDataConstraints {
 
 /// What the tables of PS3.5 §8.2 allow under the transfer syntax `uid`, or `None` where none names
 /// it.
-#[allow(dead_code, reason = "the validator is what uses it")]
 pub(crate) fn pixel_data_constraints(uid: &str) -> Option<&'static PixelDataConstraints> {
     PIXEL_DATA_CONSTRAINTS
         .iter()

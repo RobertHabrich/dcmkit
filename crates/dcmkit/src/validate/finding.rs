@@ -91,7 +91,8 @@ impl fmt::Display for Severity {
 /// - `V03xx`: the value of each data element against the format of its VR: length, character
 ///   repertoire and grammar (PS3.5 §6.2 Table 6.2-1, §6.1.2, §9.1);
 /// - `V04xx`: the value of each attribute of the IOD's modules against the Enumerated Values and
-///   Defined Terms its module or macro gives it (PS3.5 §6.3; PS3.3 Annex C).
+///   Defined Terms its module or macro gives it (PS3.5 §6.3; PS3.3 Annex C), and the Photometric
+///   Interpretation against the transfer syntax (PS3.5 §8.2; PS3.3 §C.8.5.6.1.2).
 ///
 /// Each rule has the [clause](Self::clause) of the standard it enforces and the
 /// [severity](Self::severity) of its findings.
@@ -475,6 +476,55 @@ pub enum Rule {
     /// a value "shall not be considered to have an invalid Value"; a value outside the standard's
     /// is still worth knowing about.
     NotDefinedTerm = 402,
+    /// The Photometric Interpretation (0028,0004) is one the transfer syntax does not allow (PS3.5
+    /// §8.2):
+    /// - of encapsulated Pixel Data (7FE0,0010), none of those the table of the codec gives for the
+    ///   transfer syntax, "No other Standard Photometric Interpretation Values shall be used": PS3.5
+    ///   Table 8.2.1-1 and Table 8.2.1-2 (JPEG), Table 8.2.2-1 (RLE), Table 8.2.3-1 (JPEG-LS), Table
+    ///   8.2.4-1 (JPEG 2000), Table 8.2.14-1 (High-Throughput JPEG 2000) and Table 8.2.15-1 (JPEG XL);
+    ///   or not what the sections on video say, `YBR_PARTIAL_420`, or for MPEG2 MONOCHROME2 too (§8.2.5
+    ///   to §8.2.11). So JPEG Baseline allows `YBR_FULL_422` and RGB, but not `YBR_FULL`, and JPEG Extended
+    ///   no color at all;
+    /// - of native Pixel Data, `YBR_RCT`, `YBR_ICT` or `YBR_PARTIAL_420`, "not encodable in an uncompressed
+    ///   form".
+    ///
+    /// Checked with or without an IOD, in the data set and in its sequence items (an icon). In the data
+    /// set the [transfer syntax](crate::validate::ValidateOptions::transfer_syntax) says whether Pixel
+    /// Data is encapsulated, so a header whose reading stopped before Pixel Data is checked too; one
+    /// that has no Pixel Data is not. Where the transfer syntax is not known, and in an item, the Pixel
+    /// Data itself says, by its form; without a transfer syntax only native Pixel Data is checked.
+    ///
+    /// The tables are about standard values, the Defined Terms of PS3.3 §C.7.6.3.1.2, the retired ones
+    /// included. A private or misspelled value is no finding of this rule, but a
+    /// [`Rule::NotDefinedTerm`]; nor is an empty value, a [`Rule::TypeOneEmpty`]. Not checked are the
+    /// transfer syntaxes §8.2 gives no values for: the retired JPEG processes, JPEG 2000 Part 2,
+    /// Encapsulated Uncompressed Explicit VR Little Endian, and Deflated Image Frame Compression, which
+    /// has "no restrictions" (§8.2.16). What the compressed frames themselves say is not looked at.
+    PhotometricNotForTransferSyntax = 403,
+    /// The Photometric Interpretation (0028,0004) of an ultrasound image with Samples per Pixel
+    /// (0028,0002) above 1 is not the one the US Image Module gives for the transfer syntax (PS3.3
+    /// §C.8.5.6.1.2): it "shall be"
+    /// - RGB "for uncompressed or lossless compressed Transfer Syntaxes that do not have defined color
+    ///   space transformations": the uncompressed ones, lossless JPEG and JPEG-LS, Deflated Image Frame
+    ///   Compression and Encapsulated Uncompressed Explicit VR Little Endian;
+    /// - `YBR_FULL` or RGB for RLE;
+    /// - `YBR_FULL_422` for lossy JPEG;
+    /// - `YBR_RCT` for reversible JPEG 2000 and `YBR_ICT` for irreversible, High-Throughput JPEG 2000
+    ///   included; under a transfer syntax that may be either, both are allowed;
+    /// - `YBR_PARTIAL_420` for video.
+    ///
+    /// `YBR_FULL` is allowed besides RGB and besides `YBR_RCT` and `YBR_ICT`, by this validator's reading:
+    /// the standard contradicts itself. The sentence names `YBR_FULL` for RLE alone, but PS3.3 Table
+    /// C.8-23 (§C.8.5.6.1.16) gives the Planar Configuration of an ultrasound image in `YBR_FULL` "if
+    /// uncompressed", "if lossless JPEG, lossless JPEG-LS or reversible JPEG 2000" and "if RLE". Only
+    /// what no passage allows is reported.
+    ///
+    /// Checked at the top level of a data set whose IOD has the US Image Module, where the transfer
+    /// syntax is known, for the same data sets and values as
+    /// [`Rule::PhotometricNotForTransferSyntax`], which may report the value as well. The section says
+    /// nothing of near-lossless JPEG-LS, JPEG XL, JPEG 2000 Part 2 and the retired JPEG processes, so
+    /// they are not checked.
+    PhotometricNotForUltrasound = 404,
 }
 
 impl Rule {
@@ -516,6 +566,8 @@ impl Rule {
         Self::ValueNotChecked,
         Self::NotEnumeratedValue,
         Self::NotDefinedTerm,
+        Self::PhotometricNotForTransferSyntax,
+        Self::PhotometricNotForUltrasound,
     ];
 
     /// The rule's number, which never changes.
@@ -571,6 +623,8 @@ impl Rule {
             Self::MalformedValue => "PS3.5 §6.2, §9.1",
             Self::ValueNotChecked => "PS3.5 §6.1.2",
             Self::NotEnumeratedValue | Self::NotDefinedTerm => "PS3.5 §6.3",
+            Self::PhotometricNotForTransferSyntax => "PS3.5 §8.2",
+            Self::PhotometricNotForUltrasound => "PS3.3 §C.8.5.6.1.2",
         }
     }
 
@@ -615,6 +669,8 @@ impl Rule {
             Self::ValueNotChecked => Severity::Info,
             Self::NotEnumeratedValue => Severity::Error,
             Self::NotDefinedTerm => Severity::Warning,
+            Self::PhotometricNotForTransferSyntax => Severity::Error,
+            Self::PhotometricNotForUltrasound => Severity::Error,
         }
     }
 }
@@ -882,6 +938,8 @@ mod tests {
             (Rule::ValueNotChecked, 305),
             (Rule::NotEnumeratedValue, 401),
             (Rule::NotDefinedTerm, 402),
+            (Rule::PhotometricNotForTransferSyntax, 403),
+            (Rule::PhotometricNotForUltrasound, 404),
         ];
         assert_eq!(fixed.len(), Rule::ALL.len());
         for (rule, number) in fixed {
