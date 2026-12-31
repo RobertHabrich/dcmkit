@@ -177,6 +177,7 @@ fn lossless_targets_decode_to_the_same_samples_and_keep_the_uid() {
             ("JPEGLossless", uids::JPEG_LOSSLESS),
             ("JPEGLosslessSV1", uids::JPEG_LOSSLESS_SV1),
             ("JPEGLSLossless", uids::JPEGLS_LOSSLESS),
+            ("JPEG2000Lossless", uids::JPEG2000_LOSSLESS),
             (
                 "EncapsulatedUncompressedExplicitVRLittleEndian",
                 uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
@@ -258,6 +259,22 @@ fn the_encodings_are_those_of_the_standard() {
     let parts = fragments(&read_back(&bytes));
     assert_eq!(parts.len(), 1, "one fragment for the one frame");
     assert_eq!(parts[0][..4], [0xFF, 0xD8, 0xFF, 0xF7]);
+
+    // JPEG 2000: a codestream that starts with SOC and SIZ and ends with EOC (T.800 §A.3), without a JP2
+    // file around it. Its Photometric Interpretation says that the colors are transformed (PS3.5 §8.2.4).
+    let color = fixture("shape-color-in", image(8, 3), explicit());
+    let out = scratch("shape-jpeg-2000");
+    let output = conv(&["--ts", "JPEG2000Lossless"], &color, &out);
+    assert!(output.status.success(), "{output:?}");
+    let bytes = std::fs::read(&out).unwrap();
+    let file = read_back(&bytes);
+    let parts = fragments(&file);
+    assert_eq!(parts.len(), 1, "one fragment for the one frame");
+    assert_eq!(parts[0][..4], [0xFF, 0x4F, 0xFF, 0x51]);
+    let end = parts[0].strip_suffix(&[0]).unwrap_or(&parts[0]);
+    assert!(end.ends_with(&[0xFF, 0xD9]));
+    let interpretation = text(&file.dataset, tags::PHOTOMETRIC_INTERPRETATION);
+    assert_eq!(interpretation, ["YBR_RCT"]);
 
     // Encapsulated Uncompressed: the native frame as it is (PS3.5 Annex A.4).
     let out = scratch("shape-encapsulated");
@@ -626,6 +643,7 @@ fn a_deflated_frame_goes_to_the_other_transfer_syntaxes() {
         ("ExplicitVRLittleEndian", uids::EXPLICIT_VR_LITTLE_ENDIAN),
         ("RLELossless", uids::RLE_LOSSLESS),
         ("JPEGLSLossless", uids::JPEGLS_LOSSLESS),
+        ("JPEG2000Lossless", uids::JPEG2000_LOSSLESS),
     ] {
         let out = scratch(&format!("deflated-frame-{name}"));
         let output = conv(&["--ts", name], &source, &out);
@@ -719,7 +737,6 @@ fn a_target_that_cannot_be_written_is_status_2_with_the_reason_and_no_file() {
     // Compression (PS3.6 Table A-1), even with --allow-lossy.
     for name in [
         "JPEG2000",
-        "JPEG2000Lossless",
         "JPEGLSNearLossless",
         "DeflatedImageFrameCompression",
     ] {
@@ -820,6 +837,7 @@ fn a_color_ultrasound_image_gets_the_photometric_interpretation_of_each_target()
             "JPEGLossless",
             "JPEGLosslessSV1",
             "JPEGLSLossless",
+            "JPEG2000Lossless",
             "RLELossless",
             "EncapsulatedUncompressedExplicitVRLittleEndian",
             "ExplicitVRLittleEndian",
