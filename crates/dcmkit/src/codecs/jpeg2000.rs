@@ -20,10 +20,14 @@ mod packets;
 #[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod progression;
 #[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod samples;
+#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod structure;
 #[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod tag_tree;
 mod walk;
+#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod wavelet;
 
 pub use error::Jpeg2000Error;
 
