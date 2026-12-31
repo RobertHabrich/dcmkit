@@ -3,11 +3,12 @@
 //! They are read before `openjp2` sees the codestream, as they say how much memory decoding takes and
 //! what has to be there, and it gets only the segments kept here.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+use crate::codecs::CodecError;
 use crate::codecs::decode::count;
 use crate::codecs::jpeg2000::Jpeg2000Error;
+use crate::codecs::jpeg2000::budget::Budget;
 
 /// The second bytes of the markers (T.800 Table A.2; CAP: T.814).
 pub(super) mod marker {
@@ -23,10 +24,20 @@ pub(super) mod marker {
     pub(super) const PPM: u8 = 0x60;
     pub(super) const PPT: u8 = 0x61;
     pub(in crate::codecs::jpeg2000) const SOT: u8 = 0x90;
-    pub(super) const SOP: u8 = 0x91;
-    pub(super) const EPH: u8 = 0x92;
+    pub(in crate::codecs::jpeg2000) const SOP: u8 = 0x91;
+    pub(in crate::codecs::jpeg2000) const EPH: u8 = 0x92;
     pub(in crate::codecs::jpeg2000) const SOD: u8 = 0x93;
     pub(in crate::codecs::jpeg2000) const EOC: u8 = 0xD9;
+}
+
+/// The bits of the code-block style (T.800 Table A.19), and what goes with them.
+pub(super) mod modes {
+    /// The bits of some coding passes are not arithmetic coded: those of the significance propagation and
+    /// the magnitude refinement from the fifth bit plane on, before which there are 10 passes.
+    pub(in crate::codecs::jpeg2000) const BYPASS: u8 = 0x01;
+    pub(in crate::codecs::jpeg2000) const FIRST_BYPASSED: u8 = 10;
+    /// Each coding pass ends its segment of the data.
+    pub(in crate::codecs::jpeg2000) const TERMINATE: u8 = 0x04;
 }
 
 /// The most decomposition levels (T.800 Table A.15).
@@ -193,7 +204,7 @@ pub(super) struct Component {
 }
 
 impl Size {
-    fn read(segment: &mut Segment<'_>) -> Result<Self, Jpeg2000Error> {
+    fn read(segment: &mut Segment<'_>, budget: &mut Budget) -> Result<Self, CodecError> {
         const MOST_COMPONENTS: u16 = 16384;
         const MOST_TILES: u64 = 65535;
         // The capabilities: those that are not supported show by a segment or a parameter.
@@ -210,43 +221,43 @@ impl Size {
             let field = 4 * side;
             if start[side] >= end[side] {
                 let parameter = ["Xsiz", "Ysiz"][side];
-                return Err(invalid(parameter, end[side], at + field));
+                return Err(invalid(parameter, end[side], at + field).into());
             }
             if tile[side] == 0 {
                 let parameter = ["XTsiz", "YTsiz"][side];
-                return Err(invalid(parameter, tile[side], tile_at + field));
+                return Err(invalid(parameter, tile[side], tile_at + field).into());
             }
             // The first tile has a part of the image (T.800 §B.3).
             if first_tile[side] > start[side]
                 || first_tile[side].saturating_add(tile[side]) <= start[side]
             {
                 let parameter = ["XTOsiz", "YTOsiz"][side];
-                return Err(invalid(parameter, first_tile[side], tile_at + 8 + field));
+                return Err(invalid(parameter, first_tile[side], tile_at + 8 + field).into());
             }
         }
         if !(1..=MOST_COMPONENTS).contains(&components) {
-            return Err(invalid("Csiz", components, components_at));
+            return Err(invalid("Csiz", components, components_at).into());
         }
-        let components = (0..components)
-            .map(|_| {
-                let at = segment.at;
-                let [bits, columns, rows] = segment.take()?;
-                let precision = (bits & 0x7F) + 1;
-                if precision > 38 {
-                    return Err(invalid("Ssiz", bits, at));
+        let number = components;
+        let mut components = budget.room(number.into())?;
+        for _ in 0..number {
+            let at = segment.at;
+            let [bits, columns, rows] = segment.take()?;
+            let precision = (bits & 0x7F) + 1;
+            if precision > 38 {
+                return Err(invalid("Ssiz", bits, at).into());
+            }
+            for (parameter, step, at) in [("XRsiz", columns, at + 1), ("YRsiz", rows, at + 2)] {
+                if step == 0 {
+                    return Err(invalid(parameter, step, at).into());
                 }
-                for (parameter, step, at) in [("XRsiz", columns, at + 1), ("YRsiz", rows, at + 2)] {
-                    if step == 0 {
-                        return Err(invalid(parameter, step, at));
-                    }
-                }
-                Ok(Component {
-                    precision,
-                    signed: bits & 0x80 != 0,
-                    subsampled: (columns, rows) != (1, 1),
-                })
-            })
-            .collect::<Result<_, _>>()?;
+            }
+            components.push(Component {
+                precision,
+                signed: bits & 0x80 != 0,
+                subsampled: (columns, rows) != (1, 1),
+            });
+        }
         segment.end()?;
         let size = Self {
             start,
@@ -257,7 +268,7 @@ impl Size {
         };
         let [across, down] = size.grid().map(u64::from);
         if across * down > MOST_TILES {
-            return Err(invalid("XTsiz", tile[0], tile_at));
+            return Err(invalid("XTsiz", tile[0], tile_at).into());
         }
         Ok(size)
     }
@@ -289,16 +300,17 @@ pub(super) struct Style {
     /// The code-block style.
     pub(super) modes: u8,
     pub(super) reversible: bool,
-    /// The exponents of the width and height of a precinct, by resolution level.
-    pub(super) precincts: [[u8; 2]; MOST_RESOLUTIONS],
+    /// The size of a precinct, by resolution level, as the segment has it: the exponent of the width in the
+    /// low four bits, and that of the height above.
+    pub(super) precincts: [u8; MOST_RESOLUTIONS],
 }
 
 impl Style {
     fn read(segment: &mut Segment<'_>, own_precincts: bool) -> Result<Self, Jpeg2000Error> {
         /// The bits of the style that T.814 has for its block coder.
         const HIGH_THROUGHPUT: u8 = 0xC0;
-        /// The exponent where no precincts are stated: the largest one.
-        const WHOLE: u8 = 15;
+        /// The size where no precincts are stated: the largest one.
+        const WHOLE: u8 = 0xFF;
         let at = segment.at;
         let [levels, width, height, modes, transformation] = segment.take()?;
         if levels > MOST_LEVELS {
@@ -317,13 +329,13 @@ impl Style {
                 offset: count(segment.offset),
             });
         }
-        let mut precincts = [[WHOLE; 2]; MOST_RESOLUTIONS];
+        let mut precincts = [WHOLE; MOST_RESOLUTIONS];
         if own_precincts {
             for (level, precinct) in (0..=levels).zip(&mut precincts) {
                 let at = segment.at;
                 let size = segment.u8()?;
-                *precinct = [size & 15, size >> 4];
-                if level > 0 && precinct.contains(&0) {
+                *precinct = size;
+                if level > 0 && [size & 15, size >> 4].contains(&0) {
                     return Err(invalid("a precinct size", size, at));
                 }
             }
@@ -335,6 +347,12 @@ impl Style {
             reversible: transformation == 1,
             precincts,
         })
+    }
+
+    /// The exponents of the width and height of a precinct of a resolution level.
+    pub(super) fn precinct(&self, resolution: u8) -> [u8; 2] {
+        let size = self.precincts[usize::from(resolution)];
+        [size & 15, size >> 4]
     }
 }
 
@@ -385,13 +403,17 @@ pub(super) struct Progression {
 
 impl Progression {
     /// The entries of the segment, of which there is one at least.
-    fn read_all(segment: &mut Segment<'_>, components: usize) -> Result<Vec<Self>, Jpeg2000Error> {
+    fn read_all(
+        segment: &mut Segment<'_>,
+        components: usize,
+        budget: &mut Budget,
+    ) -> Result<Vec<Self>, CodecError> {
         let wide = components >= 257;
         let entry_len = if wide { 9 } else { 7 };
         if segment.rest.is_empty() || !segment.rest.len().is_multiple_of(entry_len) {
-            return Err(segment.wrong_length());
+            return Err(segment.wrong_length().into());
         }
-        let mut found = Vec::with_capacity(segment.rest.len() / entry_len);
+        let mut found = budget.room(segment.rest.len() / entry_len)?;
         while !segment.rest.is_empty() {
             let component = |segment: &mut Segment<'_>| {
                 if wide {
@@ -405,12 +427,12 @@ impl Progression {
             let layers_at = segment.at;
             let layers = segment.u16()?;
             if layers == 0 {
-                return Err(invalid("LYEpoc", layers, layers_at));
+                return Err(invalid("LYEpoc", layers, layers_at).into());
             }
             let resolutions_at = segment.at;
             let end_resolution = segment.u8()?;
             if end_resolution <= first_resolution {
-                return Err(invalid("REpoc", end_resolution, resolutions_at));
+                return Err(invalid("REpoc", end_resolution, resolutions_at).into());
             }
             let components_at = segment.at;
             // 0 stands for the most there can be, which one byte cannot say.
@@ -420,7 +442,7 @@ impl Progression {
                 end => end,
             };
             if end_component <= first_component {
-                return Err(invalid("CEpoc", end_component, components_at));
+                return Err(invalid("CEpoc", end_component, components_at).into());
             }
             found.push(Self {
                 resolutions: [first_resolution, end_resolution],
@@ -440,6 +462,8 @@ pub(super) struct Coding {
     pub(super) layers: u16,
     /// Whether the first three components are transformed together (T.800 Annex G).
     pub(super) transformed: bool,
+    /// Where the byte is that says so.
+    pub(super) transformed_at: usize,
     pub(super) style: Style,
 }
 
@@ -469,32 +493,183 @@ impl Coding {
             order,
             layers,
             transformed: transformation == 1,
+            transformed_at: at + 4,
             style: Style::read(segment, flags & 1 != 0)?,
         })
     }
 }
 
+/// The size of the quantization steps of a component, by subband: a segment QCD or QCC (T.800 §A.6.4,
+/// §A.6.5). The steps stay in the codestream, which can have far more of them than there are subbands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Quantization<'c> {
+    marker: u8,
+    /// Where the marker of the segment is.
+    offset: usize,
+    pub(super) guard_bits: u8,
+    steps: Steps<'c>,
+}
+
+/// The steps as the segment has them (T.800 Table A.28).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Steps<'c> {
+    /// No quantization: only the exponents, in the high five bits (T.800 Table A.29).
+    Exponents(&'c [u8]),
+    /// The step of the lowest subband only, from which the others follow, if it is there.
+    Derived(Option<[u8; 2]>),
+    /// That of each subband.
+    Stated(&'c [[u8; 2]]),
+}
+
+/// The step of a subband: its exponent, and its mantissa in parts of 2048 above 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Step {
+    pub(super) exponent: i32,
+    pub(super) mantissa: u16,
+}
+
+impl Step {
+    fn of(bytes: [u8; 2]) -> Self {
+        let step = u16::from_be_bytes(bytes);
+        Self {
+            exponent: (step >> 11).into(),
+            mantissa: step & 0x7FF,
+        }
+    }
+}
+
+impl<'c> Quantization<'c> {
+    fn read(segment: &mut Segment<'c>) -> Result<Self, Jpeg2000Error> {
+        let style = segment.u8()?;
+        let bytes = segment.rest;
+        let (pairs, odd) = bytes.as_chunks::<2>();
+        let steps = match style & 0x1F {
+            0 => Steps::Exponents(bytes),
+            1 | 2 if !odd.is_empty() => return Err(segment.wrong_length()),
+            1 => Steps::Derived(pairs.first().copied()),
+            2 => Steps::Stated(pairs),
+            _ => {
+                return Err(Jpeg2000Error::Extension {
+                    offset: count(segment.offset),
+                });
+            }
+        };
+        Ok(Self {
+            marker: segment.marker,
+            offset: segment.offset,
+            guard_bits: style >> 5,
+            steps,
+        })
+    }
+
+    /// The step of the subband of this number, in the order of T.800 §F.3.1: 0 is the lowest one, and
+    /// three follow for each decomposition level. An error if the segment has none for it.
+    pub(super) fn step(&self, subband: usize) -> Result<Step, Jpeg2000Error> {
+        let step = match self.steps {
+            Steps::Exponents(exponents) => exponents.get(subband).map(|exponent| Step {
+                exponent: (exponent >> 3).into(),
+                mantissa: 0,
+            }),
+            Steps::Derived(first) => first.map(Step::of).map(|first| {
+                // By the decomposition level (T.800 Equation E-5).
+                let above = i32::try_from(subband.saturating_sub(1) / 3).unwrap_or(i32::MAX);
+                Step {
+                    exponent: first.exponent - above,
+                    ..first
+                }
+            }),
+            Steps::Stated(steps) => steps.get(subband).copied().map(Step::of),
+        };
+        step.ok_or(Jpeg2000Error::SegmentLength {
+            marker: self.marker,
+            offset: count(self.offset),
+        })
+    }
+}
+
+/// What segments of a header say for one component each, by its number once they are
+/// [sorted](Self::sort).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ByComponent<T> {
+    /// With where the marker of the segment is.
+    list: Vec<(u16, usize, T)>,
+}
+
+impl<T> Default for ByComponent<T> {
+    fn default() -> Self {
+        Self { list: Vec::new() }
+    }
+}
+
+impl<T> ByComponent<T> {
+    pub(super) const fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
+    pub(super) fn get(&self, component: u16) -> Option<&T> {
+        let at = self
+            .list
+            .binary_search_by_key(&component, |(component, ..)| *component);
+        self.list.get(at.ok()?).map(|(.., of)| of)
+    }
+
+    pub(super) fn values(&self) -> impl Iterator<Item = &T> {
+        self.list.iter().map(|(.., of)| of)
+    }
+
+    /// Adds what `segment` says, which is one of an image of so many components.
+    fn push(
+        &mut self,
+        of: (u16, usize, T),
+        segment: &Segment<'_>,
+        components: usize,
+        budget: &mut Budget,
+    ) -> Result<(), CodecError> {
+        if self.list.len() >= components {
+            // One of them has two, now at the latest. So the list never has more than one for each.
+            self.sort(segment.marker)?;
+            return Err(segment.unexpected().into());
+        }
+        budget.push(&mut self.list, of)
+    }
+
+    /// Sorts them after the last one. An error if a component has two, which are segments of `marker`.
+    fn sort(&mut self, marker: u8) -> Result<(), Jpeg2000Error> {
+        self.list
+            .sort_unstable_by_key(|(component, offset, _)| (*component, *offset));
+        let second = self.list.windows(2).filter_map(|two| match two {
+            [(one, ..), (other, offset, _)] if one == other => Some(*offset),
+            _ => None,
+        });
+        match second.min() {
+            Some(offset) => Err(unexpected(marker, offset)),
+            None => Ok(()),
+        }
+    }
+}
+
 /// What a header, main or of a tile-part, says of how the samples are coded.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct Parameters {
+pub(super) struct Parameters<'c> {
     pub(super) coding: Option<Coding>,
     /// The segments COC, by component (T.800 §A.6.2).
-    pub(super) components: BTreeMap<u16, Style>,
-    /// Whether there is a segment QCD, and the components with one QCC.
-    quantized: bool,
-    quantized_components: BTreeSet<u16>,
+    pub(super) components: ByComponent<Style>,
+    /// The segment QCD, and those QCC, by component.
+    pub(super) quantization: Option<Quantization<'c>>,
+    pub(super) quantized_components: ByComponent<Quantization<'c>>,
     /// The entries of the segment POC, if there is one: the order of all packets then, in place of that
     /// in COD.
     pub(super) progressions: Vec<Progression>,
 }
 
-impl Parameters {
+impl<'c> Parameters<'c> {
     /// Reads `segment` if decoding needs it, and says whether `openjp2` is to get it as it is.
     fn read(
         &mut self,
-        segment: &mut Segment<'_>,
+        segment: &mut Segment<'c>,
         components: usize,
-    ) -> Result<bool, Jpeg2000Error> {
+        budget: &mut Budget,
+    ) -> Result<bool, CodecError> {
         let offset = count(segment.offset);
         let late = Jpeg2000Error::LateDefault {
             marker: segment.marker,
@@ -503,11 +678,10 @@ impl Parameters {
         match segment.marker {
             marker::COD => {
                 if self.coding.is_some() {
-                    return Err(segment.unexpected());
+                    return Err(segment.unexpected().into());
                 }
-                // `openjp2` has the last one count, and not the one for the component.
                 if !self.components.is_empty() {
-                    return Err(late);
+                    return Err(late.into());
                 }
                 self.coding = Some(Coding::read(segment, components)?);
                 segment.end()?;
@@ -517,30 +691,37 @@ impl Parameters {
                 let at = segment.at;
                 let flags = segment.u8()?;
                 if flags > 1 {
-                    return Err(invalid("Scoc", flags, at));
+                    return Err(invalid("Scoc", flags, at).into());
                 }
                 let style = Style::read(segment, flags == 1)?;
                 segment.end()?;
-                if self.components.insert(component, style).is_some() {
-                    return Err(segment.unexpected());
-                }
+                let own = &mut self.components;
+                own.push(
+                    (component, segment.offset, style),
+                    segment,
+                    components,
+                    budget,
+                )?;
             }
             marker::QCD => {
-                if self.quantized {
-                    return Err(segment.unexpected());
+                if self.quantization.is_some() {
+                    return Err(segment.unexpected().into());
                 }
                 if !self.quantized_components.is_empty() {
-                    return Err(late);
+                    return Err(late.into());
                 }
-                self.quantized = true;
-                quantization(segment)?;
+                self.quantization = Some(Quantization::read(segment)?);
             }
             marker::QCC => {
                 let component = segment.component(components)?;
-                quantization(segment)?;
-                if !self.quantized_components.insert(component) {
-                    return Err(segment.unexpected());
-                }
+                let quantization = Quantization::read(segment)?;
+                let own = &mut self.quantized_components;
+                own.push(
+                    (component, segment.offset, quantization),
+                    segment,
+                    components,
+                    budget,
+                )?;
             }
             marker::RGN => {
                 let component = segment.component(components)?;
@@ -548,48 +729,43 @@ impl Parameters {
                 segment.end()?;
                 // The implicit region of interest; T.801 has others.
                 if style != 0 {
-                    return Err(Jpeg2000Error::Extension { offset });
+                    return Err(Jpeg2000Error::Extension { offset }.into());
                 }
-                // `openjp2` shifts back some coefficients outside of a region, and does not undo it right
-                // with every code-block style or shift. A shift by nothing is no region.
+                // A shift by nothing is no region.
                 if shift > 0 {
-                    return Err(Jpeg2000Error::Region { component, offset });
+                    return Err(Jpeg2000Error::Region { component, offset }.into());
                 }
             }
             marker::POC => {
                 if !self.progressions.is_empty() {
-                    return Err(segment.unexpected());
+                    return Err(segment.unexpected().into());
                 }
-                self.progressions = Progression::read_all(segment, components)?;
+                self.progressions = Progression::read_all(segment, components, budget)?;
                 // It is written again, as `openjp2` has that of a tile come after that of the main
                 // header and not in its place.
                 return Ok(false);
             }
-            marker::PPM | marker::PPT => return Err(Jpeg2000Error::PackedHeaders { offset }),
+            marker::PPM | marker::PPT => return Err(Jpeg2000Error::PackedHeaders { offset }.into()),
             marker::CAP => {
                 /// The bit for Part 15, High-Throughput JPEG 2000: the 15th from the highest.
                 const HIGH_THROUGHPUT: u32 = 1 << (32 - 15);
                 if segment.u32()? & HIGH_THROUGHPUT != 0 {
-                    return Err(Jpeg2000Error::HighThroughput { offset });
+                    return Err(Jpeg2000Error::HighThroughput { offset }.into());
                 }
                 return Ok(false);
             }
             // Those of T.801 that change how samples are coded.
-            0x70..=0x7F => return Err(Jpeg2000Error::Extension { offset }),
+            0x70..=0x7F => return Err(Jpeg2000Error::Extension { offset }.into()),
             _ => return Ok(false),
         }
         Ok(true)
     }
-}
 
-/// Checks that the quantization style in a segment QCD or QCC is one of T.800 Table A.28.
-fn quantization(segment: &mut Segment<'_>) -> Result<(), Jpeg2000Error> {
-    if segment.u8()? & 0x1F > 2 {
-        return Err(Jpeg2000Error::Extension {
-            offset: count(segment.offset),
-        });
+    /// Is called after the last segment.
+    fn finish(&mut self) -> Result<(), Jpeg2000Error> {
+        self.components.sort(marker::COC)?;
+        self.quantized_components.sort(marker::QCC)
     }
-    Ok(())
 }
 
 /// Whether the marker is one of those without a segment that T.800 Table A.1 reserves, which mean
@@ -608,10 +784,11 @@ const fn delimits(marker: u8) -> bool {
 
 /// The main header.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct MainHeader {
+pub(super) struct MainHeader<'c> {
     pub(super) size: Size,
     pub(super) coding: Coding,
-    pub(super) parameters: Parameters,
+    pub(super) quantization: Quantization<'c>,
+    pub(super) parameters: Parameters<'c>,
     /// The segments that decoding needs, SIZ first, and without POC.
     pub(super) segments: Vec<Range<usize>>,
     /// The codestream, and where its first tile-part starts.
@@ -619,25 +796,29 @@ pub(super) struct MainHeader {
     tile_parts_at: usize,
 }
 
-impl MainHeader {
+impl<'c> MainHeader<'c> {
     /// The main header of the codestream at `codestream` in `bytes`.
-    pub(super) fn read(bytes: &[u8], codestream: Range<usize>) -> Result<Self, Jpeg2000Error> {
+    pub(super) fn read(
+        bytes: &'c [u8],
+        codestream: Range<usize>,
+        budget: &mut Budget,
+    ) -> Result<Self, CodecError> {
         let mut markers = Markers {
             bytes: bytes.get(..codestream.end).unwrap_or_default(),
             at: codestream.start,
             len: bytes.len(),
         };
         if markers.peek()? != marker::SOC {
-            return Err(Jpeg2000Error::NoStart);
+            return Err(Jpeg2000Error::NoStart.into());
         }
         markers.at += 2;
         // SIZ comes first (T.800 §A.5.1).
         let at = markers.at;
         let first = markers.peek()?;
         if first != marker::SIZ {
-            return Err(unexpected(first, at));
+            return Err(unexpected(first, at).into());
         }
-        let size = Size::read(&mut markers.segment(first)?)?;
+        let size = Size::read(&mut markers.segment(first)?, budget)?;
         let mut segments = Vec::new();
         segments.push(at..markers.at);
         let mut parameters = Parameters::default();
@@ -652,19 +833,18 @@ impl MainHeader {
                 continue;
             }
             if delimits(marker) || marker == marker::SOD {
-                return Err(unexpected(marker, at));
+                return Err(unexpected(marker, at).into());
             }
             let mut segment = markers.segment(marker)?;
-            if parameters.read(&mut segment, size.components.len())? {
+            if parameters.read(&mut segment, size.components.len(), budget)? {
                 segments.push(at..markers.at);
             }
         }
+        parameters.finish()?;
         let missing = |marker| Jpeg2000Error::MissingSegment { marker };
-        if !parameters.quantized {
-            return Err(missing(marker::QCD));
-        }
         Ok(Self {
             size,
+            quantization: parameters.quantization.ok_or(missing(marker::QCD))?,
             coding: (parameters.coding.clone()).ok_or(missing(marker::COD))?,
             parameters,
             segments,
@@ -674,10 +854,11 @@ impl MainHeader {
     }
 
     /// The headers of all tile-parts, and what follows them.
-    ///
-    /// Up to about four times as many bytes as `bytes` has are allocated, and 1 MiB more: a tile-part
-    /// takes 14 bytes of the codestream at least.
-    pub(super) fn tile_parts(&self, bytes: &[u8]) -> Result<TileParts, Jpeg2000Error> {
+    pub(super) fn tile_parts(
+        &self,
+        bytes: &'c [u8],
+        budget: &mut Budget,
+    ) -> Result<TileParts<'c>, CodecError> {
         let mut markers = Markers {
             bytes: bytes.get(..self.codestream.end).unwrap_or_default(),
             at: self.tile_parts_at,
@@ -685,7 +866,7 @@ impl MainHeader {
         };
         let tiles = self.size.tiles();
         let mut found = TileParts {
-            tiles: (0..tiles).map(|_| Tile::default()).collect(),
+            tiles: budget.list(tiles as usize, Tile::default())?,
             parts: Vec::new(),
             segments: Vec::new(),
             has_end: false,
@@ -695,7 +876,7 @@ impl MainHeader {
             let next = markers.bytes.get(markers.at..).unwrap_or_default();
             match next {
                 [0xFF, marker::SOT, ..] => {
-                    found.read(&mut markers, self.size.components.len())?;
+                    found.read(&mut markers, self.size.components.len(), budget)?;
                 }
                 [0xFF, marker::EOC, rest @ ..] => {
                     found.has_end = true;
@@ -710,7 +891,7 @@ impl MainHeader {
         }
         // Whether a tile has all of its data its packets show, not the number of tile-parts it states.
         match (0..).zip(&found.tiles).find(|(_, tile)| tile.parts == 0) {
-            Some((tile, _)) => Err(Jpeg2000Error::MissingTile { tile, tiles }),
+            Some((tile, _)) => Err(Jpeg2000Error::MissingTile { tile, tiles }.into()),
             None => Ok(found),
         }
     }
@@ -718,8 +899,8 @@ impl MainHeader {
 
 /// All tile-parts of a codestream, of which there is one at least for each tile.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct TileParts {
-    pub(super) tiles: Vec<Tile>,
+pub(super) struct TileParts<'c> {
+    pub(super) tiles: Vec<Tile<'c>>,
     /// As they are in the codestream.
     pub(super) parts: Vec<TilePart>,
     /// The segments of their headers that decoding needs, without POC.
@@ -731,7 +912,7 @@ pub(super) struct TileParts {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct Tile {
+pub(super) struct Tile<'c> {
     /// The number of its tile-parts.
     pub(super) parts: u16,
     /// The least and the greatest number of them that a tile-part states, if one does.
@@ -739,10 +920,10 @@ pub(super) struct Tile {
     /// The bytes of its data.
     pub(super) len: usize,
     /// What the header of its first tile-part says, if that is anything, with the progressions of all.
-    pub(super) parameters: Option<Box<Parameters>>,
+    pub(super) parameters: Option<Box<Parameters<'c>>>,
 }
 
-impl Tile {
+impl Tile<'_> {
     /// Whether a tile-part states another number of them than there is.
     pub(super) fn miscounted(&self) -> bool {
         self.stated.is_some_and(|(least, most)| {
@@ -759,9 +940,14 @@ pub(super) struct TilePart {
     pub(super) data: Range<usize>,
 }
 
-impl TileParts {
+impl<'c> TileParts<'c> {
     /// Reads the tile-part that comes next, and goes past it (T.800 §A.4.2).
-    fn read(&mut self, markers: &mut Markers<'_>, components: usize) -> Result<(), Jpeg2000Error> {
+    fn read(
+        &mut self,
+        markers: &mut Markers<'c>,
+        components: usize,
+        budget: &mut Budget,
+    ) -> Result<(), CodecError> {
         let start = markers.at;
         let mut segment = markers.segment(marker::SOT)?;
         let at = segment.at;
@@ -773,7 +959,7 @@ impl TileParts {
         let of = self.tiles.get_mut(usize::from(number));
         let tile = of.ok_or_else(|| invalid("Isot", number, at))?;
         if u16::from(index) != tile.parts {
-            return Err(invalid("TPsot", index, at + 6));
+            return Err(invalid("TPsot", index, at + 6).into());
         }
         tile.parts += 1;
         if stated > 0 {
@@ -790,7 +976,7 @@ impl TileParts {
                     .filter(|end| *end <= markers.bytes.len())
                     .ok_or_else(|| markers.truncated())?;
                 if end - start < SOT_LEN + SOD_LEN {
-                    return Err(invalid("Psot", length, at + 2));
+                    return Err(invalid("Psot", length, at + 2).into());
                 }
                 Some(end)
             }
@@ -813,13 +999,13 @@ impl TileParts {
                 continue;
             }
             if delimits(marker) || marker == marker::SOT {
-                return Err(unexpected(marker, at));
+                return Err(unexpected(marker, at).into());
             }
             let mut segment = header.segment(marker)?;
-            if parameters.read(&mut segment, components)? {
+            if parameters.read(&mut segment, components, budget)? {
                 // Only the order of the packets can change after the first one.
                 if index > 0 {
-                    return Err(unexpected(marker, at));
+                    return Err(unexpected(marker, at).into());
                 }
                 self.segments.push(at..header.at);
             }
@@ -830,16 +1016,19 @@ impl TileParts {
                 && index > 0
                 && of_first.is_none_or(|first| first.progressions.is_empty())
             {
-                return Err(unexpected(marker, at));
+                return Err(unexpected(marker, at).into());
             }
         }
-        if self.segments.len() > first_segment || !parameters.progressions.is_empty() {
-            let whole = tile.parameters.get_or_insert_default();
-            if index == 0 {
-                **whole = parameters;
-            } else {
-                whole.progressions.extend(parameters.progressions);
+        parameters.finish()?;
+        if let Some(whole) = &mut tile.parameters {
+            // Only their order was read, as `index` is above 0.
+            for progression in &parameters.progressions {
+                budget.push(&mut whole.progressions, *progression)?;
             }
+            budget.free(parameters.progressions);
+        } else if parameters != Parameters::default() {
+            budget.take_bytes(count(size_of::<Parameters<'_>>()))?;
+            tile.parameters = Some(Box::new(parameters));
         }
         let data = header.at + SOD_LEN;
         let end = end.unwrap_or_else(|| {
@@ -849,11 +1038,12 @@ impl TileParts {
             last.map_or(markers.bytes.len(), |last| data + last)
         });
         tile.len += end - data;
-        self.parts.push(TilePart {
+        let part = TilePart {
             tile: number,
             segments: first_segment..self.segments.len(),
             data: data..end,
-        });
+        };
+        budget.push(&mut self.parts, part)?;
         markers.at = end;
         Ok(())
     }

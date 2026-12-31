@@ -112,6 +112,25 @@ pub enum Jpeg2000Error {
         message: String,
     },
 
+    /// The coded data are not as an encoder can have made them: a packet header states what cannot be, or a
+    /// code block has a wrong segmentation symbol, by which some encoders make damage show (T.800 §D.5).
+    /// So the samples would be wrong. In
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    #[error(
+        "the coded data of the tile {tile}, component {component}, resolution level {resolution}, are \
+         damaged: {damage}"
+    )]
+    DamagedData {
+        /// The tile, counted from 0.
+        tile: u32,
+        /// The component, counted from 0.
+        component: u16,
+        /// The resolution level, 0 for the lowest one.
+        resolution: u8,
+        /// What cannot be.
+        damage: &'static str,
+    },
+
     /// The codestream is one of High-Throughput JPEG 2000 (T.814): in
     /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
     #[error("the codestream is High-Throughput JPEG 2000, by the segment at byte {offset}")]

@@ -88,7 +88,7 @@ pub(super) fn check(steps: u64, limit: u64) -> Result<(), Jpeg2000Error> {
 }
 
 /// The steps for the lists of all progressions. An error if a tile has more of these than can be read.
-pub(super) fn of_lists(header: &MainHeader, tiles: &[Tile]) -> Result<u64, Jpeg2000Error> {
+pub(super) fn of_lists(header: &MainHeader<'_>, tiles: &[Tile<'_>]) -> Result<u64, Jpeg2000Error> {
     let mut steps = 0_u64;
     for (number, tile) in (0..).zip(tiles) {
         let levels: u64 = (0..header.size.components.len())
@@ -102,8 +102,8 @@ pub(super) fn of_lists(header: &MainHeader, tiles: &[Tile]) -> Result<u64, Jpeg2
 
 /// The steps for the packets of `tile`, beyond those that its data are read in.
 pub(super) fn of_packets(
-    header: &MainHeader,
-    tile: &Tile,
+    header: &MainHeader<'_>,
+    tile: &Tile<'_>,
     cut: &Cut,
 ) -> Result<u64, Jpeg2000Error> {
     let looks = u64::from(cut.layers).min(LAYERS_WITHOUT_DATA);
@@ -155,9 +155,9 @@ fn of_progression(progression: &Progression, cut: &Cut) -> u64 {
 /// The progressions that the headers state for `tile`: its own, or else those of the main header (T.800
 /// §A.6.6). None if the order is that of the segment COD.
 fn stated<'h>(
-    header: &'h MainHeader,
+    header: &'h MainHeader<'_>,
     number: u32,
-    tile: &'h Tile,
+    tile: &'h Tile<'_>,
 ) -> Result<&'h [Progression], Jpeg2000Error> {
     let own = tile.parameters.as_ref().map(|own| &own.progressions);
     let stated = own
@@ -172,9 +172,9 @@ fn stated<'h>(
 /// These progressions with the bounds that `tile` has, for `openjp2`, which goes over everything up to
 /// those that are stated. One with nothing of the tile is left out.
 pub(super) fn changes(
-    header: &MainHeader,
+    header: &MainHeader<'_>,
     number: u32,
-    tile: &Tile,
+    tile: &Tile<'_>,
     resolutions: u8,
 ) -> Result<Vec<Progression>, Jpeg2000Error> {
     let components = u16::try_from(header.size.components.len()).unwrap_or(u16::MAX);

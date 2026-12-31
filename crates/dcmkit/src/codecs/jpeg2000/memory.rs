@@ -82,7 +82,7 @@ const SEGMENT_BITS: u64 = 3;
 ///
 /// It looks at each resolution level of each component of each tile, and there is a byte of the
 /// codestream for each of these components or an error before.
-pub(super) fn needs(header: &MainHeader, tiles: &[Tile]) -> Result<Needs, Jpeg2000Error> {
+pub(super) fn needs(header: &MainHeader<'_>, tiles: &[Tile<'_>]) -> Result<Needs, Jpeg2000Error> {
     let size = &header.size;
     let components = count(size.components.len());
     let data: u64 = tiles.iter().map(|tile| count(tile.len)).sum();
@@ -115,7 +115,7 @@ pub(super) fn needs(header: &MainHeader, tiles: &[Tile]) -> Result<Needs, Jpeg20
                 cut.most_precincts = cut.most_precincts.max(precincts);
                 cut.blocks = cut.blocks.saturating_add(blocks);
                 // On the reference grid, a precinct is larger the lower its level is.
-                let precinct = style.precincts[usize::from(resolution)];
+                let precinct = style.precinct(resolution);
                 let precinct = precinct.map(|exponent| exponent + style.levels - resolution);
                 cut.finest = [0, 1].map(|side| cut.finest[side].min(precinct[side]));
             }
@@ -194,8 +194,8 @@ struct Packets {
 
 impl Packets {
     fn of(
-        header: &MainHeader,
-        tiles: &[Tile],
+        header: &MainHeader<'_>,
+        tiles: &[Tile<'_>],
         areas: &[Area],
         cuts: &[Cut],
     ) -> Result<Self, Jpeg2000Error> {
@@ -260,17 +260,21 @@ fn product<const N: usize>(factors: [u64; N]) -> u64 {
 
 /// How the component is coded in `tile`: by what its own header says before the main one, and of either
 /// by what is for the component before what is for all (T.800 §A.6.1, §A.6.2).
-pub(super) fn style<'h>(header: &'h MainHeader, tile: &'h Tile, component: usize) -> &'h Style {
+pub(super) fn style<'h>(
+    header: &'h MainHeader<'_>,
+    tile: &'h Tile<'_>,
+    component: usize,
+) -> &'h Style {
     let component = u16::try_from(component).unwrap_or(u16::MAX);
     let own = tile.parameters.as_deref();
-    own.and_then(|own| own.components.get(&component))
+    own.and_then(|own| own.components.get(component))
         .or_else(|| Some(&own?.coding.as_ref()?.style))
-        .or_else(|| header.parameters.components.get(&component))
+        .or_else(|| header.parameters.components.get(component))
         .unwrap_or(&header.coding.style)
 }
 
 /// The number of layers in `tile`.
-pub(super) fn layers(header: &MainHeader, tile: &Tile) -> u16 {
+pub(super) fn layers(header: &MainHeader<'_>, tile: &Tile<'_>) -> u16 {
     let own = tile.parameters.as_ref();
     let own = own.and_then(|own| own.coding.as_ref());
     own.unwrap_or(&header.coding).layers
@@ -381,7 +385,7 @@ impl Level {
     fn add(&mut self, tile: &Area, style: &Style, resolution: u8) -> (u64, u64) {
         self.is_used = true;
         let levels = style.levels - resolution;
-        let precinct = style.precincts[usize::from(resolution)];
+        let precinct = style.precinct(resolution);
         let area = tile.at(levels, [false; 2]);
         if area.is_empty() {
             return (0, 0);
