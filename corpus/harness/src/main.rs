@@ -68,8 +68,8 @@
 //!   lossless one, a difference, a refusal or, for a lossy one, an exact match stated by the file's `[decoded]` table (REQ-CODEC-0004,
 //!   REQ-CODEC-0005; see `pixel_parity`); without the peers it says so and is skipped, but fails
 //!   where `CI` is set.
-//!   `--dciodvfy` also compares the value-format and enumerated-value findings of the validator
-//!   with those of dicom3tools' dciodvfy (`$DCIODVFY`, else `dciodvfy` on the PATH; skipped with
+//!   `--dciodvfy` also compares the value-format, enumerated-value, VR, VM, length and Pixel Data
+//!   findings of the validator with those of dicom3tools' dciodvfy (`$DCIODVFY`, else `dciodvfy` on the PATH; skipped with
 //!   a message where it does not start), element by element, every disagreement explained by an
 //!   exemption or failing the file (see `dciodvfy`).
 //!

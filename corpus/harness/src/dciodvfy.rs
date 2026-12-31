@@ -1,12 +1,43 @@
-//! Parity of the value-format and enumerated-value findings with dciodvfy (#291), the validator
-//! of David Clunie's dicom3tools (`--dciodvfy`).
+//! Parity of the value-format, enumerated-value and VR/VM findings with dciodvfy (#291, #974),
+//! the validator of David Clunie's dicom3tools (`--dciodvfy`).
 //!
 //! Every file the recovering read takes, read as `validate` reads it, is validated in process and
-//! given to `dciodvfy -new`. Two kinds of finding are compared, element by element:
+//! given to `dciodvfy -new`. These kinds of finding are compared, element by element:
 //! - value formats: our V0301–V0304 of severity warning or error (V0305, information, is not)
 //!   against dciodvfy's `Value invalid for this VR` and `Value dubious for this VR`;
 //! - Enumerated Values and Defined Terms: our V0401 to V0404 against its `Unrecognized
-//!   enumerated value` and `Unrecognized defined term`.
+//!   enumerated value` and `Unrecognized defined term`;
+//! - VRs: our V0201, and V0205 where it is about the VR, against its `Explicit value
+//!   representation doesn't match data dictionary`;
+//! - value multiplicities: our V0202, and V0205 where it is about the VM, against its `Bad
+//!   attribute Value Multiplicity = … Required by Dictionary`;
+//! - value lengths: our V0203 against its `Value length does not match value representation`;
+//! - the VR of Pixel Data: our V0208 on Pixel Data (7FE0,0010) against its `Value Representation
+//!   for encapsulated compressed PixelData is not Other Byte` and `Invalid Value Representation -
+//!   VR = OB, … Bits Allocated = 16 exceeds 8`;
+//! - the form of Pixel Data: our V0210 on Pixel Data against its `Specification of fixed value
+//!   length for PixelData element in top level Dataset is illegal in encapsulated transfer
+//!   syntax`, which it also prints for a value of length zero.
+//!
+//! Of the rules V0201 to V0210, each was tried on the corpus and on files made for the purpose
+//! (what dciodvfy prints is the only thing known of it):
+//! - V0201, V0202, V0203, V0205: compared. dciodvfy checks the VM of an attribute only as part of
+//!   a module of the IOD (the lines say `Module=`) and prints `Attribute is not present in
+//!   standard DICOM IOD` for any other (or checks none where it finds no IOD), so a V0202 of ours
+//!   on an attribute outside the IOD's modules is a disagreement that no corpus file shows and no
+//!   exemption covers: it fails the file until it is judged (PS3.6 gives the VM of every data
+//!   element, PS3.5 §6.4, so the finding is ours to keep, and an exemption would belong then).
+//! - V0208: compared on Pixel Data only. It prints the VR of Waveform Data (5400,1010) only for
+//!   OB where Waveform Bits Allocated is above 8, not for OW where it is 8; and none of the VRs
+//!   that Pixel Representation selects (Pixel Padding Value, Range Limit, the LUT Descriptor and
+//!   the others the rule lists), which it takes as "US or SS" either way.
+//! - V0210: compared on Pixel Data only; it prints nothing of Float Pixel Data and Double Float
+//!   Pixel Data in an encapsulated transfer syntax.
+//! - V0204 (information, and dciodvfy has no message for a known tag encoded as UN), V0206 and
+//!   V0207 (the Private Data Element Characteristics Sequence: it reads (0008,0300) as any
+//!   sequence, with no check of its definitions or of the item counts of the private sequences
+//!   they describe) and V0209 (needs a private dictionary the caller gives, which the harness does
+//!   not): not compared.
 //!
 //! A finding is keyed by its kind and the path of the element it is about: tags and item indices
 //! from zero, an element of group 0002 at the top level being one of the File Meta Information.
@@ -63,7 +94,7 @@ pub fn program() -> Option<String> {
     }
 }
 
-/// Which kind of finding: a value format or an enumerated value.
+/// Which kind of finding: a value format, an enumerated value, or one of the V02xx rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     /// Our V0301–V0304; dciodvfy's `Value invalid for this VR` and `Value dubious for this VR`.
@@ -71,6 +102,21 @@ pub enum Kind {
     /// Our V0401–V0404; dciodvfy's `Unrecognized enumerated value` and `Unrecognized defined
     /// term`.
     Enumerated,
+    /// Our V0201 and the VR half of V0205; dciodvfy's `Explicit value representation doesn't
+    /// match data dictionary`.
+    Vr,
+    /// Our V0202 and the VM half of V0205; dciodvfy's `Bad attribute Value Multiplicity = …
+    /// Required by Dictionary`.
+    Multiplicity,
+    /// Our V0203; dciodvfy's `Value length does not match value representation`.
+    Length,
+    /// Our V0208 on Pixel Data; dciodvfy's `Value Representation for encapsulated compressed
+    /// PixelData is not Other Byte` and `Invalid Value Representation - VR = OB, … Bits
+    /// Allocated = 16 exceeds 8`.
+    PixelDataVr,
+    /// Our V0210 on Pixel Data; dciodvfy's `Specification of fixed value length for PixelData
+    /// element in top level Dataset is illegal in encapsulated transfer syntax`.
+    PixelDataForm,
 }
 
 impl Kind {
@@ -78,6 +124,11 @@ impl Kind {
         match self {
             Kind::Value => "value format",
             Kind::Enumerated => "enumerated value",
+            Kind::Vr => "VR",
+            Kind::Multiplicity => "value multiplicity",
+            Kind::Length => "value length",
+            Kind::PixelDataVr => "Pixel Data VR",
+            Kind::PixelDataForm => "Pixel Data form",
         }
     }
 }
@@ -186,6 +237,20 @@ impl Line {
             || message.starts_with("Unrecognized defined term")
         {
             Some(Kind::Enumerated)
+        } else if message.starts_with("Explicit value representation doesn't match data dictionary")
+        {
+            Some(Kind::Vr)
+        } else if message.starts_with("Bad attribute Value Multiplicity =") {
+            Some(Kind::Multiplicity)
+        } else if message.starts_with("Value length does not match value representation") {
+            Some(Kind::Length)
+        } else if message
+            .starts_with("Value Representation for encapsulated compressed PixelData is not")
+            || message.starts_with("Invalid Value Representation - VR = O")
+        {
+            Some(Kind::PixelDataVr)
+        } else if message.starts_with("Specification of fixed value length for PixelData element") {
+            Some(Kind::PixelDataForm)
         } else {
             None
         }
@@ -636,7 +701,7 @@ pub const DCIODVFY_CRASHED: Exemption = Exemption {
 };
 
 /// The exemptions, in the order they are tried.
-pub const EXEMPTIONS: [&Exemption; 30] = [
+pub const EXEMPTIONS: [&Exemption; 35] = [
     &DCIODVFY_CRASHED,
     // Not seen by dciodvfy.
     &Exemption {
@@ -953,6 +1018,103 @@ pub const EXEMPTIONS: [&Exemption; 30] = [
                 )
         },
     },
+    // The VRs, value multiplicities and Pixel Data of the V02xx rules.
+    &Exemption {
+        name: "Private Creator encoded as UN",
+        issue: None,
+        reason: "dciodvfy reads a Private Creator (gggg,0010-00FF) as LO whatever VR it is \
+                 encoded with and reports a VR other than LO for some (CS, say) but not for UN; \
+                 PS3.5 §6.2.2 says \"The UN VR shall not be used for Private Creator \
+                 Data Elements\"",
+        excuses: Excuses::Ours,
+        test: |context, disagreement| {
+            disagreement.kind == Kind::Vr
+                && disagreement.ours.is_some_and(|finding| {
+                    finding.rule == Rule::VrMismatch
+                        && finding.element_in(context.file).is_some_and(|element| {
+                            element.vr == Vr::Un && element.tag.is_private_creator()
+                        })
+                })
+        },
+    },
+    &Exemption {
+        name: "private element VR from dciodvfy's table",
+        issue: None,
+        reason: "dciodvfy holds a private element (not its creator) to the VR of its own table of \
+                 private attributes, of the creator it names; PS3.5 §7.8.1 leaves private data \
+                 elements to the implementer that reserved their block, so the VR is theirs and \
+                 the standard gives none. We check one only against a private dictionary the \
+                 caller gives (V0209) or the data set's own (0008,0300) (V0201), and the harness \
+                 gives none; an element we do report (either rule) is not excused, and a test of \
+                 that condition is not made: the harness has no dictionary to give",
+        excuses: Excuses::Theirs,
+        test: |context, disagreement| {
+            disagreement.kind == Kind::Vr
+                && disagreement
+                    .leaf()
+                    .is_some_and(|tag| is_private_element(tag) && !tag.is_private_creator())
+                // Where a definition of the data set's own (0008,0300) gives the VR, we report
+                // the mismatch (V0201, then both sides have it) or are given a dictionary (V0209).
+                && !context.reports(Rule::PrivateDictionaryMismatch, disagreement.path)
+                && !context.reports(Rule::VrMismatch, disagreement.path)
+        },
+    },
+    &Exemption {
+        name: "values counted under the wrong VR",
+        issue: None,
+        reason: "an element encoded with a VR other than its dictionary's, such as a Palette Color \
+                 Lookup Table Data (OW, VM 1) as US, has the VR fault that we report (V0201); \
+                 dciodvfy then counts the values of the VR it is encoded with against the VM of the \
+                 entry, which is the VM of another VR: PS3.5 §6.4 gives \"a Value Multiplicity of \
+                 one\" to every OW value, and counts the values of a US one by one. We count only \
+                 where the encoded VR counts as the dictionary's does",
+        excuses: Excuses::Theirs,
+        test: |context, disagreement| {
+            disagreement.kind == Kind::Multiplicity
+                && (context.reports(Rule::VrMismatch, disagreement.path)
+                    || context.reports(Rule::RetiredMismatch, disagreement.path))
+        },
+    },
+    &Exemption {
+        name: "defined-length Pixel Data read as native",
+        issue: None,
+        reason: "dciodvfy takes top-level Pixel Data of a defined length in an encapsulated \
+                 transfer syntax for native and holds its VR to the Bits Allocated; we report the \
+                 length (V0210, as it does) and the VR of the element is OB whatever the form of \
+                 the value, which PS3.5 §A.4 gives to the Pixel Data of every encapsulated \
+                 transfer syntax",
+        excuses: Excuses::Theirs,
+        test: |context, disagreement| {
+            disagreement.kind == Kind::PixelDataVr
+                && context.encapsulated()
+                && context.reports(Rule::PixelDataNotEncapsulated, disagreement.path)
+        },
+    },
+    &Exemption {
+        name: "Pixel Data VR in a private sequence",
+        issue: None,
+        reason: "our V0208 on the Pixel Data of an icon in a private sequence, the compressed icons \
+                 that GE writes into (0009,1110): OB with 16 Bits Allocated where PS3.5 §A.2 \
+                 gives OW. dciodvfy prints nothing for these two files, cause unknown. On made-up \
+                 files it reports that VR for the same shape: OB at 16 bits in an item of a \
+                 private sequence, with and without GE-like context (creator GEIIS, nested \
+                 private groups, Pixel Representation 1, a wrong group length, big endian)",
+        excuses: Excuses::Ours,
+        test: |context, disagreement| {
+            disagreement.kind == Kind::PixelDataVr
+                && disagreement.path.len() > 1
+                && disagreement
+                    .path
+                    .first()
+                    .is_some_and(|(tag, _)| is_private_element(*tag))
+                && disagreement.ours.is_some_and(|finding| {
+                    finding.rule == Rule::VrNotSelected
+                        && finding
+                            .element_in(context.file)
+                            .is_some_and(|element| element.vr == Vr::Ob)
+                })
+        },
+    },
     // Gaps of ours, each tracked.
     &Exemption {
         name: "Enhanced CT Image Type value 4 (a term table)",
@@ -1159,6 +1321,17 @@ fn kind_of(finding: &Finding) -> Option<Kind> {
     match finding.rule.number() {
         301..=304 => Some(Kind::Value),
         401..=404 => Some(Kind::Enumerated),
+        201 => Some(Kind::Vr),
+        202 => Some(Kind::Multiplicity),
+        205 if finding.message.contains("is encoded with VR") => Some(Kind::Vr),
+        205 => Some(Kind::Multiplicity),
+        203 => Some(Kind::Length),
+        208 if finding.path.steps().last().map(|step| step.tag) == Some(tags::PIXEL_DATA) => {
+            Some(Kind::PixelDataVr)
+        }
+        210 if finding.path.steps().last().map(|step| step.tag) == Some(tags::PIXEL_DATA) => {
+            Some(Kind::PixelDataForm)
+        }
         _ => None,
     }
 }
@@ -1326,7 +1499,8 @@ impl Tally {
     pub fn print(&self) {
         let excused: usize = self.excused.iter().map(|(_, count)| count).sum();
         println!(
-            "value-format and enumerated-value findings against dciodvfy: {} file(s), {} not read \
+            "value-format, enumerated-value, VR, VM, length and Pixel Data findings against dciodvfy: \
+             {} file(s), {} not read \
              by us; {} finding(s) agree, {excused} disagreement(s) excused, {} differ (in {} \
              file(s)):",
             self.files, self.not_read, self.agreed, self.differ, self.files_differing
@@ -1364,7 +1538,7 @@ impl Tally {
 #[cfg(test)]
 mod tests {
     use dcmkit::core::{Tag, Vr};
-    use dcmkit::dictionary::tags;
+    use dcmkit::dictionary::{tags, uids};
     use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
     use dcmkit::validate::validate_file;
 
@@ -1538,8 +1712,13 @@ mod tests {
         let Outcome::Compared { differences, .. } = compare(&context) else {
             panic!("compared");
         };
-        assert_eq!(differences.len(), 1, "{}", differences.len());
-        differences[0].excused.map(|e| e.name)
+        // Only dciodvfy's finding is the subject: ours, if any, are not.
+        let theirs: Vec<_> = differences
+            .iter()
+            .filter(|d| d.what.starts_with("only dciodvfy's"))
+            .collect();
+        assert_eq!(theirs.len(), 1, "{differences:?}");
+        theirs[0].excused.map(|e| e.name)
     }
 
     #[test]
@@ -1583,6 +1762,265 @@ mod tests {
             dataset.insert(DataElement::bytes(tag, vr, value.to_vec()));
         }
         DicomFile::new(FileMeta::default(), dataset)
+    }
+
+    #[test]
+    fn the_v02xx_messages_are_told_apart() {
+        // Covers: REQ-VAL-0004
+        let kind = |message: &str| {
+            Line::parse(&format!("Error - </Rows(0028,0010)> - {message}")).and_then(|l| l.kind())
+        };
+        assert_eq!(
+            kind(
+                "Explicit value representation doesn't match data dictionary - [UL] Dictionary [US]"
+            ),
+            Some(Kind::Vr)
+        );
+        assert_eq!(
+            kind(
+                "Bad attribute Value Multiplicity = <2> (1 Required by Dictionary) Module=<Patient>"
+            ),
+            Some(Kind::Multiplicity)
+        );
+        // The line of the module's table restates it, and is not another finding.
+        assert_eq!(
+            kind("Bad attribute Value Multiplicity for Type 1 Required - Module=<Patient>"),
+            None
+        );
+        assert_eq!(
+            kind(
+                "Value length does not match value representation <3 dec> - expected multiple of 2"
+            ),
+            Some(Kind::Length)
+        );
+        for message in [
+            "Invalid Value Representation - VR = OB, Explicit VR, Bits Allocated = 16 exceeds 8",
+            "Value Representation for encapsulated compressed PixelData is not Other Byte - [OW] - \
+             expected [OB]",
+        ] {
+            assert_eq!(kind(message), Some(Kind::PixelDataVr), "{message}");
+        }
+        assert_eq!(
+            kind("Invalid Value Representation CS (SH Required) Module=<Patient>"),
+            None
+        );
+        assert_eq!(
+            kind(
+                "Specification of fixed value length for PixelData element in top level Dataset \
+                 is illegal in encapsulated transfer syntax"
+            ),
+            Some(Kind::PixelDataForm)
+        );
+    }
+
+    #[test]
+    fn our_v02xx_findings_are_keyed_by_kind_and_a_retired_mismatch_by_its_half() {
+        // Covers: REQ-VAL-0004
+        let kinds = |file: &DicomFile<'_>| -> Vec<Kind> {
+            validate_file(file)
+                .findings
+                .iter()
+                .filter_map(super::kind_of)
+                .filter(|kind| !matches!(kind, Kind::Value | Kind::Enumerated))
+                .collect()
+        };
+        // Patient Name as LO: V0201.
+        assert_eq!(
+            kinds(&file(&[(tags::PATIENT_NAME, Vr::Lo, b"Doe ")])),
+            [Kind::Vr]
+        );
+        // A retired element (Recognition Code, SH) as LO: the VR half of V0205.
+        assert_eq!(
+            kinds(&file(&[(tags::RECOGNITION_CODE, Vr::Lo, b"x ")])),
+            [Kind::Vr]
+        );
+        // Rows of 3 bytes of US: V0203.
+        assert_eq!(
+            kinds(&file(&[(tags::ROWS, Vr::Us, b"\x02\0\0")])),
+            [Kind::Length]
+        );
+        // Image Type of one value: V0202.
+        assert_eq!(
+            kinds(&file(&[(tags::IMAGE_TYPE, Vr::Cs, b"ORIGINAL")])),
+            [Kind::Multiplicity]
+        );
+    }
+
+    /// What `theirs` (dciodvfy's output) and our findings on `file` make of the one element at
+    /// `tag`: each disagreement's text and the exemption that excuses it.
+    fn both(file: &DicomFile<'_>, theirs: &str) -> Vec<(String, Option<&'static str>)> {
+        let report = validate_file(file);
+        let output = Output::parse(theirs);
+        let context = Context {
+            file,
+            report: &report,
+            output: &output,
+            stopped: None,
+        };
+        let Outcome::Compared { differences, .. } = compare(&context) else {
+            panic!("compared");
+        };
+        differences
+            .into_iter()
+            .map(|d| (d.what, d.excused.map(|e| e.name)))
+            .collect()
+    }
+
+    #[test]
+    fn a_private_creator_as_un_and_a_private_vr_of_dciodvfys_table_are_excused() {
+        // Covers: REQ-VAL-0004
+        // PS3.5 §6.2.2: never UN for a Private Creator; dciodvfy says nothing.
+        let found = alone(&file(&[(Tag::new(0x0009, 0x0010), Vr::Un, b"GEIIS ")]));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1, Some("Private Creator encoded as UN"));
+        // As CS, dciodvfy agrees with us.
+        let as_cs = file(&[(Tag::new(0x0009, 0x0010), Vr::Cs, b"GEIIS ")]);
+        let found = both(
+            &as_cs,
+            "Warning - </(0009,0010)> - Explicit value representation doesn't match data \
+             dictionary - [CS] Dictionary [LO]\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+        // A private element dciodvfy's table gives another VR is its own; a standard one is not.
+        assert_eq!(
+            theirs_alone(
+                "Warning - </(0009,1001,\"X\")> - Explicit value representation doesn't match \
+                 data dictionary - [OB] Dictionary [SS]\n",
+                Tag::new(0x0009, 0x1001),
+                Vr::Ob,
+                b"\x01\x02",
+            ),
+            Some("private element VR from dciodvfy's table")
+        );
+        assert_eq!(
+            theirs_alone(
+                "Warning - </PatientName(0010,0010)> - Explicit value representation doesn't \
+                 match data dictionary - [LO] Dictionary [PN]\n",
+                tags::PATIENT_NAME,
+                Vr::Pn,
+                b"Doe ",
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn values_counted_under_a_wrong_vr_are_excused_where_we_report_the_vr() {
+        // Covers: REQ-VAL-0004
+        // Red Palette Color Lookup Table Data (OW, VM 1) encoded as US of two values.
+        let palette = file(&[(
+            tags::RED_PALETTE_COLOR_LOOKUP_TABLE_DATA,
+            Vr::Us,
+            b"\x01\0\x02\0",
+        )]);
+        let found = both(
+            &palette,
+            "Error - </RedPaletteColorLookupTableData(0028,1201)> - Bad attribute Value \
+             Multiplicity = <2> (1 Required by Dictionary) Module=<ImagePixelDescriptionMacro>\n",
+        );
+        // Ours: the VR (V0201), which dciodvfy does not print here; theirs: the count, excused.
+        let excused: Vec<_> = found.iter().map(|(_, e)| *e).collect();
+        assert!(
+            excused.contains(&Some("values counted under the wrong VR")),
+            "{found:?}"
+        );
+        // The same count under a VR that is right is no excuse.
+        let right = file(&[(tags::ROWS, Vr::Us, b"\x01\0\x02\0")]);
+        let found = both(
+            &right,
+            "Error - </Rows(0028,0010)> - Bad attribute Value Multiplicity = <2> (1 Required by \
+             Dictionary) Module=<ImagePixelDescriptionMacro>\n",
+        );
+        assert!(found.iter().all(|(_, e)| e.is_none()), "{found:?}");
+    }
+
+    /// A file of `dataset` in the transfer syntax `uid`.
+    fn in_syntax(uid: &str, dataset: Dataset<'static>) -> DicomFile<'static> {
+        let mut meta = Dataset::new();
+        meta.set_str(tags::TRANSFER_SYNTAX_UID, uid)
+            .expect("a UID is a valid UI value");
+        DicomFile::new(FileMeta::new(meta), dataset)
+    }
+
+    /// A data set of Bits Allocated 16 and Pixel Data of VR OB, of 8 bytes.
+    fn sixteen_bit_ob() -> Vec<DataElement<'static>> {
+        vec![
+            DataElement::bytes(tags::BITS_ALLOCATED, Vr::Us, 16u16.to_le_bytes().to_vec()),
+            DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, vec![0; 8]),
+        ]
+    }
+
+    fn dataset(elements: Vec<DataElement<'static>>) -> Dataset<'static> {
+        let mut dataset = Dataset::new();
+        for element in elements {
+            dataset.insert(element);
+        }
+        dataset
+    }
+
+    #[test]
+    fn defined_length_pixel_data_is_read_as_native_only_where_we_report_its_length() {
+        // Covers: REQ-VAL-0004
+        let theirs = "Error - </PixelData(7fe0,0010)> - Invalid Value Representation - VR = OB, \
+                      Explicit VR, Bits Allocated = 16 exceeds 8\n";
+        let excused = |uid: &str| {
+            let file = in_syntax(uid, dataset(sixteen_bit_ob()));
+            let found = both(&file, theirs);
+            found
+                .into_iter()
+                .filter(|(what, _)| what.starts_with("only dciodvfy's"))
+                .map(|(_, excused)| excused)
+                .collect::<Vec<_>>()
+        };
+        // JPEG: our V0210 is there, and the VR is OB there (PS3.5 §A.4).
+        assert_eq!(
+            excused(uids::JPEG_LOSSLESS_SV1),
+            [Some("defined-length Pixel Data read as native")]
+        );
+        // Native: we report the VR (V0208) too, an agreement; nothing is left to excuse.
+        assert!(excused(uids::EXPLICIT_VR_LITTLE_ENDIAN).is_empty());
+    }
+
+    #[test]
+    fn pixel_data_vr_is_excused_in_a_private_sequence_and_not_at_the_top_level() {
+        // Covers: REQ-VAL-0004
+        let ours = |file: &DicomFile<'_>| -> Vec<(String, Option<&'static str>)> {
+            both(file, "")
+                .into_iter()
+                .filter(|(what, _)| what.contains("Pixel Data VR"))
+                .collect()
+        };
+        // At the top level of a native file: V0208, which no exemption excuses.
+        let top = in_syntax(uids::EXPLICIT_VR_LITTLE_ENDIAN, dataset(sixteen_bit_ob()));
+        let found = ours(&top);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1, None, "{found:?}");
+        // In an item of a private sequence: excused.
+        let icon = in_syntax(
+            uids::EXPLICIT_VR_LITTLE_ENDIAN,
+            dataset(vec![
+                DataElement::bytes(Tag::new(0x0009, 0x0010), Vr::Lo, b"GEIIS ".to_vec()),
+                DataElement::sequence(Tag::new(0x0009, 0x1110), vec![dataset(sixteen_bit_ob())]),
+            ]),
+        );
+        let found = ours(&icon);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            found[0].1,
+            Some("Pixel Data VR in a private sequence"),
+            "{found:?}"
+        );
+        // In an item of the Icon Image Sequence, a standard one: not excused.
+        let standard = in_syntax(
+            uids::EXPLICIT_VR_LITTLE_ENDIAN,
+            dataset(vec![DataElement::sequence(
+                tags::ICON_IMAGE_SEQUENCE,
+                vec![dataset(sixteen_bit_ob())],
+            )]),
+        );
+        let found = ours(&standard);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1, None, "{found:?}");
     }
 
     #[test]
