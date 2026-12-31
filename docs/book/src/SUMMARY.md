@@ -4,6 +4,7 @@
 - [Reading files](reading.md)
 - [Typed values](typed-values.md)
 - [Writing and transcoding](writing.md)
+- [Images: pixel data and codecs](images.md)
 - [Writing a DICOMDIR](dicomdir.md)
 - [The DICOM JSON Model](json.md)
 - [Validation](validation.md)
