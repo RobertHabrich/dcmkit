@@ -265,10 +265,21 @@ impl<'h> Packets<'h> {
             *at += EPH.len();
         }
         // The data of the code blocks follow in the order of the header.
+        let mut of_block = *at;
         for piece in &mut self.pieces[of_packet..] {
             piece.start = *at;
             let end = at.checked_add(piece.len as usize);
             *at = end.filter(|end| *end <= data.len()).ok_or(Fault::Missing)?;
+            // The last one of a code block. What a packet has of one does not end in `FF` (T.800 §B.10.7):
+            // that is damage, or the first byte of a marker whose other one was cut off.
+            if piece.next == NONE {
+                if data[of_block..*at].last() == Some(&0xFF) {
+                    return Err(
+                        Fault::Damaged("what a packet has of a code block ends in FF").into(),
+                    );
+                }
+                of_block = *at;
+            }
         }
         Ok(())
     }

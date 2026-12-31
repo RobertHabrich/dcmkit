@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 377682aa1568157b71cf53387f71ad9ac6414912084ab9a2fdb07fd577a5679e # shrinks to a 27x9 image of two layers whose last packet has no data and ends with EPH, cut before it, open = true
+cc 7ab5277c62394401fc63b256d9f8f49ac818e401af2aaf4336bdeade8cf22ca1 # a last packet of one byte of data whose marker EPH is cut after its first byte, open = true

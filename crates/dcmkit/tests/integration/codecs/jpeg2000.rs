@@ -290,6 +290,137 @@ proptest! {
     }
 }
 
+/// `stream`, whose packets have the markers SOP and EPH, with both, one or none of them, and without the length
+/// of its last tile-part.
+pub(super) fn open(stream: &[u8], has_sop: bool, has_eph: bool) -> Vec<u8> {
+    let find = |from: usize, bytes: &[u8]| {
+        let mut rest = stream[from..].windows(bytes.len());
+        from + rest.position(|some| some == bytes).unwrap()
+    };
+    let mut at = find(0, &[0xFF, 0x90, 0, 10]);
+    let mut all = stream[..at].to_vec();
+    let mut last = at;
+    while stream[at + 1] == 0x90 {
+        let length: [u8; 4] = stream[at + 6..at + 10].try_into().unwrap();
+        let end = at + usize::try_from(u32::from_be_bytes(length)).unwrap();
+        let start = find(at, &[0xFF, 0x93]) + 2;
+        let mut data = vec![];
+        let mut from = start;
+        // Neither a packet header nor the data of a code block has a marker in it.
+        while from < end {
+            let rest = &stream[from..end];
+            if !has_sop && rest.starts_with(&[0xFF, 0x91, 0, 4]) {
+                from += 6;
+            } else if !has_eph && rest.starts_with(&[0xFF, 0x92]) {
+                from += 2;
+            } else {
+                data.push(rest[0]);
+                from += 1;
+            }
+        }
+        last = all.len();
+        all.extend(&stream[at..at + 6]);
+        all.extend(
+            u32::try_from(start - at + data.len())
+                .unwrap()
+                .to_be_bytes(),
+        );
+        all.extend(&stream[at + 10..start]);
+        all.extend(data);
+        at = end;
+    }
+    all[last + 6..last + 10].fill(0);
+    [all, stream[at..].to_vec()].concat()
+}
+
+/// Small images of few samples and bits, whose packets often have one byte of data or none.
+pub(super) fn small() -> impl Iterator<Item = Encoder> {
+    let sizes = [(1, 1), (3, 2), (6, 5), (9, 8)];
+    let ways = [(1, 0), (1, 5), (2, 0), (3, 0), (3, 4), (3, 9)];
+    sizes.into_iter().flat_map(move |(width, height)| {
+        [1, 3, 8].into_iter().flat_map(move |precision| {
+            ways.into_iter().map(move |(layers, modes)| Encoder {
+                layers,
+                modes,
+                levels: i32::from(width > 3),
+                block: 4,
+                tile: (width > 8).then_some(6),
+                marked: true,
+                ..Encoder::new(
+                    width,
+                    height,
+                    precision,
+                    planes(1, width, height, precision),
+                )
+            })
+        })
+    })
+}
+
+/// Cuts a codestream of the image of `encoder` at each byte: what is left is an error or the whole image.
+pub(super) fn cut_everywhere(encoder: &Encoder, stream: &[u8]) {
+    let (set, whole) = (image_of(encoder), frame_of(encoder));
+    let (frame, _, found) = decode(LOSSLESS, &set, stream).unwrap();
+    assert!(frame == whole && found.is_empty(), "{encoder:?}");
+    for len in 0..stream.len() {
+        if let Ok((frame, _, _)) = decode(LOSSLESS, &set, &stream[..len]) {
+            let tail = &stream[len.saturating_sub(8)..len];
+            assert!(frame == whole, "{len}, after {tail:02X?}, of {encoder:?}");
+        }
+    }
+}
+
+/// Where the last tile-part does not state its length, only its packets show that some of it is missing: also
+/// where a part of a marker is left, which could be a packet header or data.
+// Covers: REQ-CODEC-0004
+#[test]
+fn a_small_codestream_that_is_cut_anywhere_is_an_error_or_the_whole_image() {
+    if cfg!(miri) {
+        return;
+    }
+    for encoder in small() {
+        let stream = encoder.encode();
+        for (has_sop, has_eph) in [(false, false), (false, true), (true, false), (true, true)] {
+            cut_everywhere(&encoder, &open(&stream, has_sop, has_eph));
+        }
+    }
+}
+
+/// What a packet has of a code block never ends in `FF` (T.800 §B.10.7). At the end of the data, that is what is
+/// left of the marker EPH.
+// Covers: REQ-CODEC-0004, REQ-CODEC-0008
+#[test]
+fn data_of_a_code_block_that_end_in_ff_are_an_error() {
+    let cut = Cut::new(4, 4);
+    let set = image(1, (4, 4), 8, 8);
+    // The header has the code block, one coding pass, and a length of one byte or two.
+    let codestream = |len: u8, after: &[u8]| {
+        let packet = [&[0b1110_0000 | len], after].concat();
+        let part = tile_part(0, (0, 1), &[], &packet);
+        [cut.main_header(), part, vec![0xFF, 0xD9]].concat()
+    };
+    for (len, right) in [(1, &[0x42][..]), (2, &[0xFF, 0x42])] {
+        decode(LOSSLESS, &set, &codestream(len, right)).unwrap();
+        decode(
+            LOSSLESS,
+            &set,
+            &codestream(len, &[&[0xFF, 0x92], right].concat()),
+        )
+        .unwrap();
+    }
+    for (len, wrong) in [(1, &[0xFF][..]), (2, &[0x42, 0xFF])] {
+        let error = malformed(&set, &codestream(len, wrong));
+        let damage = "what a packet has of a code block ends in FF";
+        let expected = Jpeg2000Error::DamagedData {
+            tile: 0,
+            component: 0,
+            resolution: 0,
+            damage,
+        };
+        assert_eq!(error, expected);
+    }
+}
+
 // Covers: REQ-CODEC-0004, REQ-CODEC-0008
 #[test]
 fn an_irreversible_codestream_is_decoded_and_reported_where_none_may_be() {

@@ -103,8 +103,9 @@ pub enum Jpeg2000Error {
         len: u64,
     },
 
-    /// The coded data are not as an encoder can have made them: a packet header states what cannot be, or a
-    /// code block has a wrong segmentation symbol, by which some encoders make damage show (T.800 §D.5).
+    /// The coded data are not as an encoder can have made them: a packet header states what cannot be, the data
+    /// of a code block end in `FF` (T.800 §B.10.7), or a code block has a wrong segmentation symbol, by which
+    /// some encoders make damage show (T.800 §D.5).
     /// So the samples would be wrong. In
     /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
     #[error(

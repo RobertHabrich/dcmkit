@@ -96,8 +96,8 @@ use crate::dictionary::uids;
 /// codestream states.
 ///
 /// Damage that shows in the coded data is an error as well, [`Jpeg2000Error::DamagedData`]: a packet header
-/// that states what cannot be, or one of the two signs that an encoder can put into the data of the code
-/// blocks:
+/// that states what cannot be, data of a code block that end in `FF`, as none do (T.800 §B.10.7), or one of
+/// the two signs that an encoder can put into the data of the code blocks:
 /// - A wrong segmentation symbol, one of which is then after each bit plane (T.800 §D.5). Such a symbol counts
 ///   only where the decoder has not read past the data of its segment, as some encoders end these a little
 ///   early in an image that lost some.
