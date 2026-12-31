@@ -12,7 +12,7 @@ cargo xtask corpus fetch              # download what is missing (~510 MB the fi
 cargo xtask corpus test               # parse checks, byte-exact round trips, transcoding, recovering reads, JSON, edits, de-identification, validation categories, pixel data, `dcmkit dump --raw`
 cargo xtask corpus test --parity      # plus parity with DCMTK: `dcmkit dump`, text as stored and decoded, and the DICOM JSON Model
 cargo xtask corpus test --interop     # plus DCMTK and pydicom reading every file the run writes
-cargo xtask corpus test --dciodvfy    # plus the validator's value-format and enumerated-value findings against dciodvfy
+cargo xtask corpus test --dciodvfy    # plus the validator's value-format, enumerated-value, VR/VM and Pixel Data findings against dciodvfy
 cargo xtask corpus test wg04/REF      # only files whose id contains "wg04/REF"
 cargo xtask corpus test charset       # ... or that list the feature "charset"
 cargo xtask corpus test --report      # print what each file actually did, warnings counted; never fails
@@ -1272,14 +1272,43 @@ write, encapsulated Pixel Data in a sequence item.
 
 `--dciodvfy` compares the validator's findings on every file the recovering read takes, read as
 in [Validation categories](#validation-categories), with those of `dciodvfy -new`, the validator
-of David Clunie's dicom3tools (#291). Two kinds of finding are compared, element by element; the
-others, presence and VR/VM among them, are not:
+of David Clunie's dicom3tools (#291, #974). These kinds of finding are compared, element by
+element; the others, presence among them, are not:
 
 - **Value formats** (REQ-VAL-0005): our V0301 to V0304 of severity warning or error (not V0305,
   information) against dciodvfy's `Value invalid for this VR` and `Value dubious for this VR`.
 - **Enumerated Values and Defined Terms** (REQ-VAL-0006, REQ-VAL-0009): our V0401 and V0402, and
   V0403 and V0404, the Photometric Interpretation by the transfer syntax, against its `Unrecognized
   enumerated value` and `Unrecognized defined term`.
+- **VRs** (REQ-VAL-0004): our V0201, and V0205 where it is about the VR, against its `Explicit
+  value representation doesn't match data dictionary`.
+- **Value multiplicities** (REQ-VAL-0004): our V0202, and V0205 where it is about the VM, against
+  its `Bad attribute Value Multiplicity = … Required by Dictionary` (the line `… for Type … -
+  Module=` that follows restates it and is not a finding of its own).
+- **Value lengths** (REQ-VAL-0004): our V0203 against its `Value length does not match value
+  representation`.
+- **The VR of Pixel Data** (REQ-VAL-0004): our V0208 on Pixel Data (7FE0,0010) against its `Value
+  Representation for encapsulated compressed PixelData is not Other Byte` and `Invalid Value
+  Representation - VR = OB, … Bits Allocated = 16 exceeds 8`.
+- **The form of Pixel Data** (REQ-VAL-0010): our V0210 on Pixel Data against its `Specification
+  of fixed value length for PixelData element in top level Dataset is illegal in encapsulated
+  transfer syntax`, which it prints for a value of length zero too.
+
+Of V0201 to V0210, each was tried on the corpus and on files made for the purpose; what
+`dciodvfy -new` printed is all that is known of it:
+
+| Rule | Compared | Why not, or the limit |
+|------|----------|-----------------------|
+| V0201 | yes | for private elements it holds to a table of its own (exempted, below) |
+| V0202 | yes | it checks a VM only for attributes of the IOD's modules (`Module=`); on any other it prints `Attribute is not present in standard DICOM IOD`: a V0202 of ours there would fail the file until judged |
+| V0203 | yes | |
+| V0204 | no | information, and dciodvfy has no message for a known tag encoded as UN |
+| V0205 | yes | with V0201 (the VR) and V0202 (the VM) |
+| V0206 | no | it reads (0008,0300) as any sequence and checks none of its definitions |
+| V0207 | no | it checks no item count of a private sequence against a definition |
+| V0208 | Pixel Data only | for Waveform Data it prints only OB where Waveform Bits Allocated is above 8 (not OW at 8); none of the VRs Pixel Representation selects (Pixel Padding Value, the LUT Descriptor, …), which it takes as "US or SS" either way |
+| V0209 | no | needs a private dictionary the caller gives; the harness gives none |
+| V0210 | Pixel Data only | it prints nothing of Float Pixel Data and Double Float Pixel Data under an encapsulated transfer syntax |
 
 A finding is keyed by its kind and the path of its element: tags and item indices from zero, an
 element of group 0002 at the top level being one of the File Meta Information. dciodvfy numbers
@@ -1319,6 +1348,19 @@ excused nothing, so that fixing a gap of ours forces removing its exemption.
   which gives LO to some binary values, or SQ: the Linux build, whose length arithmetic differs,
   goes on into the items of a GEIIS sequence the Cygwin one stops at, and names the sequence
   without its creator, so the match is on what we read, not on dciodvfy's path).
+- **dciodvfy and the VRs, VMs and Pixel Data:**
+  - a Private Creator encoded as UN, which it reads as LO (PS3.5 §6.2.2: "The UN VR shall not be
+    used for Private Creator Data Elements");
+  - a private element's VR, which it takes from its own table of private attributes (PS3.5
+    §7.8.1 gives none; we check one only against a private dictionary, V0209, or the data set's
+    own, V0201);
+  - the values of an element counted under a VR it should not have, where we report the VR
+    (PS3.5 §6.4);
+  - the VR of defined-length Pixel Data in an encapsulated transfer syntax, which it takes for
+    native whereas §A.4 makes it OB;
+  - our V0208 on the Pixel Data of the compressed icons that GE writes into (0009,1110): it
+    prints nothing for these two files, cause unknown, though on made-up files it reports that
+    VR in the items of private sequences, with and without GE-like context.
 - **dciodvfy's own rules:** a PN without `^` as a "Retired Person Name form" (the PN row of
   PS3.5 Table 6.2-1: "Trailing null components and their delimiters may be omitted"; PS3.5 has no
   retired form); a UID "0" (PS3.5 §9.1 allows a

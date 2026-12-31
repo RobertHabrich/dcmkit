@@ -1,10 +1,10 @@
-# The validator against dicom3tools' dciodvfy (#291): the value-format and enumerated-value
-# findings of every corpus file, element by element (`cargo xtask corpus test --dciodvfy`,
+# The validator against dicom3tools' dciodvfy (#291): the value-format, enumerated-value, VR, VM,
+# length and Pixel Data findings of every corpus file, element by element (`cargo xtask corpus test --dciodvfy`,
 # corpus/README.md "Validator findings: parity with dciodvfy").
 #
 # Design:
 #   - Not on every PR, to keep CI minutes low: weekly on `main`, on demand, and on a PR that
-#     changes what it compares: the value-format and enumerated-value rules, the IOD tables
+#     changes what it compares: the value-format, enumerated-value and VR/VM rules, the IOD tables
 #     their lists come from, their corpus lists, the corpus, the comparison and how the harness
 #     runs it, or this workflow. Not a required check.
 #   - dciodvfy is built from the pinned upstream source snapshot of dicom3tools (BSD-3-Clause),
@@ -30,6 +30,9 @@ on:
     paths:
       - crates/dcmkit/src/validate/values.rs
       - crates/dcmkit/src/validate/enumerated.rs
+      - crates/dcmkit/src/validate/vr_vm.rs
+      - crates/dcmkit/src/validate/meta.rs
+      - crates/dcmkit/src/validate/mod.rs
       - crates/dcmkit/tests/integration/validate/corpus-values.tsv
       - crates/dcmkit/tests/integration/validate/corpus-enums.tsv
       - crates/dcmkit/src/iod/generated/iod_tables.rs
