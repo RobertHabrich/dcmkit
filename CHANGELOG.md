@@ -372,6 +372,13 @@ Each release names the edition of the DICOM standard its tables are generated fr
   ([ADR 0012](docs/decisions/0012-pixel-data-not-examined.md), #862).
 
 ### Fixed
+- **validate:** `V0208` (`Rule::VrNotSelected`) is no longer reported for any element inside a
+  private sequence, at any depth, standard sequences nested in its items included: the standard
+  elements there use the VRs PS3.6 defines, and their semantics and the definition of their
+  attribute values are implementation dependent (PS3.5 §7.8.2), so nothing selects one. The Pixel
+  Data of a vendor's compressed icon in a private sequence was reported as OB with 16 Bits
+  Allocated. A file that had this error can now have none; `V0201` and the other rules are
+  unchanged (#979).
 - **validate:** `V0210` (`Rule::PixelDataNotEncapsulated`) also reports top-level Pixel Data
   (7FE0,0010) of length zero in an encapsulated transfer syntax, which it passed over: a value with
   no bytes is not in Encapsulated Format either (PS3.5 §A.4). A file that had no error can now have
