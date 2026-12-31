@@ -76,11 +76,14 @@ pub enum Failure {
     Malformed,
     /// [`CodecError::Unsupported`], of a compressed frame.
     Unsupported,
+    /// [`ImageFrameError::NotEncapsulated`]: Pixel Data read as bytes under an encapsulated transfer
+    /// syntax.
+    NotEncapsulated,
 }
 
 impl Failure {
     /// Every failure, each once.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Missing,
         Self::Unread,
         Self::Value,
@@ -96,6 +99,7 @@ impl Failure {
         Self::OffsetTableCount,
         Self::Malformed,
         Self::Unsupported,
+        Self::NotEncapsulated,
     ];
 
     /// The name of the failure, as the manifest writes it: that of the variant.
@@ -116,6 +120,7 @@ impl Failure {
             Self::OffsetTableCount => "OffsetTableCount",
             Self::Malformed => "Malformed",
             Self::Unsupported => "Unsupported",
+            Self::NotEncapsulated => "NotEncapsulated",
         }
     }
 
@@ -166,6 +171,7 @@ impl Failure {
             ImageFrameError::Frames(FrameError::OffsetTableCount { .. }) => {
                 Some(Self::OffsetTableCount)
             }
+            ImageFrameError::NotEncapsulated { .. } => Some(Self::NotEncapsulated),
             _ => None,
         }
     }
@@ -404,6 +410,31 @@ impl Walk<'_> {
             failure,
             text,
         };
+        // Covers: REQ-CODEC-0004
+        if path.is_empty() {
+            let codecs = CodecRegistry::new();
+            let of = |dataset| ImageFrames::of(dataset, self.transfer_syntax, &codecs);
+            match (of(dataset), of(unread)) {
+                (
+                    Err(error @ ImageFrameError::NotEncapsulated { .. }),
+                    Err(ImageFrameError::NotEncapsulated { .. }),
+                ) => {
+                    findings
+                        .failed
+                        .push(failed(Some(Failure::NotEncapsulated), error.to_string()));
+                    return;
+                }
+                (Err(ImageFrameError::NotEncapsulated { .. }), _)
+                | (_, Err(ImageFrameError::NotEncapsulated { .. })) => {
+                    findings.wrong.push(format!(
+                        "{}: refused as not encapsulated in one read only",
+                        image_name(path)
+                    ));
+                    return;
+                }
+                _ => {}
+            }
+        }
         // Covers: REQ-CODEC-0001
         if let Err(error) = PixelDescription::of(dataset) {
             findings
@@ -1173,6 +1204,7 @@ mod tests {
             Failure::OffsetTableCount,
             Failure::Malformed,
             Failure::Unsupported,
+            Failure::NotEncapsulated,
         ];
         assert_eq!(errors.len() + frames.len(), Failure::ALL.len());
         for (error, failure) in errors.iter().zip(Failure::ALL) {
@@ -1220,6 +1252,11 @@ mod tests {
             Failure::of_decoding(&unsupported),
             Some(Failure::Unsupported)
         );
+        let bytes = ImageFrameError::NotEncapsulated {
+            uid: "1.2.3".to_owned(),
+        };
+        assert!(format!("{bytes:?}").starts_with(Failure::NotEncapsulated.name()));
+        assert_eq!(Failure::of_decoding(&bytes), Some(Failure::NotEncapsulated));
         let malformed = Failure::try_from("Malformed".to_owned());
         assert_eq!(malformed, Ok(Failure::Malformed));
         let err = Failure::try_from("Deferred".to_owned()).unwrap_err();
