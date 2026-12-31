@@ -100,8 +100,11 @@ impl<'d> NativeFrames<'d> {
     ///
     /// A data set does not know its transfer syntax. Pixel data is encapsulated if it was read as
     /// fragments, and native if it was read as one run of bytes, also where a file has compressed
-    /// data there against the standard, such as an icon in a private sequence: its "frames" are
-    /// then those bytes, or [`Truncated`](NativeFrameError::Truncated) if they are too few.
+    /// data there against the standard (PS3.5 Annex A.4), such as an icon in a private sequence or
+    /// the Pixel Data of an image under an encapsulated transfer syntax: its "frames" are then those
+    /// bytes, or [`Truncated`](NativeFrameError::Truncated) if they are too few. This does not judge
+    /// by the transfer syntax and stays so; [`ImageFrames::of`](crate::codecs::ImageFrames::of)
+    /// does, and refuses such bytes of the image itself.
     ///
     /// # Errors
     /// The first of these that holds:

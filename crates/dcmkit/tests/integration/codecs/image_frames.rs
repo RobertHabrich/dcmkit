@@ -958,7 +958,7 @@ fn a_frame_is_encoded_to_one_fragment_of_even_length() {
 }
 
 /// Native pixel data is given as `NativeFrames` gives it, whatever the transfer syntax, as in an
-/// icon beside compressed pixel data, and without a limit.
+/// icon beside compressed pixel data (read with `of_item`), and without a limit.
 // Covers: REQ-CODEC-0004
 #[test]
 fn native_frames_come_through_the_same_reader() {
@@ -970,7 +970,7 @@ fn native_frames_come_through_the_same_reader() {
     set.set_sequence(tags::ICON_IMAGE_SEQUENCE, vec![icon.clone()])
         .unwrap();
     let item = set.item(tags::ICON_IMAGE_SEQUENCE, 0).unwrap();
-    let frames = ImageFrames::of(item, uids::JPEG_BASELINE8_BIT, &codecs)
+    let frames = ImageFrames::of_item(item, uids::JPEG_BASELINE8_BIT, &codecs)
         .unwrap()
         .with_limits(DecodeLimits::new().with_max_frame_len(1));
     assert_eq!((frames.len(), frames.is_empty()), (2, false));
@@ -990,7 +990,7 @@ fn native_frames_come_through_the_same_reader() {
     let unread = DeferredValue::new(range, ByteOrder::LittleEndian);
     let unread = DataElement::new(tags::PIXEL_DATA, Vr::Ob, Value::Deferred(unread));
     icon.insert(unread);
-    let frames = ImageFrames::of(&icon, "", &codecs).unwrap();
+    let frames = ImageFrames::of_item(&icon, "", &codecs).unwrap();
     let mut source = Cursor::new([&[0xEE][..], &value].concat());
     assert_eq!(frames.load(1, &mut source).unwrap().data(), &value[9..]);
     assert!(matches!(frames.get(1), Err(ImageFrameError::Deferred)));
@@ -1012,15 +1012,16 @@ fn native_frames_come_through_the_same_reader() {
 #[test]
 fn a_data_set_without_frames_says_why() {
     let codecs = CodecRegistry::new();
-    let why = |set: &Dataset<'_>| ImageFrames::of(set, UNCOMPRESSED, &codecs).unwrap_err();
+    let native = uids::EXPLICIT_VR_LITTLE_ENDIAN;
+    let why = |set: &Dataset<'_>, uid| ImageFrames::of(set, uid, &codecs).unwrap_err();
     let set = image(GRAY, (3, 3), 8, 2);
     assert!(matches!(
-        why(&set),
+        why(&set, native),
         ImageFrameError::Native(NativeFrameError::NoPixelData)
     ));
     let mut short = set.clone();
     short.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, vec![0; 10]));
-    let frames = ImageFrames::of(&short, UNCOMPRESSED, &codecs).unwrap();
+    let frames = ImageFrames::of(&short, native, &codecs).unwrap();
     assert!(matches!(
         frames.get(1),
         Err(ImageFrameError::Native(NativeFrameError::Truncated {
@@ -1033,14 +1034,17 @@ fn a_data_set_without_frames_says_why() {
     undescribed.remove(tags::ROWS);
     let mut compressed = with_fragments(set.clone(), vec![], vec![vec![0; 10]; 2]);
     compressed.remove(tags::ROWS);
-    for set in [&undescribed, &compressed] {
+    for (set, uid) in [(&undescribed, native), (&compressed, UNCOMPRESSED)] {
         assert!(matches!(
-            why(set),
+            why(set, uid),
             ImageFrameError::Description(PixelDescriptionError::Missing { tag: tags::ROWS })
         ));
     }
     assert!(matches!(
-        why(&with_fragments(set, vec![], vec![vec![0; 10]; 3])),
+        why(
+            &with_fragments(set, vec![], vec![vec![0; 10]; 3]),
+            UNCOMPRESSED
+        ),
         ImageFrameError::Frames(FrameError::Unsettled { .. })
     ));
 }
@@ -1305,5 +1309,193 @@ fn a_compressed_frame_over_the_limit_is_refused() {
                 assert!(refused);
             }
         }
+    }
+}
+
+/// Bytes of Pixel Data under an encapsulated transfer syntax are refused, loaded or left unread,
+/// long enough for the frames or not, empty too, by `of` and by `open`. PS3.5 Annex A.4 requires the
+/// Encapsulated Format there.
+// Covers: REQ-CODEC-0004
+#[test]
+fn bytes_under_an_encapsulated_transfer_syntax_are_refused() {
+    let codecs = CodecRegistry::new();
+    let uncompressed = TransferSyntax::from_uid(UNCOMPRESSED).unwrap();
+    assert!(uncompressed.is_encapsulated());
+    let native = image(GRAY, (3, 3), 8, 2);
+    let enough: Vec<u8> = (1..=18).collect();
+    let mut enough_set = native.clone();
+    enough_set.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, enough.clone()));
+    let mut short = native.clone();
+    short.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, vec![0; 4]));
+    let mut empty = native.clone();
+    empty.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, vec![]));
+    let range = ByteRange {
+        offset: 1,
+        length: 18,
+    };
+    let unread = DeferredValue::new(range, ByteOrder::LittleEndian);
+    let mut unread_set = native.clone();
+    unread_set.insert(DataElement::new(
+        tags::PIXEL_DATA,
+        Vr::Ob,
+        Value::Deferred(unread),
+    ));
+    let mut source = Cursor::new([&[0xEE][..], &enough].concat());
+
+    for uid in [
+        UNCOMPRESSED,
+        uids::JPEG_BASELINE8_BIT,
+        uids::RLE_LOSSLESS,
+        uids::JPEG2000,
+    ] {
+        for set in [&enough_set, &short, &empty, &unread_set] {
+            let error = ImageFrames::of(set, uid, &codecs).unwrap_err();
+            let ImageFrameError::NotEncapsulated { uid: shown } = &error else {
+                panic!("{error}");
+            };
+            assert_eq!(shown, uid);
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "the transfer syntax {uid} is an encapsulated one, but the Pixel Data is not \
+                     encapsulated (PS3.5 Annex A.4)"
+                )
+            );
+            let error = ImageFrames::open(set, uid, &codecs, &mut source).unwrap_err();
+            assert!(matches!(error, ImageFrameError::NotEncapsulated { .. }));
+        }
+    }
+    // Padding of the UID does not matter.
+    let padded = format!("{UNCOMPRESSED}\0");
+    let error = ImageFrames::of(&enough_set, &padded, &codecs).unwrap_err();
+    assert!(matches!(error, ImageFrameError::NotEncapsulated { uid } if uid == UNCOMPRESSED));
+}
+
+/// Only an encapsulated transfer syntax the library knows judges the bytes: they stay native
+/// under the others, under one it does not know, and under Deflated Explicit VR Little Endian,
+/// which is no encapsulated one (PS3.5 Annex A.5).
+// Covers: REQ-CODEC-0004
+#[test]
+fn bytes_under_other_transfer_syntaxes_are_native() {
+    let codecs = CodecRegistry::new();
+    let mut set = image(GRAY, (3, 3), 8, 2);
+    let value: Vec<u8> = (1..=18).collect();
+    set.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, value.clone()));
+    assert!(TransferSyntax::from_uid(PRIVATE).is_none());
+    for uid in [
+        uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN,
+        uids::EXPLICIT_VR_LITTLE_ENDIAN,
+        uids::IMPLICIT_VR_LITTLE_ENDIAN,
+        uids::EXPLICIT_VR_BIG_ENDIAN,
+        PRIVATE,
+        "",
+    ] {
+        let frames = ImageFrames::of(&set, uid, &codecs).unwrap();
+        assert_eq!(frames.len(), 2, "{uid}");
+        assert_eq!(frames.get(1).unwrap().data(), &value[9..], "{uid}");
+        let frames = ImageFrames::open(&set, uid, &codecs, &mut Untouched).unwrap();
+        assert_eq!(frames.get(0).unwrap().data(), &value[..9], "{uid}");
+    }
+    assert!(
+        !TransferSyntax::from_uid(uids::DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN)
+            .unwrap()
+            .is_encapsulated()
+    );
+}
+
+/// Native Pixel Data in an item of an image under an encapsulated transfer syntax is allowed
+/// (PS3.5 Annex A.4), and Float and Double Float Pixel Data can only be native (PS3.5 §8.2): those
+/// stay readable as native frames.
+// Covers: REQ-CODEC-0004
+#[test]
+fn what_can_only_be_native_stays_readable_under_an_encapsulated_transfer_syntax() {
+    let codecs = CodecRegistry::new();
+    let mut icon = image(GRAY, (3, 3), 8, 2);
+    let value: Vec<u8> = (1..=18).collect();
+    icon.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, value.clone()));
+    let mut set = with_fragments(image(GRAY, (1, 2), 8, 1), vec![], vec![vec![1, 2]]);
+    set.set_sequence(tags::ICON_IMAGE_SEQUENCE, vec![icon])
+        .unwrap();
+    // The image itself is compressed, and its icon native.
+    let frames = ImageFrames::of(&set, UNCOMPRESSED, &codecs).unwrap();
+    assert_eq!(frames.get(0).unwrap().data(), [1, 2]);
+    let item = set.item(tags::ICON_IMAGE_SEQUENCE, 0).unwrap();
+    let icon = NativeFrames::of(item).unwrap();
+    assert_eq!(icon.get(1).unwrap().as_ref(), &value[9..]);
+    for uid in [UNCOMPRESSED, uids::JPEG_BASELINE8_BIT] {
+        let frames = ImageFrames::of_item(item, uid, &codecs).unwrap();
+        assert_eq!(frames.get(1).unwrap().data(), &value[9..], "{uid}");
+        let frames = ImageFrames::open_item(item, uid, &codecs, &mut Untouched).unwrap();
+        assert_eq!(frames.get(0).unwrap().data(), &value[..9], "{uid}");
+        // The data set itself is not an item.
+        assert!(matches!(
+            ImageFrames::of(item, uid, &codecs),
+            Err(ImageFrameError::NotEncapsulated { .. })
+        ));
+    }
+
+    for (tag, vr, bits, len) in [
+        (tags::FLOAT_PIXEL_DATA, Vr::Of, 32, 4),
+        (tags::DOUBLE_FLOAT_PIXEL_DATA, Vr::Od, 64, 8),
+    ] {
+        let mut set = image(("MONOCHROME2", 1), (1, 2), bits, 1);
+        set.insert(DataElement::bytes(tag, vr, vec![7; 2 * len]));
+        for uid in [UNCOMPRESSED, uids::JPEG_BASELINE8_BIT, uids::RLE_LOSSLESS] {
+            let frames = ImageFrames::of(&set, uid, &codecs).unwrap();
+            assert_eq!(frames.get(0).unwrap().data(), vec![7; 2 * len], "{tag}");
+        }
+    }
+}
+
+/// The image in an item, compressed or native and left unread, comes through `of_item` and
+/// `open_item` under an encapsulated transfer syntax.
+// Covers: REQ-CODEC-0004
+#[test]
+fn an_item_is_read_native_or_compressed_unread_or_not() {
+    let codecs = CodecRegistry::new();
+    let mut compressed = with_fragments(
+        image(GRAY, (1, 2), 8, 2),
+        vec![0, 10],
+        vec![vec![1, 2], vec![3, 4]],
+    );
+    let mut icon = compressed.clone();
+    let native: Vec<u8> = (1..=4).collect();
+    let mut plain = image(GRAY, (1, 2), 8, 2);
+    plain.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, native.clone()));
+    compressed
+        .set_sequence(tags::ICON_IMAGE_SEQUENCE, vec![icon.clone(), plain.clone()])
+        .unwrap();
+    let a = compressed.item(tags::ICON_IMAGE_SEQUENCE, 0).unwrap();
+    let b = compressed.item(tags::ICON_IMAGE_SEQUENCE, 1).unwrap();
+    let frames = ImageFrames::of_item(a, UNCOMPRESSED, &codecs).unwrap();
+    assert_eq!(frames.get(1).unwrap().data(), [3, 4]);
+    let frames = ImageFrames::open_item(a, UNCOMPRESSED, &codecs, &mut Untouched).unwrap();
+    assert_eq!(frames.get(0).unwrap().data(), [1, 2]);
+    for uid in [UNCOMPRESSED, uids::EXPLICIT_VR_LITTLE_ENDIAN] {
+        let frames = ImageFrames::of_item(b, uid, &codecs).unwrap();
+        assert_eq!(frames.get(1).unwrap().data(), [3, 4]);
+    }
+
+    // Native pixel data left unread.
+    let range = ByteRange {
+        offset: 1,
+        length: 4,
+    };
+    let unread = DeferredValue::new(range, ByteOrder::LittleEndian);
+    icon.remove(tags::PIXEL_DATA);
+    plain.insert(DataElement::new(
+        tags::PIXEL_DATA,
+        Vr::Ob,
+        Value::Deferred(unread),
+    ));
+    let mut source = Cursor::new([&[0xEE][..], &native].concat());
+    for uid in [UNCOMPRESSED, uids::JPEG_BASELINE8_BIT] {
+        let frames = ImageFrames::open_item(&plain, uid, &codecs, &mut source).unwrap();
+        assert!(matches!(frames.get(0), Err(ImageFrameError::Deferred)));
+        assert_eq!(frames.load(1, &mut source).unwrap().data(), [3, 4]);
+        assert!(matches!(
+            ImageFrames::open(&plain, uid, &codecs, &mut source),
+            Err(ImageFrameError::NotEncapsulated { .. })
+        ));
     }
 }

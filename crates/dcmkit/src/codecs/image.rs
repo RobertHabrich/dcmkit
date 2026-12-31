@@ -13,7 +13,10 @@ use crate::codecs::{
 };
 use crate::core::Tag;
 use crate::dictionary::tags;
-use crate::object::{ByteRange, Dataset, FrameError, FrameLayout, Frames, OffsetTable, Value};
+use crate::encoding::TransferSyntax;
+use crate::object::{
+    ByteRange, DataElement, Dataset, FrameError, FrameLayout, Frames, OffsetTable, Value,
+};
 
 /// The frames of the pixel data of a data set, native ones as they are and compressed ones decoded,
 /// each with the description that holds for it.
@@ -30,10 +33,23 @@ use crate::object::{ByteRange, Dataset, FrameError, FrameLayout, Frames, OffsetT
 ///
 /// # Compressed or native
 /// Pixel data is compressed if it was read as fragments, and native if it was read as one run of
-/// bytes, whatever the transfer syntax: an item, such as an icon, can hold native pixel data where
-/// that of the image is compressed (PS3.5 Annex A.4). A file that has compressed pixel data of the
-/// image itself as one run of bytes, against the standard, gives those bytes as "frames", or
-/// [`Truncated`](crate::codecs::NativeFrameError::Truncated) if they are too few.
+/// bytes: an item, such as an icon, can hold native pixel data where that of the image is
+/// compressed (PS3.5 Annex A.4).
+///
+/// Under an encapsulated transfer syntax the Pixel Data (7FE0,0010) of the data set itself shall
+/// be in Encapsulated Format (PS3.5 Annex A.4, §8.2). If it was read as one run of bytes anyway,
+/// loaded or left unread, nothing tells whether those bytes are native samples or compressed data
+/// that was written with a defined length, so [`of`](Self::of) and [`open`](Self::open) refuse it
+/// with [`ImageFrameError::NotEncapsulated`], and never give those bytes as frames. That includes
+/// a Pixel Data with no bytes. Only a transfer syntax the library knows to be encapsulated is
+/// judged: under one it does not know (`TransferSyntax::from_uid` gives `None`), the bytes are taken
+/// as native. Float Pixel Data (7FE0,0008) and Double Float Pixel Data (7FE0,0009) can only be
+/// native, so they are given as native frames under any transfer syntax.
+///
+/// The image in an item, such as an icon, is read with [`of_item`](Self::of_item) and
+/// [`open_item`](Self::open_item), which give its pixel data as it is, native or compressed, and
+/// never refuse bytes for the transfer syntax. [`NativeFrames::of`] has no transfer syntax to judge
+/// by either, and takes any bytes as native.
 ///
 /// Native pixel data cannot be `YBR_RCT`, `YBR_ICT` or `YBR_PARTIAL_420` (PS3.5 §8.2). A decoded
 /// frame with such a label is refused. Pixel data that is native in the data set and labelled
@@ -110,6 +126,22 @@ struct Compressed<'d> {
     transfer_syntax_uid: Box<str>,
     /// `None` if there is none for the transfer syntax.
     decoder: Option<Arc<dyn Decoder>>,
+}
+
+/// Whether `element` is Pixel Data (7FE0,0010), held as a value that is not in Encapsulated Format,
+/// under the transfer syntax `uid` that is a known encapsulated one. Float Pixel Data (7FE0,0008) and
+/// Double Float Pixel Data (7FE0,0009) are native whatever the transfer syntax, and a transfer syntax
+/// that is not known is not judged (PS3.5 Annex A.4, §8.2).
+fn not_encapsulated(element: Option<&DataElement<'_>>, uid: &str) -> bool {
+    element.is_some_and(|element| element.tag == tags::PIXEL_DATA)
+        && TransferSyntax::from_uid(uid).is_some_and(TransferSyntax::is_encapsulated)
+}
+
+/// Whether the pixel data asked for is that of a data set itself or of an item in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    DataSet,
+    Item,
 }
 
 /// The fragments of each compressed frame.
@@ -239,11 +271,12 @@ impl<'d> ImageFrame<'d> {
 }
 
 impl<'d> ImageFrames<'d> {
-    /// The frames of the pixel data that `dataset` itself holds, by the attributes beside it: give
-    /// it the item of a sequence for the image in there, such as an icon.
+    /// The frames of the pixel data that `dataset` itself holds, by the attributes beside it. It is
+    /// the data set of a file or a message, not an item of it: for the image in an item, such as an
+    /// icon, use [`of_item`](Self::of_item).
     ///
-    /// `transfer_syntax_uid` is that of the file or the message the data set is from, also for an
-    /// item. NULs and spaces that pad it are ignored. It selects the decoder in `codecs`.
+    /// `transfer_syntax_uid` is that of the file or the message the data set is from. NULs and
+    /// spaces that pad it are ignored. It selects the decoder in `codecs`.
     ///
     /// Nothing is read or decoded. Of compressed pixel data left unread, the frames can be told
     /// apart only if its Basic Offset Table is empty, an Extended Offset Table (7FE0,0001), if
@@ -255,6 +288,9 @@ impl<'d> ImageFrames<'d> {
     /// of this.
     ///
     /// # Errors
+    /// - [`ImageFrameError::NotEncapsulated`] if the transfer syntax is a known encapsulated one and
+    ///   the Pixel Data (7FE0,0010) was read as one run of bytes
+    ///   ([`Compressed or native`](Self#compressed-or-native));
     /// - [`ImageFrameError::Description`] if the attributes give no description, or one of which a
     ///   native frame has no size;
     /// - [`ImageFrameError::Native`] if there is no pixel data;
@@ -267,7 +303,61 @@ impl<'d> ImageFrames<'d> {
         transfer_syntax_uid: &str,
         codecs: &CodecRegistry,
     ) -> Result<Self, ImageFrameError> {
-        Self::find(dataset, transfer_syntax_uid, codecs, None::<&mut io::Empty>)
+        Self::find(
+            dataset,
+            transfer_syntax_uid,
+            codecs,
+            None::<&mut io::Empty>,
+            Level::DataSet,
+        )
+    }
+
+    /// [`of`](Self::of) for the image in an item of a sequence, such as an icon: the item is `item`,
+    /// and `transfer_syntax_uid` that of the file or message it is from. Native Pixel Data is
+    /// allowed in an item under an encapsulated transfer syntax (PS3.5 Annex A.4), so it is given
+    /// as native frames, and compressed pixel data as compressed ones; bytes are never refused for
+    /// the transfer syntax. The errors are those of [`of`](Self::of) but
+    /// [`ImageFrameError::NotEncapsulated`].
+    ///
+    /// # Errors
+    /// Those of [`of`](Self::of), but [`ImageFrameError::NotEncapsulated`].
+    ///
+    /// # Examples
+    /// ```
+    /// use dcmkit::codecs::{CodecRegistry, ImageFrames};
+    /// use dcmkit::core::Vr;
+    /// use dcmkit::dictionary::{tags, uids};
+    /// use dcmkit::object::{DataElement, Dataset};
+    ///
+    /// let mut icon = Dataset::new();
+    /// icon.set_u16s(tags::SAMPLES_PER_PIXEL, &[1])?;
+    /// icon.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+    /// icon.set_u16s(tags::ROWS, &[1])?;
+    /// icon.set_u16s(tags::COLUMNS, &[2])?;
+    /// icon.set_u16s(tags::BITS_ALLOCATED, &[8])?;
+    /// icon.set_u16s(tags::BITS_STORED, &[8])?;
+    /// icon.set_u16s(tags::HIGH_BIT, &[7])?;
+    /// icon.set_u16s(tags::PIXEL_REPRESENTATION, &[0])?;
+    /// icon.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, vec![5, 6]));
+    ///
+    /// // The icon of an image that is compressed: its own pixel data is native.
+    /// let syntax = uids::JPEG_BASELINE8_BIT;
+    /// let frames = ImageFrames::of_item(&icon, syntax, &CodecRegistry::new())?;
+    /// assert_eq!(frames.get(0)?.data(), [5, 6]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn of_item(
+        item: &'d Dataset<'_>,
+        transfer_syntax_uid: &str,
+        codecs: &CodecRegistry,
+    ) -> Result<Self, ImageFrameError> {
+        Self::find(
+            item,
+            transfer_syntax_uid,
+            codecs,
+            None::<&mut io::Empty>,
+            Level::Item,
+        )
     }
 
     /// The frames as [`of`](Self::of) gives them, reading the offset tables that were left unread
@@ -305,7 +395,27 @@ impl<'d> ImageFrames<'d> {
         codecs: &CodecRegistry,
         source: &mut (impl Read + Seek),
     ) -> Result<Self, ImageFrameError> {
-        Self::find(dataset, transfer_syntax_uid, codecs, Some(source))
+        Self::find(
+            dataset,
+            transfer_syntax_uid,
+            codecs,
+            Some(source),
+            Level::DataSet,
+        )
+    }
+
+    /// [`of_item`](Self::of_item) reading what was left unread from `source`, as
+    /// [`open`](Self::open) does.
+    ///
+    /// # Errors
+    /// Those of [`open`](Self::open), but [`ImageFrameError::NotEncapsulated`].
+    pub fn open_item(
+        item: &'d Dataset<'_>,
+        transfer_syntax_uid: &str,
+        codecs: &CodecRegistry,
+        source: &mut (impl Read + Seek),
+    ) -> Result<Self, ImageFrameError> {
+        Self::find(item, transfer_syntax_uid, codecs, Some(source), Level::Item)
     }
 
     fn find<S: Read + Seek>(
@@ -313,6 +423,7 @@ impl<'d> ImageFrames<'d> {
         transfer_syntax_uid: &str,
         codecs: &CodecRegistry,
         mut source: Option<&mut S>,
+        level: Level,
     ) -> Result<Self, ImageFrameError> {
         let uid = unpadded(transfer_syntax_uid);
         let element = held_pixel_data(dataset)
@@ -364,8 +475,13 @@ impl<'d> ImageFrames<'d> {
                 };
                 (description, Fragments::Deferred(frames))
             }
-            // Deferred (#882): compressed pixel data at the top level that was read as one run of
-            // bytes is taken for native here, although the transfer syntax tells.
+            // Pixel Data (7FE0,0010) at the top level that was read as one run of bytes, loaded or
+            // left unread, is not in Encapsulated Format (PS3.5 Annex A.4).
+            Some(Value::Bytes(_) | Value::Deferred(_))
+                if level == Level::DataSet && not_encapsulated(element, uid) =>
+            {
+                return Err(ImageFrameError::NotEncapsulated { uid: uid.into() });
+            }
             _ => {
                 return Ok(Self {
                     limits: DecodeLimits::new(),

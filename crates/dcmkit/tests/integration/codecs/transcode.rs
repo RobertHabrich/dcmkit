@@ -11,9 +11,10 @@ use dcmkit::codecs::{
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::TransferSyntax;
-use dcmkit::object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, Value};
+use dcmkit::object::{DataElement, Dataset, DicomFile, EncapsulatedPixelData, FileMeta, Value};
 use dcmkit::parser::{
     ReadOptions, TranscodeError, WriteError, WriteOptions, read_file, read_file_from, transcode,
+    write_file,
 };
 
 use super::transcoded_images::{
@@ -799,4 +800,46 @@ fn the_memory_is_limited_before_and_while_decoding() {
     let transcoder = Transcoder::default().with_decode_limits(limits);
     let error = transcoder.transcode(&rle, EXPLICIT).unwrap_err();
     assert!(matches!(error, ImageTranscodeError::Image { .. }));
+}
+
+/// Bytes under a compressed transfer syntax are refused whether they were read or left unread, for
+/// any target (PS3.5 Annex A.4). Deflated Explicit VR Little Endian is not one: its bytes are native.
+// Covers: REQ-CODEC-0011, REQ-CODEC-0004
+#[test]
+fn bytes_under_a_compressed_transfer_syntax_are_refused_unread_too() {
+    let transcoder = Transcoder::default();
+    let set = image(GRAY12, 3, (0..48).collect());
+    let written = |syntax| {
+        let file = DicomFile::new(FileMeta::default(), set.clone());
+        write_file(&file, syntax, WriteOptions::new())
+            .unwrap()
+            .bytes
+    };
+    for syntax in [RLE, UNCOMPRESSED] {
+        let bytes = written(syntax);
+        for threshold in [None, Some(4_u32)] {
+            let mut options = ReadOptions::new();
+            if let Some(threshold) = threshold {
+                options = options.with_defer_values_above(threshold);
+            }
+            let mut source = Cursor::new(&bytes);
+            let read = read_file_from(&mut source, options).unwrap();
+            assert_eq!(read.meta.transfer_syntax(), Some(syntax));
+            for to in [EXPLICIT, LOSSLESS, RLE] {
+                let result = transcoder.transcode_from(&read, to, &mut source);
+                let error = result.unwrap_err();
+                assert!(
+                    matches!(error, ImageTranscodeError::NotEncapsulated { .. }),
+                    "{syntax:?} {threshold:?} {to:?}: {error}"
+                );
+            }
+        }
+    }
+
+    let deflated = TransferSyntax::DeflatedExplicitVrLittleEndian;
+    let bytes = written(deflated);
+    let mut source = Cursor::new(&bytes);
+    let read = read_file_from(&mut source, ReadOptions::new()).unwrap();
+    let result = transcoder.transcode_from(&read, RLE, &mut source);
+    assert!(result.is_ok(), "{result:?}");
 }
