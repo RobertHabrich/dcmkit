@@ -5,7 +5,7 @@
 //! given to `dciodvfy -new`. Two kinds of finding are compared, element by element:
 //! - value formats: our V0301–V0304 of severity warning or error (V0305, information, is not)
 //!   against dciodvfy's `Value invalid for this VR` and `Value dubious for this VR`;
-//! - Enumerated Values and Defined Terms: our V0401 and V0402 against its `Unrecognized
+//! - Enumerated Values and Defined Terms: our V0401 to V0404 against its `Unrecognized
 //!   enumerated value` and `Unrecognized defined term`.
 //!
 //! A finding is keyed by its kind and the path of the element it is about: tags and item indices
@@ -68,7 +68,7 @@ pub fn program() -> Option<String> {
 pub enum Kind {
     /// Our V0301–V0304; dciodvfy's `Value invalid for this VR` and `Value dubious for this VR`.
     Value,
-    /// Our V0401–V0402; dciodvfy's `Unrecognized enumerated value` and `Unrecognized defined
+    /// Our V0401–V0404; dciodvfy's `Unrecognized enumerated value` and `Unrecognized defined
     /// term`.
     Enumerated,
 }
@@ -636,7 +636,7 @@ pub const DCIODVFY_CRASHED: Exemption = Exemption {
 };
 
 /// The exemptions, in the order they are tried.
-pub const EXEMPTIONS: [&Exemption; 31] = [
+pub const EXEMPTIONS: [&Exemption; 30] = [
     &DCIODVFY_CRASHED,
     // Not seen by dciodvfy.
     &Exemption {
@@ -993,19 +993,6 @@ pub const EXEMPTIONS: [&Exemption; 31] = [
         },
     },
     &Exemption {
-        name: "Photometric Interpretation by transfer syntax or ultrasound",
-        issue: Some(490),
-        reason: "the Photometric Interpretation a JPEG transfer syntax allows (PS3.5 §8.2.1), \
-                 and that of an ultrasound image (PS3.3 §C.8.5.6.1.2), are constraints in prose, \
-                 which the validator does not check",
-        excuses: Excuses::Theirs,
-        test: |context, disagreement| {
-            disagreement.kind == Kind::Enumerated
-                && disagreement.is_top(tags::PHOTOMETRIC_INTERPRETATION)
-                && (context.encapsulated() || context.is_ultrasound())
-        },
-    },
-    &Exemption {
         name: "ultrasound Planar Configuration",
         issue: Some(490),
         reason: "the Planar Configuration of an ultrasound image is given per Photometric \
@@ -1171,7 +1158,7 @@ fn kind_of(finding: &Finding) -> Option<Kind> {
     }
     match finding.rule.number() {
         301..=304 => Some(Kind::Value),
-        401..=402 => Some(Kind::Enumerated),
+        401..=404 => Some(Kind::Enumerated),
         _ => None,
     }
 }
