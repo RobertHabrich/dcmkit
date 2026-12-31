@@ -605,3 +605,22 @@ fn an_output_that_is_the_input_is_refused_and_the_input_is_untouched() {
     assert!(stderr.contains("the output is the input file"), "{stderr}");
     assert_eq!(std::fs::read(&input).unwrap(), before);
 }
+
+// Covers: REQ-TOOL-0011, REQ-CODEC-0004
+#[test]
+fn pixel_data_that_is_not_encapsulated_under_an_encapsulated_transfer_syntax_is_exit_2() {
+    // Bytes of the right length for the frame, under RLE Lossless: they might be compressed, so they
+    // are not rendered as native samples (PS3.5 Annex A.4).
+    let mut set = image(1, 2, (8, 8), "MONOCHROME2", 1);
+    set.insert(octets(&[0, 255]));
+    let input = part10("render_not_encapsulated.dcm", set, uids::RLE_LOSSLESS);
+    let output = scratch("render_not_encapsulated.png");
+    let stderr = fails(2, &[], &input, &output);
+    assert!(
+        stderr.contains(path_str(&input))
+            && stderr.contains(uids::RLE_LOSSLESS)
+            && stderr.contains("Pixel Data is not encapsulated"),
+        "{stderr}"
+    );
+    assert!(!output.exists(), "no picture");
+}

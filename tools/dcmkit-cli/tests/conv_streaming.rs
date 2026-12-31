@@ -413,3 +413,30 @@ fn a_damaged_file_of_streaming_size_gives_the_warnings_and_messages_of_the_whole
     assert!(stderr(&output).contains(&message), "{output:?} {message}");
     assert!(!out.exists(), "nothing written");
 }
+
+#[test]
+fn bytes_under_an_encapsulated_transfer_syntax_are_refused_whole_or_left_unread() {
+    // Covers: REQ-TOOL-0003
+    // Pixel Data of 1.5 MiB as one run of bytes under RLE Lossless, which PS3.5 Annex A.4 does not
+    // allow: it may be compressed, so it is not converted as native samples, and nothing is written.
+    let bytes = large_file(TransferSyntax::Encapsulated {
+        uid: uids::RLE_LOSSLESS,
+    });
+    let path = scratch("not-encapsulated.dcm");
+    std::fs::write(&path, &bytes).expect("writes the fixture");
+    let out = scratch("not-encapsulated-out.dcm");
+    let output = conv(&[
+        "--ts".as_ref(),
+        "ExplicitVRLittleEndian".as_ref(),
+        path.as_os_str(),
+        out.as_os_str(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let message = stderr(&output);
+    assert!(
+        message.contains("one run of bytes under the compressed transfer syntax")
+            && message.contains(uids::RLE_LOSSLESS),
+        "{message}"
+    );
+    assert!(!out.exists(), "nothing written");
+}

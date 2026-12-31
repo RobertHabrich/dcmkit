@@ -845,3 +845,20 @@ fn a_color_ultrasound_image_gets_the_photometric_interpretation_of_each_target()
         }
     }
 }
+
+#[test]
+fn bytes_under_an_encapsulated_transfer_syntax_are_refused() {
+    // Covers: REQ-TOOL-0003
+    // Pixel Data as one run of bytes under RLE Lossless (PS3.5 Annex A.4 requires fragments), which
+    // might be compressed: it is not converted as native samples, and no file is written.
+    let source = fixture("bytes-under-rle", image(8, 1), syntax(uids::RLE_LOSSLESS));
+    let out = scratch("bytes-under-rle-out");
+    let output = conv(&["--ts", "ExplicitVRLittleEndian"], &source, &out);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let message = stderr(&output);
+    assert!(
+        message.contains("one run of bytes under the compressed transfer syntax"),
+        "{message}"
+    );
+    assert!(!out.exists(), "nothing written");
+}
