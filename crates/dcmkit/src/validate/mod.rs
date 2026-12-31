@@ -66,7 +66,9 @@
 //! of a multi-VR entry other than the one the standard selects by another attribute or by the
 //! encoding (Pixel Data (7FE0,0010) by its encapsulation and Bits Allocated (0028,0100), the "US or
 //! SS" values that follow Pixel Representation (0028,0103), and the like), where the transfer
-//! syntax is known to be explicit VR ([`Rule::VrNotSelected`]), a number of values outside the
+//! syntax is known to be explicit VR ([`Rule::VrNotSelected`]), Pixel Data at the top level of an
+//! encapsulated transfer syntax that is not in Encapsulated Format, or Float or Double Float Pixel
+//! Data there ([`Rule::PixelDataNotEncapsulated`]), a number of values outside the
 //! entry's VM, a binary value that is not a whole number of values, and, for information, a known
 //! tag encoded as UN, whose value is read as a value of the entry's VR (PS3.5 §6.2.2) to count its
 //! values. The values of an element encoded with another VR than the entry's are counted where that

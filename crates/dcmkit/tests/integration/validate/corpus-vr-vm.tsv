@@ -1,8 +1,9 @@
 # The VR and VM findings of severity error or warning the validator reports on the conformance
-# corpus: V0201, V0202, V0203 and V0208 (errors) and V0205 (warnings, retired elements), one per
-# line: file (its SHA-256 name in the corpus cache), rule, path, and why, each checked against
-# PS3.6 2026e (and PS3.5 for Private Creators; PS3.5 Annex A and PS3.3 for V0208, the VR the
-# standard selects, and against DCMTK's dcmdump). Info findings (V0204, a known tag encoded as
+# corpus: V0201, V0202, V0203, V0208 and V0210 (errors) and V0205 (warnings, retired elements),
+# one per line: file (its SHA-256 name in the corpus cache), rule, path, and why, each checked
+# against PS3.6 2026e (and PS3.5 for Private Creators; PS3.5 Annex A and PS3.3 for V0208, the VR
+# the standard selects, and PS3.5 §A.4 for V0210, the form of Pixel Data; and against DCMTK's
+# dcmdump). Info findings (V0204, a known tag encoded as
 # UN) are not listed. tests/corpus.rs asserts that the error and warning findings are these, file
 # by file: a finding added or gone fails it. Fields are separated by TAB; lines starting with #
 # are comments.
@@ -121,6 +122,7 @@ e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb	V0201	(0011,001
 e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb	V0201	(0015,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb	V0201	(0019,0010)	Private Creator encoded UN: LO per PS3.5 §7.8.1, never UN (§6.2.2)
 e69a897ff0aa2ceedf0e930b799fe69593ab5921cf168b844608a8aa1e97fbdb	V0208	(7FE0,0010)	Pixel Data encoded OW, encapsulated: PS3.5 §A.4 gives OB
+ece20c1461547f502bab7f2cd5bb6fd754cc372dcdac691ae3f15abb372eb1aa	V0210	(7FE0,0010)	Pixel Data of a defined length (a sequence of items) in an encapsulated transfer syntax: PS3.5 §A.4 gives Encapsulated Format, of undefined length
 ee3da313f01d2b5054d635da07a5295ceb2886b1e332dc2ff3c4c318a18c86c1	V0202	(0008,0008)	Image Type has 1 value(s): PS3.6 gives VM 2-n
 ee3da313f01d2b5054d635da07a5295ceb2886b1e332dc2ff3c4c318a18c86c1	V0202	(0028,0034)	Pixel Aspect Ratio has 1 value(s): PS3.6 gives VM 2
 f04c83a5d49359b92d7fbb7b063b359000442b668b479ec15bb9a525e6b55fc0	V0201	(0018,9305)	Revolution Time encoded OB: PS3.6 gives FD

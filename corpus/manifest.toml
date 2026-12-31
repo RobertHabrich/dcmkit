@@ -3141,7 +3141,7 @@ sha256 = "ece20c1461547f502bab7f2cd5bb6fd754cc372dcdac691ae3f15abb372eb1aa"
 class = "bad"
 transfer_syntax = "JPEGLosslessSV1"
 note = "Encapsulated Pixel Data with a defined length, which PS3.5 Annex A.4 does not allow; read as one opaque value."
-expect = { parse = "ok", dump = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length." }, roundtrip = "exact", dcm2json = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length ('Only undefined length permitted')." }, validate = ["V0107", "V0301", "V0402"], pixels = { error = "Truncated", why = "Encapsulated Pixel Data with a defined length (see note), read as one value of 180956 bytes, not the 524288 bytes of a native frame" } }
+expect = { parse = "ok", dump = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length." }, roundtrip = "exact", dcm2json = { skip = "DCMTK 3.7.0 cannot read it: encapsulated Pixel Data with a defined length ('Only undefined length permitted')." }, validate = ["V0107", "V0210", "V0301", "V0402"], pixels = { error = "Truncated", why = "Encapsulated Pixel Data with a defined length (see note), read as one value of 180956 bytes, not the 524288 bytes of a native frame" } }
 
 [[file]]
 id = "gdcm/JPEGInvalidSecondFrag.dcm"
