@@ -23,6 +23,18 @@ impl Area {
         }))
     }
 
+    /// That of an image of this width and height in one tile, which starts where the reference grid does.
+    pub(super) fn of_image(sides: [u16; 2]) -> Self {
+        Self(sides.map(|side| [0, side.into()]))
+    }
+
+    /// The column and row of each sample, or cell, row by row.
+    pub(super) fn places(&self) -> impl Iterator<Item = [u64; 2]> + use<> {
+        let [columns, rows] = self.0;
+        (rows[0]..rows[1])
+            .flat_map(move |row| (columns[0]..columns[1]).map(move |column| [column, row]))
+    }
+
     /// The width and height.
     pub(super) fn sides(&self) -> [usize; 2] {
         self.0

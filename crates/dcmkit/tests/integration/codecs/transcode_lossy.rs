@@ -396,6 +396,7 @@ fn the_registry_says_before_encoding_whether_a_target_is_lossy() {
         (uids::JPEG_LOSSLESS, false),
         (uids::JPEG_LOSSLESS_SV1, false),
         (uids::JPEGLS_LOSSLESS, false),
+        (uids::JPEG2000_LOSSLESS, false),
         (
             uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
             false,

@@ -1,8 +1,9 @@
 //! What is wrong with a JPEG 2000 codestream.
 
-use crate::codecs::{CodecError, PhotometricInterpretation};
+use crate::codecs::{CodecError, PhotometricInterpretation, SampleType};
 
-/// What [`Jpeg2000Decoder`](crate::codecs::Jpeg2000Decoder) puts into a [`CodecError`]. An `offset` is
+/// What [`Jpeg2000Decoder`](crate::codecs::Jpeg2000Decoder) and
+/// [`Jpeg2000Encoder`](crate::codecs::Jpeg2000Encoder) put into a [`CodecError`]. An `offset` is
 /// that of a byte of the compressed frame, counted from 0; of a marker, that of its byte `FF`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -231,6 +232,39 @@ pub enum Jpeg2000Error {
          numbers"
     )]
     FloatingPoint,
+
+    /// The frame to encode has a Photometric Interpretation that PS3.5 Table 8.2.4-1 does not permit for
+    /// native samples, or not with samples of this type: in
+    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error(
+        "a frame of {photometric_interpretation} with {} samples of {bits_stored} bits is not \
+         permitted in JPEG 2000 Lossless (PS3.5 §8.2.4)",
+        if *.sample_type == SampleType::Signed { "signed" } else { "unsigned" }
+    )]
+    NotPermitted {
+        /// Photometric Interpretation (0028,0004).
+        photometric_interpretation: PhotometricInterpretation,
+        /// Bits Stored (0028,0101).
+        bits_stored: u16,
+        /// What the samples are, by Pixel Representation (0028,0103).
+        sample_type: SampleType,
+    },
+
+    /// The samples of the frame to encode are over 16 bits, or in a cell that PS3.5 Table 8.2.4-1 does not
+    /// permit for the interpretation: 1 bit is for grayscale only, and a palette has cells of 8 or 16. In
+    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
+    #[error(
+        "{photometric_interpretation} samples of {bits_stored} bits in cells of {bits_allocated} are not \
+         encoded as JPEG 2000, which has up to 16 bits stored, in the cells of PS3.5 Table 8.2.4-1"
+    )]
+    SampleSize {
+        /// Photometric Interpretation (0028,0004).
+        photometric_interpretation: PhotometricInterpretation,
+        /// Bits Allocated (0028,0100).
+        bits_allocated: u16,
+        /// Bits Stored (0028,0101).
+        bits_stored: u16,
+    },
 }
 
 /// An error of the codec as the one its variant says it is in.
@@ -247,7 +281,9 @@ impl From<Jpeg2000Error> for CodecError {
             | Jpeg2000Error::TooManyBlocks { .. }
             | Jpeg2000Error::ComponentCount { .. }
             | Jpeg2000Error::SharedSamples { .. }
-            | Jpeg2000Error::FloatingPoint => Self::unsupported(error),
+            | Jpeg2000Error::FloatingPoint
+            | Jpeg2000Error::NotPermitted { .. }
+            | Jpeg2000Error::SampleSize { .. } => Self::unsupported(error),
             _ => Self::malformed(error),
         }
     }

@@ -1,5 +1,6 @@
 //! What is the same in encoding a frame without loss as JPEG Lossless and as JPEG-LS: which frames
-//! PS3.5 permits, how the encoded one is described, and the identifiers of its components.
+//! PS3.5 permits, how the encoded one is described, which JPEG 2000 has too, and the identifiers of its
+//! components.
 
 use crate::codecs::writer::Component;
 use crate::codecs::{

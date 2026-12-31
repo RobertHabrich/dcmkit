@@ -548,7 +548,7 @@ fn an_overlay_is_not_kept_if_the_samples_move() {
     let mut set = image(GRAY12, 1, vec![0; 16]);
     set.insert(us(tags::OVERLAY_BIT_POSITION, 12));
     let native = file(EXPLICIT, set);
-    let target = compressed(uids::JPEG2000_LOSSLESS);
+    let target = compressed(uids::JPEG2000);
     let transcode = |high| {
         let codecs = CodecRegistry::new().with_encoder(target.uid(), codec(high));
         Transcoder::new(codecs).transcode(&native, target)
@@ -564,7 +564,7 @@ fn an_overlay_is_not_kept_if_the_samples_move() {
 // Covers: REQ-CODEC-0011
 #[test]
 fn another_sign_is_refused_where_an_attribute_depends_on_it() {
-    let source = compressed(uids::JPEG2000_LOSSLESS);
+    let source = compressed(uids::JPEG2000);
     let codec = Relabels {
         high: 11,
         sample_type: SampleType::Signed,

@@ -52,8 +52,8 @@ use view::{PixelData, view};
 /// # What the target cannot hold
 /// That is an error with the frame it is about ([`ImageTranscodeError::Encode`]), and there is no
 /// result: no sample is changed so that it fits. There is one exception, in which nothing is lost:
-/// native `YBR_FULL_422`, which RLE, JPEG Lossless and JPEG-LS cannot hold, is written as `YBR_FULL`,
-/// with each chrominance value for both of the pixels it belongs to
+/// native `YBR_FULL_422`, which RLE, JPEG Lossless, JPEG-LS and JPEG 2000 without a loss cannot hold, is
+/// written as `YBR_FULL`, with each chrominance value for both of the pixels it belongs to
 /// ([`TranscodeIssue::ChrominanceRepeated`]).
 ///
 /// The bits of a cell outside Bits Stored (0028,0101) mean nothing (PS3.5 §8.1.1), and an encoder may
@@ -64,7 +64,8 @@ use view::{PixelData, view};
 /// ([`ImageTranscodeError::Overlay`]).
 ///
 /// The colors are not converted either. A JPEG image in `YBR_FULL_422` decodes to `YBR_FULL`, and is
-/// written as that.
+/// written as that. `RGB` in JPEG 2000 says `YBR_RCT`, as a part of how the image is encoded (PS3.5 §8.2.4),
+/// and is `RGB` again once it is decoded.
 ///
 /// # Planar Configuration
 /// The attribute says how the samples of the image that is written are stored, and an encoder says it
@@ -74,8 +75,8 @@ use view::{PixelData, view};
 /// encodes them. Whether an image is an ultrasound one is decided as the validator's rule `V0404` does:
 /// its SOP Class, that of the data set or else the Media Storage SOP Class of the File Meta
 /// Information, has an IOD with the US Image Module (PS3.3 §C.8.5.6), and it has more than one sample
-/// per pixel. Under JPEG Lossless and JPEG-LS Lossless the Planar Configuration is 0, as that table asks
-/// of them. Any other image keeps the order it has where the target allows it (PS3.5 Table 8.2.2-1).
+/// per pixel. Under JPEG Lossless, JPEG-LS Lossless and JPEG 2000 the Planar Configuration is 0, as that table
+/// asks of them. Any other image keeps the order it has where the target allows it (PS3.5 Table 8.2.2-1).
 ///
 /// # A compressed image and its attributes
 /// Where a compressed frame says something else than the attributes, the frame is right (PS3.5 §8.2.1).

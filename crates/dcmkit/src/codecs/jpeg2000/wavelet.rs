@@ -1,9 +1,10 @@
 //! The inverse wavelet transformations (T.800 Annex F): the reversible one of integers, and the
-//! irreversible one.
+//! irreversible one. And the forward one that is reversible, for the encoder.
 //!
 //! The coefficients of a component of a tile are in one array of its size. Before a decomposition level is
 //! undone, the low-pass subband is in the upper left corner of the part that the result takes, the one
-//! that is high-pass by columns to the right of it, and the other two below. So the result is in place.
+//! that is high-pass by columns to the right of it, and the other two below. So the result is in place, as
+//! is that of the way back.
 
 use crate::codecs::CodecError;
 use crate::codecs::jpeg2000::budget::Budget;
@@ -295,6 +296,103 @@ pub(super) fn undo<T: Number>(
     }
 }
 
+/// Does a decomposition level of the reversible transformation (T.800 §F.4.2, §F.4.8.1), the way back from
+/// [`undo`]: makes the four subbands of `area` of a resolution level in its place in `samples`, whose rows are
+/// of `stride`.
+///
+/// The numbers are far from 32 bits, by the bound at `guard_bits` in `encoder`.
+pub(super) fn analyze(samples: &mut [i32], stride: usize, area: &Area, lines: &mut Lines<i32>) {
+    let [width, height] = area.sides();
+    if width == 0 || height == 0 {
+        return;
+    }
+    let [columns, rows] = area.0;
+    // By columns first, and then by rows: the other way round than `undo`.
+    let lens = low_and_high(rows);
+    let starts_high = !rows[0].is_multiple_of(2);
+    if height == 1 {
+        if starts_high {
+            for one in &mut samples[..width] {
+                *one = one.wrapping_mul(2);
+            }
+        }
+    } else {
+        for first in (0..width).step_by(COLUMNS) {
+            let number = COLUMNS.min(width - first);
+            let line = &mut lines.columns;
+            line.start(lens, starts_high);
+            let [low, high] = line.parts();
+            let (one, other) = if starts_high {
+                (high, low)
+            } else {
+                (low, high)
+            };
+            let mut from = samples[first..].chunks(stride);
+            let mut other = other.iter_mut();
+            for one in one {
+                for to in [Some(one), other.next()].into_iter().flatten() {
+                    if let Some(from) = from.next() {
+                        copy_columns(&from[..number], to);
+                    }
+                }
+            }
+            analyze_line(line);
+            let [low, high] = line.parts();
+            let to = samples[first..].chunks_mut(stride);
+            for (from, to) in low.iter().chain(&*high).zip(to) {
+                to[..number].copy_from_slice(&from[..number]);
+            }
+        }
+    }
+
+    let lens = low_and_high(columns);
+    let starts_high = !columns[0].is_multiple_of(2);
+    for row in samples.chunks_mut(stride).take(height) {
+        let row = &mut row[..width];
+        if width == 1 {
+            if starts_high {
+                row[0] = row[0].wrapping_mul(2);
+            }
+            continue;
+        }
+        let line = &mut lines.row;
+        line.start(lens, starts_high);
+        let [low, high] = line.parts();
+        separate(row, starts_high, low, high);
+        analyze_line(line);
+        let [low, high] = line.parts();
+        let (to_low, to_high) = row.split_at_mut(lens[0]);
+        to_low.copy_from_slice(low);
+        to_high.copy_from_slice(high);
+    }
+}
+
+/// T.800 Equations F-9 and F-10, for a line of two samples or more: those at even places are in its low-pass
+/// part, and the others in its high-pass part.
+fn analyze_line<C: Coefficients<i32>>(line: &mut Line<C>) {
+    line.lift_high(|one, before, after| one.wrapping_sub(before.wrapping_add(after) >> 1));
+    line.lift_low(|one, before, after| {
+        one.wrapping_add(before.wrapping_add(after).wrapping_add(2) >> 2)
+    });
+}
+
+/// Takes the samples of `row` in turn into the low-pass and the high-pass ones, the way back from
+/// [`interleave`].
+fn separate(row: &[i32], starts_high: bool, low: &mut [i32], high: &mut [i32]) {
+    let (one, other) = if starts_high {
+        (high, low)
+    } else {
+        (low, high)
+    };
+    let (pairs, last) = row.as_chunks::<2>();
+    for ((pair, one), other) in pairs.iter().zip(&mut *one).zip(other) {
+        [*one, *other] = *pair;
+    }
+    if let ([last], Some(one)) = (last, one.last_mut()) {
+        *one = *last;
+    }
+}
+
 #[inline]
 fn copy_columns<T: Copy>(from: &[T], to: &mut [T; COLUMNS]) {
     if let Some(from) = from.first_chunk() {
@@ -447,6 +545,21 @@ mod tests {
         #[test]
         fn the_reversible_transformation_is_undone_exactly((area, samples) in images()) {
             prop_assert_eq!(undone(&analyzed(&samples, &area), &area), samples);
+        }
+
+        /// The encoder's transformation against the one that these tests have, in rows longer than the area.
+        // Covers: REQ-CODEC-0008
+        #[test]
+        fn a_level_is_done_as_the_standard_has_it((area, samples) in images()) {
+            const MORE: usize = 3;
+            let [width, _] = area.sides();
+            let wide = |rows: &[i32]| -> Vec<i32> {
+                (rows.chunks(width)).flat_map(|row| [row, &[7; MORE]].concat()).collect()
+            };
+            let mut ours = wide(&samples);
+            let mut lines = Lines::new(area.sides(), &mut Budget::new(0)).unwrap();
+            analyze(&mut ours, width + MORE, &area, &mut lines);
+            prop_assert_eq!(ours, wide(&analyzed(&samples, &area)));
         }
 
         // Covers: REQ-CODEC-0008

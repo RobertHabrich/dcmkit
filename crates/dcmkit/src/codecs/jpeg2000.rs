@@ -5,17 +5,23 @@
 //! Then each tile is decoded ([`tile`]): its packets are read in their order ([`progression`]), and say
 //! which data belong to which code block ([`packets`], [`packed`], [`tag_tree`]). From these come the coefficients
 //! ([`block`], [`flags`], [`contexts`], [`mq`]), and from the coefficients the samples ([`wavelet`], [`samples`]).
+//!
+//! The way back, without a loss, is in [`encoder`].
 
 mod block;
+mod block_encoder;
 mod boxes;
 mod budget;
 mod coding;
 mod contexts;
+mod encoder;
 mod error;
 mod flags;
 mod headers;
 mod mq;
+mod mq_encoder;
 mod packed;
+mod packet_writer;
 mod packets;
 mod progression;
 mod samples;
@@ -24,6 +30,7 @@ mod tag_tree;
 mod tile;
 mod wavelet;
 
+pub use encoder::Jpeg2000Encoder;
 pub use error::Jpeg2000Error;
 
 use crate::codecs::decode::{allocatable, count, of_precision, reserve};
@@ -211,7 +218,7 @@ impl Jpeg2000Decoder {
     }
 }
 
-/// The most bits of a sample that are decoded, as many as DICOM has for JPEG 2000 in practice.
+/// The most bits of a sample that are decoded and encoded, as many as DICOM has for JPEG 2000 in practice.
 const MOST_BITS: u8 = 16;
 
 impl Decoder for Jpeg2000Decoder {
