@@ -242,8 +242,7 @@ to any user of the library: no application-specific hook or API.
   RLE, JPEG (Baseline, Extended 12-bit, Lossless), JPEG-LS, JPEG 2000 with HTJ2K, JPEG XL, and
   Deflated Image Frame; encoding of RLE, JPEG Lossless SV1, JPEG-LS lossless, JPEG 2000
   lossless and JPEG Baseline (`REQ-CODEC-0005…0010`). All are our own but JPEG
-  XL and Deflate, which come from pure-Rust crates (JPEG 2000 too, until our decoder replaces it);
-  no C, and every codec builds for WASM.
+  XL and Deflate, which come from pure-Rust crates; no C, and every codec builds for WASM.
 - Compressed transcoding and `dcmkit conv` to and from compressed syntaxes (`REQ-CODEC-0011`,
   `REQ-TOOL-0003`).
 - Transcoding while sending, as the caller opts in: the Storage SCU and
