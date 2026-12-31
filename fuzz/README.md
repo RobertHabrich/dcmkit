@@ -69,7 +69,9 @@ rest is by hand:
 - a transfer syntax that always loses something, as the library's own list has it, goes into
   `lossy_source` in `src/codecs/transcode.rs`; one that can be lossless too, as JPEG 2000 can, does
   not. With an encoder, what Photometric Interpretation its result has is checked
-  against the source for JPEG Baseline only, by `baseline_label` there;
+  against the source for JPEG Baseline only, by `baseline_label` there. A lossless one whose result has
+  another interpretation than its frames once they are decoded, as JPEG 2000 has for `RGB`, goes into
+  `same_frames`;
 - it needs seeds (below). Those of a codec behind a feature can be made, and be expected by the test
   that replays them, only where the feature is on;
 - its documented memory may need another `-malloc_limit_mb` ("In CI").
@@ -161,7 +163,7 @@ document beside the frame:
 | Target | Limits it sets | Largest allocation | `-malloc_limit_mb` |
 |---|---|---|---|
 | `codec` | a frame of 4 MiB | of the decoder of JPEG 2000, 33 MiB: 8 times the frame, and 1 MiB. The others take at most the frame at once, and 3 MiB for some lines | 34 |
-| `transcode` | a frame of 1 MiB, 4 MiB of Pixel Data | of the decoder of JPEG 2000, 9 MiB; of an encoder, 10 MiB for some lines, 8 bytes for each of up to a million samples, or a codestream of JPEG-LS as it grows, which has at most 4 times the bits of the frame, twice; and the result as it grows, twice the Pixel Data | 12 |
+| `transcode` | a frame of 1 MiB, 4 MiB of Pixel Data | of the decoder of JPEG 2000, 9 MiB; of an encoder, 10 MiB for some lines, 8 bytes for each of up to a million samples, 4 bytes for each sample of a component with JPEG 2000 (a frame of single bits is of 256 KiB at most there, so 8 MiB), or a codestream of JPEG-LS as it grows, which has at most 4 times the bits of the frame, twice; and the result as it grows, twice the Pixel Data | 12 |
 | `encapsulate` | a frame of 1 MiB | 3 MiB for some lines | 4 |
 
 An allocation of exactly the limit counts as over it. A codec that is added and documents more needs
