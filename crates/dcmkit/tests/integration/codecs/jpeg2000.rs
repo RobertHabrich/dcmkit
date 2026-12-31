@@ -251,7 +251,8 @@ proptest! {
 
     /// Whatever is missing at the end of a codestream, it is an error and never an image with a part
     /// invented; only the marker at the end can be left out. Also where the length of the last
-    /// tile-part is not stated, so that nothing in the headers says that something is missing.
+    /// tile-part is not stated, so that nothing in the headers says that something is missing. There an
+    /// EPH at the end of the data can be left out as well.
     // Covers: REQ-CODEC-0004
     #[test]
     fn a_codestream_that_is_cut_short_is_an_error(
@@ -273,7 +274,17 @@ proptest! {
         let end = stream.len() - 2;
         let (whole, _, _) = decode(LOSSLESS, &set, &stream[..end]).unwrap();
         prop_assert_eq!(whole, frame_of(&encoder));
-        stream.truncate(cut.index(end));
+        // A last packet without data ends with its marker EPH, if it has one. That may be missing, as all
+        // of the image is there without it. In the data of a code block no byte after FF is as high.
+        let mut needed = end;
+        if open && stream[..end].ends_with(&[0xFF, 0x92]) {
+            needed -= 2;
+            for kept in [needed, needed + 1] {
+                let (whole, _, _) = decode(LOSSLESS, &set, &stream[..kept]).unwrap();
+                prop_assert_eq!(whole, frame_of(&encoder));
+            }
+        }
+        stream.truncate(cut.index(needed));
         let (error, malformed) = error(decode(LOSSLESS, &set, &stream));
         prop_assert!(malformed, "{:?}", error);
     }

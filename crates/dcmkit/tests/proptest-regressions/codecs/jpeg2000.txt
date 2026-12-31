@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 377682aa1568157b71cf53387f71ad9ac6414912084ab9a2fdb07fd577a5679e # shrinks to a 27x9 image of two layers whose last packet has no data and ends with EPH, cut before it, open = true
