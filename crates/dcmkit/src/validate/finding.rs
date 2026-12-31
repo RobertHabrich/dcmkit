@@ -408,7 +408,11 @@ pub enum Rule {
     /// from the element's own outwards; where it has no valid value, or the reading stopped
     /// before it
     /// ([`ValidateOptions::stopped_before`](crate::validate::ValidateOptions::stopped_before)),
-    /// nothing is selected. The message gives the clause and the value that selects.
+    /// nothing is selected. Not checked for any element inside a private sequence, at any depth
+    /// (standard sequences nested in its items included): the standard elements there use the
+    /// VRs PS3.6 defines, and their semantics and the definition of their attribute values are
+    /// implementation dependent (PS3.5 §7.8.2), so nothing selects a VR; [`Rule::VrMismatch`]
+    /// still applies. The message gives the clause and the value that selects.
     VrNotSelected = 208,
     /// A private data element is encoded with a VR, or has a number of values, other than the
     /// entry of the [private dictionary](crate::validate::ValidateOptions::private_dictionary) the

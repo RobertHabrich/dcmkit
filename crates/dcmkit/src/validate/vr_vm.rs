@@ -59,7 +59,10 @@
 //!   attribute that selects is taken from the nearest data set or item that holds it, from the
 //!   element's own outwards; where it has no valid value, nothing is selected. Checked only where
 //!   the transfer syntax is known to be explicit VR, and not in the items of a sequence encoded as
-//!   UN, as for the private UN above;
+//!   UN, as for the private UN above. Not for any element inside a private sequence, at any depth
+//!   (standard sequences nested in its items included): there the semantics and the definition of
+//!   their attribute values are implementation dependent (PS3.5 §7.8.2), so nothing selects a
+//!   VR; [`Rule::VrMismatch`] still applies, the VRs being those PS3.6 defines;
 //! - [`Rule::PixelDataNotEncapsulated`]: at the top level of a data set known to be in an
 //!   encapsulated transfer syntax, Pixel Data (7FE0,0010) that is not in Encapsulated Format (PS3.5
 //!   §A.4), or Float or Double Float Pixel Data. Of the form, not of the VR: it is reported beside a
@@ -715,6 +718,7 @@ impl Walk<'_, '_, '_> {
             && self.part == Part::Dataset
             && !expected.private
             && !element.tag.is_private()
+            && !self.in_private_sequence()
             && let Some(selected) = self.selected(element)
             && selected.vr != vr
         {
@@ -901,6 +905,14 @@ impl Walk<'_, '_, '_> {
             expected.source
         );
         self.report(expected.authority.mismatch(Rule::VmMismatch), tag, message);
+    }
+
+    /// Whether the element is inside an item of a private sequence, at any depth: its VR is then
+    /// not selected by anything the standard says (PS3.5 §7.8.2: the standard elements there use
+    /// the VRs PS3.6 defines, and their semantics and the definition of their attribute values
+    /// are implementation dependent).
+    fn in_private_sequence(&self) -> bool {
+        self.path.iter().any(|step| step.tag.is_private())
     }
 
     /// The VR the standard selects for `element`, a standard data element of the item the walk
