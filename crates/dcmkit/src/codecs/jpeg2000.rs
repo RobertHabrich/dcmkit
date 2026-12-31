@@ -35,8 +35,7 @@ use crate::codecs::{
 };
 use crate::dictionary::uids;
 
-/// The decoder of JPEG 2000 Part 1 (ITU-T T.800, PS3.5 §8.2.4), with the Cargo feature `jpeg2000`, for
-/// two transfer syntaxes:
+/// The decoder of JPEG 2000 Part 1 (ITU-T T.800, PS3.5 §8.2.4), for two transfer syntaxes:
 /// - JPEG 2000 Image Compression (Lossless Only), `1.2.840.10008.1.2.4.90`;
 /// - JPEG 2000 Image Compression, `1.2.840.10008.1.2.4.91`.
 ///

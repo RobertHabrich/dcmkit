@@ -3,7 +3,8 @@
 - **Status:** accepted
 - **Date:** 2026-12-19
 - **Changed by:** [ADR 0009](0009-one-library-crate.md) (point 5: a module of `dcmkit`, not a crate),
-  [ADR 0013](0013-jpeg-2000-of-our-own.md) (point 2: JPEG 2000 and HTJ2K are our own)
+  [ADR 0013](0013-jpeg-2000-of-our-own.md) (point 2: JPEG 2000 and HTJ2K are our own; point 5: without
+  the feature `jpeg2000`)
 - **Issue:** #50 · **Requirement:** REQ-CODEC-0004 to REQ-CODEC-0010
 
 ## Context
@@ -52,7 +53,8 @@ JPEG 2000 (ITU-T T.803). Lossless decoding has one right answer.
    through a registry keyed by transfer syntax UID. An application may register its own codec
    for a transfer syntax, a wrapper of a C library included, which then replaces the built-in one.
 5. *(Changed by [ADR 0009](0009-one-library-crate.md), point 4: the module `dcmkit::codecs`, with
-   the features `jpeg2000` and `jpeg-xl` only, off by default.)*
+   the features `jpeg2000` and `jpeg-xl` only, off by default; and by
+   [ADR 0013](0013-jpeg-2000-of-our-own.md), point 3: without the feature `jpeg2000`.)*
    **One crate, `dcmkit-codecs`, one Cargo feature per codec** (`rle`, `jpeg`, `jpeg-ls`,
    `jpeg2000` with HTJ2K, `jpeg-xl`, `deflate-frames`), all on by default. The crate also holds
    the pixel description, native frame access, rendering, and compressed transcoding. It comes

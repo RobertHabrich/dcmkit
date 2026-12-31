@@ -15,8 +15,8 @@ A correctness-first DICOM library in Rust, implemented from the standard.
 - **DICOMDIRs:** read as a tree of records, and written from a set of files.
 - **Network,** with the feature `tokio`: C-ECHO, C-STORE, C-FIND, C-MOVE and C-GET as SCU and SCP,
   with your own async handlers.
-- **Images:** the frames of uncompressed Pixel Data, of RLE Lossless, JPEG, JPEG-LS, Deflated Image
-  Frame Compression and, with the feature `jpeg2000`, JPEG 2000 are decoded, and rendered for
+- **Images:** the frames of uncompressed Pixel Data, of RLE Lossless, JPEG, JPEG-LS, JPEG 2000 and
+  Deflated Image Frame Compression are decoded, and rendered for
   display; no other compression yet. Encoded are RLE Lossless, JPEG Baseline, JPEG Lossless and JPEG-LS
   Lossless.
 
@@ -33,10 +33,9 @@ cargo add dcmkit --features tokio   # and the network
 | Feature | Brings |
 |---------|--------|
 | `tokio` | Associations over tokio, a server of them, and the service classes (`dcmkit::services`) |
-| `jpeg2000` | Decoding of images in JPEG 2000 (`dcmkit::codecs`) |
 | `jiff` | Conversions between DICOM dates and times and the types of the `jiff` crate |
 
-All are off by default. Rust 1.95 or later is needed; a release that needs a newer one says so in
+Both are off by default. Rust 1.95 or later is needed; a release that needs a newer one says so in
 the changelog, and does not count as breaking for it.
 
 ```rust

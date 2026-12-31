@@ -5,39 +5,37 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-#[cfg(feature = "jpeg2000")]
-use crate::codecs::Jpeg2000Decoder;
 use crate::codecs::decode::{check_native, len};
 use crate::codecs::native::clear_unused_bits;
 use crate::codecs::start::STARTS;
 use crate::codecs::{
     CodecError, Compression, Decoder, DeflatedImageFrame, EncapsulatedUncompressed, Encoder,
-    JpegBaselineEncoder, JpegDecoder, JpegLosslessEncoder, JpegLsDecoder, JpegLsEncoder,
-    PixelDescription, RleLossless,
+    Jpeg2000Decoder, JpegBaselineEncoder, JpegDecoder, JpegLosslessEncoder, JpegLsDecoder,
+    JpegLsEncoder, PixelDescription, RleLossless,
 };
 use crate::dictionary::uids;
 
 /// The codecs by the transfer syntax they are for: those of the library, and an application's own.
 /// And how a codestream of the transfer syntax starts, which is known of some without a codec.
 ///
-/// It is cheap to clone. The library has these; the features are those of the crate `dcmkit`:
+/// It is cheap to clone. The library has these:
 ///
-/// | Transfer syntax | Decoder | Encoder | Feature | Start of a codestream |
-/// |---|---|---|---|---|
-/// | Encapsulated Uncompressed Explicit VR Little Endian, `1.2.840.10008.1.2.1.98` | [`EncapsulatedUncompressed`] | [`EncapsulatedUncompressed`] | none | not needed |
-/// | Deflated Image Frame Compression, `1.2.840.10008.1.2.8.1` | [`DeflatedImageFrame`] | none | none | not needed |
-/// | RLE Lossless, `1.2.840.10008.1.2.5` | [`RleLossless`] | [`RleLossless`] | none | not needed |
-/// | JPEG Baseline (Process 1), `1.2.840.10008.1.2.4.50` | [`JpegDecoder`] | [`JpegBaselineEncoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
-/// | JPEG Extended (Process 2 and 4), `1.2.840.10008.1.2.4.51` | [`JpegDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
-/// | JPEG Lossless (Process 14), `1.2.840.10008.1.2.4.57` | [`JpegDecoder`] | [`JpegLosslessEncoder`], with selection value 1 | none | SOI (`FF D8`) and the `FF` of the next marker |
-/// | JPEG Lossless SV1 (Process 14, Selection Value 1), `1.2.840.10008.1.2.4.70` | [`JpegDecoder`] | [`JpegLosslessEncoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
-/// | JPEG-LS Lossless, `1.2.840.10008.1.2.4.80` | [`JpegLsDecoder`] | [`JpegLsEncoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
-/// | JPEG-LS Near-Lossless, `1.2.840.10008.1.2.4.81` | [`JpegLsDecoder`] | none | none | SOI (`FF D8`) and the `FF` of the next marker |
-/// | JPEG 2000 Lossless Only, `1.2.840.10008.1.2.4.90` | `Jpeg2000Decoder` | none | `jpeg2000` | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
-/// | JPEG 2000, `1.2.840.10008.1.2.4.91` | `Jpeg2000Decoder` | none | `jpeg2000` | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
-/// | HTJ2K Lossless Only, `1.2.840.10008.1.2.4.201` | none | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
-/// | HTJ2K Lossless Only, RPCL, `1.2.840.10008.1.2.4.202` | none | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
-/// | HTJ2K, `1.2.840.10008.1.2.4.203` | none | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+/// | Transfer syntax | Decoder | Encoder | Start of a codestream |
+/// |---|---|---|---|
+/// | Encapsulated Uncompressed Explicit VR Little Endian, `1.2.840.10008.1.2.1.98` | [`EncapsulatedUncompressed`] | [`EncapsulatedUncompressed`] | not needed |
+/// | Deflated Image Frame Compression, `1.2.840.10008.1.2.8.1` | [`DeflatedImageFrame`] | none | not needed |
+/// | RLE Lossless, `1.2.840.10008.1.2.5` | [`RleLossless`] | [`RleLossless`] | not needed |
+/// | JPEG Baseline (Process 1), `1.2.840.10008.1.2.4.50` | [`JpegDecoder`] | [`JpegBaselineEncoder`] | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG Extended (Process 2 and 4), `1.2.840.10008.1.2.4.51` | [`JpegDecoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG Lossless (Process 14), `1.2.840.10008.1.2.4.57` | [`JpegDecoder`] | [`JpegLosslessEncoder`], with selection value 1 | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG Lossless SV1 (Process 14, Selection Value 1), `1.2.840.10008.1.2.4.70` | [`JpegDecoder`] | [`JpegLosslessEncoder`] | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG-LS Lossless, `1.2.840.10008.1.2.4.80` | [`JpegLsDecoder`] | [`JpegLsEncoder`] | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG-LS Near-Lossless, `1.2.840.10008.1.2.4.81` | [`JpegLsDecoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
+/// | JPEG 2000 Lossless Only, `1.2.840.10008.1.2.4.90` | [`Jpeg2000Decoder`] | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+/// | JPEG 2000, `1.2.840.10008.1.2.4.91` | [`Jpeg2000Decoder`] | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+/// | HTJ2K Lossless Only, `1.2.840.10008.1.2.4.201` | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+/// | HTJ2K Lossless Only, RPCL, `1.2.840.10008.1.2.4.202` | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+/// | HTJ2K, `1.2.840.10008.1.2.4.203` | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
 ///
 /// The start tells the frames apart where neither an offset table nor the number of fragments does:
 /// see [`ImageFrames`](crate::codecs::ImageFrames#where-the-compressed-frames-start). It is not
@@ -111,13 +109,6 @@ pub(super) fn unpadded(uid: &str) -> &str {
     uid.trim_end_matches(['\0', ' '])
 }
 
-/// The Cargo feature that has a decoder for the transfer syntax `uid`, if there is one and it is off.
-pub(super) fn feature_of_decoder(uid: &str) -> Option<&'static str> {
-    let is_off = cfg!(not(feature = "jpeg2000"));
-    let has_one = matches!(unpadded(uid), uids::JPEG2000_LOSSLESS | uids::JPEG2000);
-    (is_off && has_one).then_some("jpeg2000")
-}
-
 impl CodecRegistry {
     /// How many bytes of a fragment the function given to
     /// [`with_codestream_start`](Self::with_codestream_start) gets, if there are as many.
@@ -133,8 +124,7 @@ impl CodecRegistry {
             codecs.with_codestream_start(uid, is_start)
         });
         let uncompressed = uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN;
-        let codecs = none
-            .with_decoder(uncompressed, EncapsulatedUncompressed::new())
+        none.with_decoder(uncompressed, EncapsulatedUncompressed::new())
             .with_encoder(uncompressed, EncapsulatedUncompressed::new())
             .with_decoder(
                 uids::DEFLATED_IMAGE_FRAME_COMPRESSION,
@@ -151,12 +141,9 @@ impl CodecRegistry {
             .with_encoder(uids::JPEG_LOSSLESS_SV1, JpegLosslessEncoder::new())
             .with_decoder(uids::JPEGLS_LOSSLESS, JpegLsDecoder::new())
             .with_encoder(uids::JPEGLS_LOSSLESS, JpegLsEncoder::new())
-            .with_decoder(uids::JPEGLS_NEAR_LOSSLESS, JpegLsDecoder::new());
-        #[cfg(feature = "jpeg2000")]
-        let codecs = codecs
+            .with_decoder(uids::JPEGLS_NEAR_LOSSLESS, JpegLsDecoder::new())
             .with_decoder(uids::JPEG2000_LOSSLESS, Jpeg2000Decoder::new())
-            .with_decoder(uids::JPEG2000, Jpeg2000Decoder::new());
-        codecs
+            .with_decoder(uids::JPEG2000, Jpeg2000Decoder::new())
     }
 
     /// These codecs with `decoder` for the transfer syntax `uid`, in place of the one there is.

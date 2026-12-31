@@ -384,43 +384,38 @@ fn a_transfer_syntax_without_a_codec_is_an_error_of_the_frame() {
         if uid == uids::JPEG2000MC)
     );
 
-    let feature = Some("jpeg2000");
+    // As one is that a feature would bring; none does now.
+    let feature = Some("other");
     let uid = "1.2".to_owned();
     assert_eq!(
         CodecError::NoDecoder { uid, feature }.to_string(),
-        "there is no decoder for the transfer syntax 1.2; the Cargo feature `jpeg2000` of dcmkit \
+        "there is no decoder for the transfer syntax 1.2; the Cargo feature `other` of dcmkit \
          has one"
     );
 }
 
-/// The feature is named where there would be a decoder with it, and for nothing that it does not bring.
+/// The registry has a decoder of JPEG 2000 Part 1 in every build, and none for the other codestreams that
+/// start so, which no feature brings either.
 // Covers: REQ-CODEC-0004
 #[test]
-fn the_feature_that_brings_a_decoder_is_named() {
+fn every_build_decodes_the_same_kinds_of_jpeg_2000() {
     let codecs = CodecRegistry::new();
     let set = with_fragments(image(GRAY, (1, 2), 8, 1), vec![], vec![vec![1, 2]]);
-    let description = PixelDescription::of(&set).unwrap();
-    for (uid, expected) in [
-        (uids::JPEG2000_LOSSLESS, Some("jpeg2000")),
-        (uids::JPEG2000, Some("jpeg2000")),
-        (uids::JPEG2000MC_LOSSLESS, None),
-        (uids::JPEG2000MC, None),
-        (uids::HTJ2K_LOSSLESS, None),
-        (uids::HTJ2K, None),
+    for (uid, is_there) in [
+        (uids::JPEG2000_LOSSLESS, true),
+        (uids::JPEG2000, true),
+        (uids::JPEG2000MC_LOSSLESS, false),
+        (uids::JPEG2000MC, false),
+        (uids::HTJ2K_LOSSLESS, false),
+        (uids::HTJ2K, false),
     ] {
-        let error = codecs.encode(uid, &[1, 2], &description).unwrap_err();
-        assert!(
-            matches!(error, CodecError::NoEncoder { feature: None, .. }),
-            "{uid}"
-        );
-        let there = cfg!(feature = "jpeg2000") && expected.is_some();
         let frames = ImageFrames::of(&set, uid, &codecs).unwrap();
         let ImageFrameError::Codec { source, .. } = frames.get(0).unwrap_err() else {
             panic!("{uid}");
         };
         match source {
-            CodecError::NoDecoder { feature, .. } if !there => assert_eq!(feature, expected),
-            CodecError::Malformed(_) if there => {}
+            CodecError::NoDecoder { feature: None, .. } if !is_there => {}
+            CodecError::Malformed(_) if is_there => {}
             other => panic!("{uid}: {other}"),
         }
     }

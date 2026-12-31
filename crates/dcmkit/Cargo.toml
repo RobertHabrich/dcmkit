@@ -59,12 +59,10 @@ tokio = { version = "1.47", optional = true, features = [
 ] }
 
 # A feature exists only where it switches a third-party dependency, and none is on by default
-# (docs/decisions/0009-one-library-crate.md, point 3). `jpeg2000` no longer does, and goes with #951.
+# (docs/decisions/0009-one-library-crate.md, point 3).
 [features]
 # Conversions between `object::{Date, Time, DateTime}` and the `jiff` crate's types.
 jiff = ["dep:jiff"]
-# The decoder of JPEG 2000 (`codecs::Jpeg2000Decoder`), in the codec registry.
-jpeg2000 = []
 # Associations over tokio (`net::association`), a server of them (`net::server`), and the service
 # classes on them (`services`). Without it, `net` has the protocol parts only, without any I/O.
 tokio = ["dep:tokio"]
@@ -99,11 +97,6 @@ tokio = { version = "1", features = [
     "test-util",
     "time",
 ] }
-
-# The seeds of every codec, also of the one behind a feature.
-[[example]]
-name = "codec_fuzz_seeds"
-required-features = ["jpeg2000"]
 
 [[example]]
 name = "query_retrieve_scp"

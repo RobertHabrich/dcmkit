@@ -4,6 +4,7 @@
 - **Date:** 2026-12-23
 - **Issue:** #812 · **Requirement:** none
 - **Changes:** [ADR 0008](0008-codec-strategy.md), point 5
+- **Changed by:** [ADR 0013](0013-jpeg-2000-of-our-own.md) (point 4: without the feature `jpeg2000`)
 
 ## Context
 
@@ -55,7 +56,9 @@ their own.
    default: `tokio` and `jiff` now. There is no feature per module, as it would switch off no
    dependency and add combinations to test. CI checks the crate with no feature, with each one
    alone, and with all.
-4. **The pixel codecs of 0.6 are the module `dcmkit::codecs`**, not the crate `dcmkit-codecs`. The
+4. *(Changed by [ADR 0013](0013-jpeg-2000-of-our-own.md), point 3: JPEG 2000 is our own and has no
+   feature; `jpeg-xl` is the only one.)*
+   **The pixel codecs of 0.6 are the module `dcmkit::codecs`**, not the crate `dcmkit-codecs`. The
    Storage SCU transcodes while it sends (REQ-SVC-0008), so `services` needs the codecs, and the
    codecs need the parser: as a crate above `dcmkit` they could be neither used nor re-exported by
    it, because Cargo refuses the cycle. By point 3, our own codecs (RLE, JPEG, JPEG-LS) and

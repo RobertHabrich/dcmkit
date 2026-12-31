@@ -661,46 +661,8 @@ and decode again.
 
 ### Images in JPEG 2000
 
-JPEG 2000 is decoded with the feature `jpeg2000`:
-
-```sh
-cargo add dcmkit --features jpeg2000
-```
-
-Every `CodecRegistry` then has the decoder, and nothing else changes. Without the feature, a frame in one
-of its two transfer syntaxes is an error that names it:
-
-```rust
-# use dcmkit::core::Vr;
-# use dcmkit::dictionary::{tags, uids};
-# use dcmkit::object::{DataElement, Dataset, EncapsulatedPixelData};
-# let mut dataset = Dataset::new();
-# for (tag, value) in [
-#     (tags::SAMPLES_PER_PIXEL, 1),
-#     (tags::ROWS, 1),
-#     (tags::COLUMNS, 2),
-#     (tags::BITS_ALLOCATED, 8),
-#     (tags::BITS_STORED, 8),
-#     (tags::HIGH_BIT, 7),
-#     (tags::PIXEL_REPRESENTATION, 0),
-# ] {
-#     dataset.set_u16s(tag, &[value])?;
-# }
-# dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
-# let pixels = EncapsulatedPixelData::new(vec![], [vec![0xFF, 0x4F]]);
-# dataset.insert(DataElement::encapsulated_pixel_data(pixels));
-use dcmkit::codecs::{CodecError, CodecRegistry, ImageFrameError, ImageFrames};
-
-let codecs = CodecRegistry::new();
-let frames = ImageFrames::of(&dataset, uids::JPEG2000, &codecs)?;
-if let Err(ImageFrameError::Codec { source, .. }) = frames.get(0) {
-    match source {
-        CodecError::NoDecoder { feature, .. } => assert_eq!(feature, Some("jpeg2000")),
-        damaged => println!("{damaged}"),
-    }
-}
-# Ok::<(), Box<dyn std::error::Error>>(())
-```
+Images in the two transfer syntaxes of JPEG 2000 Part 1 are decoded as any other. Some of it is peculiar to
+them:
 
 - **A cut or damaged codestream is an error.** No part of an image is made up.
 - **Color comes as `RGB`** where the codestream says that its colors were transformed, whatever

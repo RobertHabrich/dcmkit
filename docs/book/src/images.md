@@ -139,12 +139,11 @@ the image in an item as it is. `CodecRegistry::new()` has these:
 | JPEG Lossless (Process 14), and with Selection Value 1 | yes | yes |
 | JPEG-LS Lossless | yes | yes |
 | JPEG-LS Near-Lossless | yes | no |
-| JPEG 2000, JPEG 2000 Lossless Only | see [Features](#features-and-the-tolerance-of-the-decoders) | no |
+| JPEG 2000, JPEG 2000 Lossless Only | yes | no |
 | HTJ2K | no | no |
 
 A transfer syntax without a codec is an
-error naming it (`CodecError::NoDecoder` on decoding, `NoEncoder` on encoding), and for one whose
-decoder is behind a feature that is off, the error names the feature. `CodecRegistry::is_lossy` is
+error naming it (`CodecError::NoDecoder` on decoding, `NoEncoder` on encoding). `CodecRegistry::is_lossy` is
 `Some` for the transfer syntaxes that have an encoder, and tells whether it loses information:
 
 ```rust
@@ -456,9 +455,7 @@ code: check what the codestream claims against the bytes there are before you al
 
 ## Features and the tolerance of the decoders
 
-The codecs are in `dcmkit` itself and need no Cargo feature, but for JPEG 2000: its decoder is behind
-the feature `jpeg2000`, off by default, and without it a JPEG 2000 image is an error that names the
-feature.
+The codecs are in `dcmkit` itself, and every build has all of them: none needs a Cargo feature.
 
 Lossless decoders give the one right answer, bit for bit. For the lossy ones (such as JPEG Baseline and
 Extended, JPEG-LS Near-Lossless and lossy JPEG 2000) the standard fixes the accuracy of the decoding but not its last

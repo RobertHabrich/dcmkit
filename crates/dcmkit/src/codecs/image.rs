@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::codecs::decode::{decode_frame, len};
 use crate::codecs::description::held_pixel_data;
-use crate::codecs::registry::{IsStart, feature_of_decoder, unpadded};
+use crate::codecs::registry::{IsStart, unpadded};
 use crate::codecs::{
     CodecError, CodecRegistry, Contradiction, DecodeLimits, DecodeRequest, Decoder, FrameSamples,
     ImageFrameError, NativeFrames, PixelDescription, SampleError,
@@ -746,7 +746,7 @@ impl<'d> Compressed<'d> {
             .as_deref()
             .ok_or_else(|| CodecError::NoDecoder {
                 uid: self.transfer_syntax_uid.to_string(),
-                feature: feature_of_decoder(&self.transfer_syntax_uid),
+                feature: None,
             })
     }
 }

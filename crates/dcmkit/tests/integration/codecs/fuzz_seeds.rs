@@ -5,7 +5,7 @@
 //! Everything is the output of this library or of the encoders of these tests, so committing it vendors
 //! nothing (docs/decisions/0001-conformance-corpus.md).
 
-#[cfg(all(feature = "jpeg2000", not(miri)))]
+#[cfg(not(miri))]
 use dcmkit::codecs::Jpeg2000Decoder;
 use dcmkit::codecs::{Decoder, JpegDecoder, JpegLsDecoder, PixelDescription};
 use dcmkit::dictionary::uids;
@@ -14,7 +14,7 @@ use dcmkit::encoding::{TransferSyntax, deflate};
 use super::jpeg_dct_encoder::{image as waves, seeds as dct_seeds};
 use super::jpeg_encoder::{Encoder, seeds as lossless_seeds, segment};
 use super::jpeg_ls_encoder::seeds as jpeg_ls_seeds;
-#[cfg(all(feature = "jpeg2000", not(miri)))]
+#[cfg(not(miri))]
 use super::jpeg2000_encoder::seeds as jpeg2000_seeds;
 
 #[allow(
@@ -192,9 +192,9 @@ fn jpeg_ls_image(name: &str, stream: &[u8]) -> (&'static str, Image) {
 }
 
 /// The JPEG 2000 codestreams, of images of 6 by 4 pixels, with their names and the transfer syntaxes and
-/// attributes that go with them. None without the feature, nor under Miri, which takes minutes for
+/// attributes that go with them. None under Miri, which takes minutes for
 /// `openjp2`: the replay beside it takes the files whose names start with `jpeg2000-` then.
-#[cfg(all(feature = "jpeg2000", not(miri)))]
+#[cfg(not(miri))]
 fn jpeg2000s() -> Vec<(&'static str, &'static str, Image, Vec<u8>)> {
     let of = |(name, lossy, stream): (_, _, Vec<u8>)| {
         let header = Jpeg2000Decoder::new().header(&stream).unwrap();
@@ -227,7 +227,7 @@ fn jpeg2000s() -> Vec<(&'static str, &'static str, Image, Vec<u8>)> {
     jpeg2000_seeds().into_iter().map(of).collect()
 }
 
-#[cfg(not(all(feature = "jpeg2000", not(miri))))]
+#[cfg(miri)]
 fn jpeg2000s() -> Vec<(&'static str, &'static str, Image, Vec<u8>)> {
     vec![]
 }

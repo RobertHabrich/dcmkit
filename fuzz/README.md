@@ -64,7 +64,7 @@ rest is by hand:
 
 - a codec behind a Cargo feature of `dcmkit` (ADR 0008, ADR 0009) is only there if the dependency in
   [`Cargo.toml`](Cargo.toml) enables the feature. Without it, the codec is not fuzzed, and nothing says
-  so. It enables `jpeg2000`;
+  so. No codec is so far;
 - a decoder that can fill what is missing goes into `lenient` in `src/codecs/codec.rs`;
 - a transfer syntax that always loses something, as the library's own list has it, goes into
   `lossy_source` in `src/codecs/transcode.rs`; one that can be lossless too, as JPEG 2000 can, does
