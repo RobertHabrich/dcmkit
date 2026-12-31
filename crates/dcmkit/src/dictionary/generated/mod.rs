@@ -6,6 +6,8 @@
 pub(in crate::dictionary) mod context_groups;
 #[rustfmt::skip]
 mod data_elements;
+#[rustfmt::skip]
+pub(in crate::dictionary) mod pixel_data_tables;
 /// One [`Tag`](crate::core::Tag) constant per dictionary keyword, e.g. [`tags::PATIENT_NAME`]
 /// for `(0010,0010)`, named in `UPPER_SNAKE_CASE` (`SOPClassUID` → `SOP_CLASS_UID`; acronym runs
 /// stay joined, `RTROIObservationsSequence` → `RTROI_OBSERVATIONS_SEQUENCE`). Retired elements

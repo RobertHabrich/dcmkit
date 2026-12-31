@@ -1,7 +1,7 @@
 # Vendored DICOM standard sources
 
 The DocBook XML sources of the DICOM standard that our tables are **generated** from, and the parts
-the code cites without generating anything from them (PS3.5, PS3.8, PS3.10, PS3.18). One edition
+the code cites without generating anything from them (PS3.8, PS3.10, PS3.18). One edition
 is vendored at a time, under `standard/<edition>/`; bumping the edition is a deliberate, reviewed
 change ([below](#fetching-an-edition)), under the policy of
 [ADR 0004](../docs/decisions/0004-standard-editions.md).
@@ -10,7 +10,7 @@ change ([below](#fetching-an-edition)), under the policy of
 |---------|------|--------|
 | 2026e | `part03.xml` (PS3.3 Information Object Definitions) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part03/part03.xml` (fetched 2026-12-12) |
 | 2026e | `part04.xml` (PS3.4 Service Class Specifications) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part04/part04.xml` (fetched 2026-12-12) |
-| 2026e | `part05.xml` (PS3.5 Data Structures and Encoding) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part05/part05.xml` (fetched 2026-12-12) |
+| 2026e | `part05.xml` (PS3.5 Data Structures and Encoding; §8.2, the pixel data tables) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part05/part05.xml` (fetched 2026-12-12) |
 | 2026e | `part06.xml` (PS3.6 Data Dictionary) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part06/part06.xml` (fetched 2026-12-12) |
 | 2026e | `part07.xml` (PS3.7 Message Exchange; Annex E, the command elements) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part07/part07.xml` (fetched 2026-12-15) |
 | 2026e | `part08.xml` (PS3.8 Network Communication Support for Message Exchange) | `https://dicom.nema.org/medical/dicom/current/source/docbook/part08/part08.xml` (fetched 2026-12-15) |
@@ -164,6 +164,9 @@ the DICOM XML is (owner decision on #41, 2026-11-12).
   Value, Code Meaning).
 - `crates/dcmkit/src/dictionary/generated/UNPARSED.md` — every row of those context groups that
   the generator left out (such as a row that includes another group), with the reason.
+- `crates/dcmkit/src/dictionary/generated/pixel_data_tables.rs` — from the tables of PS3.5 §8.2 per
+  codec (Tables 8.2.1-1, 8.2.1-2, 8.2.2-1, 8.2.3-1, 8.2.4-1, 8.2.14-1 and 8.2.15-1): the Photometric
+  Interpretations each compressed transfer syntax they name allows.
 
 Regenerate with `cargo xtask codegen`; CI runs `cargo xtask codegen --check` to prove the
 checked-in output is current.

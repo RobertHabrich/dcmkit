@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A fixture of `cargo xtask standard diff` (xtask/src/standard/diff.rs): the least of PS3.5
+     the generators read, not the standard's text. -->
+<book xmlns="http://docbook.org/ns/docbook">
+<title>PS3.5</title>
+<subtitle>DICOM PS3.5 2026b - Data Structures and Encoding</subtitle>
+<table label="8.2.1-1" xml:id="table_8.2.1-1">
+<thead><tr><th>Photometric Interpretation</th><th>Transfer Syntax UID</th><th>Samples per Pixel</th></tr></thead>
+<tbody>
+<tr><td><para>YBR_FULL_422</para><para>RGB</para></td><td>1.2.840.10008.1.2.4.50</td><td>3</td></tr>
+</tbody>
+</table>
+<table label="8.2.1-2" xml:id="table_8.2.1-2">
+<thead><tr><th>Photometric Interpretation</th><th>Transfer Syntax UID</th><th>Samples per Pixel</th></tr></thead>
+<tbody>
+<tr><td><para>RGB</para></td><td>1.2.840.10008.1.2.4.57</td><td>3</td></tr>
+</tbody>
+</table>
+<table label="8.2.2-1" xml:id="table_8.2.2-1">
+<thead><tr><th>Photometric Interpretation</th><th>Samples per Pixel</th></tr></thead>
+<tbody>
+<tr><td><para>RGB</para></td><td>3</td></tr>
+</tbody>
+</table>
+<table label="8.2.3-1" xml:id="table_8.2.3-1">
+<thead><tr><th>Photometric Interpretation</th><th>Transfer Syntax UID</th><th>Samples per Pixel</th></tr></thead>
+<tbody>
+<tr><td><para>RGB</para></td><td>1.2.840.10008.1.2.4.80</td><td>3</td></tr>
+</tbody>
+</table>
+<table label="8.2.4-1" xml:id="table_8.2.4-1">
+<thead><tr><th>Photometric Interpretation</th><th>Transfer Syntax UID</th><th>Samples per Pixel</th></tr></thead>
+<tbody>
+<tr><td><para>YBR_RCT</para><para>RGB</para><para>YBR_FULL</para></td><td>1.2.840.10008.1.2.4.90</td><td>3</td></tr>
+</tbody>
+</table>
+<table label="8.2.14-1" xml:id="table_8.2.14-1">
+<thead><tr><th>Photometric Interpretation</th><th>Transfer Syntax UID</th><th>Samples per Pixel</th></tr></thead>
+<tbody>
+<tr><td><para>RGB</para></td><td>1.2.840.10008.1.2.4.201</td><td>3</td></tr>
+</tbody>
+</table>
+<table label="8.2.15-1" xml:id="table_8.2.15-1">
+<thead><tr><th>Photometric Interpretation</th><th>Transfer Syntax UID</th><th>Samples per Pixel</th></tr></thead>
+<tbody>
+<tr><td><para>XYB</para><para>RGB</para></td><td>1.2.840.10008.1.2.4.110</td><td>3</td></tr>
+</tbody>
+</table>
+</book>
