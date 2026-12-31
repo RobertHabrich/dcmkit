@@ -2,14 +2,27 @@
 
 mod backend;
 mod boxes;
+#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod budget;
+#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod coding;
 mod error;
 mod headers;
 mod memory;
+#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod packets;
+#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod progression;
+#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod structure;
+#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod tag_tree;
 mod walk;
 
 pub use error::Jpeg2000Error;
 
 use crate::codecs::decode::{allocatable, count, of_precision};
+use crate::codecs::jpeg2000::budget::Budget;
 use crate::codecs::jpeg2000::headers::{MainHeader, Size, TileParts};
 use crate::codecs::jpeg2000::memory::Needs;
 use crate::codecs::{
@@ -173,7 +186,11 @@ impl Decoder for Jpeg2000Decoder {
     /// The size, the number of components, the precision and the sign of the first one, and the color
     /// transformation by the main header, where there is one.
     fn header(&self, codestream: &[u8]) -> Result<CodestreamHeader, CodecError> {
-        let header = MainHeader::read(codestream, boxes::codestream(codestream)?)?;
+        let header = MainHeader::read(
+            codestream,
+            boxes::codestream(codestream)?,
+            &mut Budget::new(usize::MAX),
+        )?;
         let [columns, rows] = header.size.image();
         let stated = CodestreamHeader::new()
             .with_rows(rows)
@@ -204,7 +221,8 @@ impl Decoder for Jpeg2000Decoder {
 
         let place = boxes::codestream(codestream)?;
         let wrapped = place.start > 0;
-        let header = MainHeader::read(codestream, place)?;
+        let budget = &mut Budget::new(usize::MAX);
+        let header = MainHeader::read(codestream, place, budget)?;
         let [columns, rows] = header.size.image();
         let (Ok(height), Ok(width)) = (u16::try_from(rows), u16::try_from(columns)) else {
             return Err(CodecError::ImageSize { rows, columns });
@@ -215,7 +233,7 @@ impl Decoder for Jpeg2000Decoder {
         // nothing of the size.
         check(&header.size, declared)?;
 
-        let parts = header.tile_parts(codestream)?;
+        let parts = header.tile_parts(codestream, budget)?;
         let coded = Coded::of(&header, &parts);
         if coded.transformed && components(&header.size) != 3 {
             return Err(Jpeg2000Error::ColorTransform {
@@ -280,7 +298,7 @@ struct Coded {
 }
 
 impl Coded {
-    fn of(header: &MainHeader, parts: &TileParts) -> Self {
+    fn of(header: &MainHeader<'_>, parts: &TileParts<'_>) -> Self {
         let own = || (parts.tiles.iter()).filter_map(|tile| tile.parameters.as_deref());
         // Every tile can have its own parameters, and the main header those of none.
         let main = (parts.tiles.iter()).any(|tile| {
@@ -376,8 +394,8 @@ fn describe(
 /// What to report of a frame beside what [`Decoder::header`] stated. `unread` are the bytes of the data of
 /// the tiles that no packet took.
 fn contradictions(
-    header: &MainHeader,
-    parts: &TileParts,
+    header: &MainHeader<'_>,
+    parts: &TileParts<'_>,
     coded: &Coded,
     wrapped: bool,
     unread: u64,

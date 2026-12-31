@@ -24,8 +24,8 @@ pub(super) struct Image {
 /// bytes.
 pub(super) fn decode(
     bytes: &[u8],
-    header: &MainHeader,
-    parts: &TileParts,
+    header: &MainHeader<'_>,
+    parts: &TileParts<'_>,
     needs: &[TileNeeds],
     most: u64,
 ) -> Result<Image, Jpeg2000Error> {
@@ -116,8 +116,8 @@ fn run(codestream: Vec<u8>, most: u64) -> Result<(CoreImage, Vec<Found>), Jpeg20
 ///   Of data that are complete, that byte stays unread.
 fn canonical(
     bytes: &[u8],
-    header: &MainHeader,
-    parts: &TileParts,
+    header: &MainHeader<'_>,
+    parts: &TileParts<'_>,
     needs: &[TileNeeds],
 ) -> Result<Vec<u8>, Jpeg2000Error> {
     const SOT_LEN: usize = 12;
