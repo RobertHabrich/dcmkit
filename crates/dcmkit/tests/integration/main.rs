@@ -24,9 +24,13 @@ mod codecs {
     #[cfg(feature = "jpeg2000")]
     mod jpeg2000;
     #[cfg(feature = "jpeg2000")]
+    mod jpeg2000_coded;
+    #[cfg(feature = "jpeg2000")]
     mod jpeg2000_encoder;
     #[cfg(feature = "jpeg2000")]
     mod jpeg2000_packets;
+    #[cfg(feature = "jpeg2000")]
+    mod jpeg2000_peer;
     mod jpeg_baseline_encoder;
     mod jpeg_dct;
     mod jpeg_dct_encoder;
