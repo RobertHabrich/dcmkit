@@ -41,8 +41,10 @@ use crate::dictionary::uids;
 ///
 /// It goes by the codestream, not by the transfer syntax, and decodes images of components of 1 to 16
 /// bits, all of the same precision and sign, with any number of tiles, tile-parts, layers and resolution
-/// levels, and either wavelet transformation. Not decoded are High-Throughput JPEG 2000, extensions of
-/// Part 2, and subsampled components.
+/// levels, and either wavelet transformation. The packet headers can be with the packets or apart from them
+/// (the segments PPM and PPT, T.800 §A.7.4 and §A.7.5), and a component can have a region of interest at any
+/// shift (T.800 Annex H). Not decoded are High-Throughput JPEG 2000, extensions of Part 2, and subsampled
+/// components.
 ///
 /// # The frame
 /// The size of the frame is the codestream's, at most 65535 a side. A color image is always
@@ -99,6 +101,10 @@ use crate::dictionary::uids;
 /// tile-part does not state its length, if its last byte is a 0 that a packet needs. Such a codestream can be a
 /// complete image all the same: nothing in it tells.
 ///
+/// Where the length is stated, one cut remains that is not told: exactly one byte before the end that is
+/// stated, with the 0 in its place. That codestream is decoded, with one wrong byte in it, and only its
+/// missing EOC is reported, as a [`Contradiction`].
+///
 /// Damage that shows in the coded data is an error as well, [`Jpeg2000Error::DamagedData`]: a packet header
 /// that states what cannot be, data of a code block that end in `FF`, as none do (T.800 §B.10.7), or one of
 /// the two signs that an encoder can put into the data of the code blocks:
@@ -147,6 +153,11 @@ use crate::dictionary::uids;
 /// [`Jpeg2000Error::TooManyBlocks`], before anything is decoded. Code blocks of 16 by 16 samples or larger,
 /// which are the usual ones, do not come to that unless the tiles or precincts are small too, nor does an
 /// image of up to 4 million samples in blocks of 4 by 4.
+///
+/// The bit planes of the coefficients are not counted, as T.800 bounds them: there are at most 37. But a
+/// region of interest adds as many as its shift says, up to 255. With a shift that large, decoding takes 10 to
+/// 16 times as long as it does for an ordinary image of 8 bits, and the codestream can be small. A region
+/// shifted no further than it needs to be at most doubles the bit planes.
 ///
 /// # Threads
 /// Nothing is shared between frames, so several threads can decode one each at the same time. A frame is

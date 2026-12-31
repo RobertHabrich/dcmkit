@@ -664,7 +664,11 @@ and decode again.
 Images in the two transfer syntaxes of JPEG 2000 Part 1 are decoded as any other. Some of it is peculiar to
 them:
 
-- **A cut or damaged codestream is an error.** No part of an image is made up.
+- **A cut or damaged codestream is an error.** No part of an image is made up. A codestream that states
+  neither its end (EOC) nor the length of its last tile-part is also refused if it needs a last byte of 0,
+  as that may be the padding of one that was cut. It can be a complete image all the same. One cut is not
+  told: where the length is stated and exactly its last byte is missing, with padding in its place. Then
+  `frame.contradictions()` has only the missing EOC.
 - **Color comes as `RGB`** where the codestream says that its colors were transformed, whatever
   Photometric Interpretation says, and as the data set declares it otherwise.
 - **Samples are signed if the codestream or Pixel Representation says so.** The standard has the
@@ -680,11 +684,13 @@ them:
   blocks and layers, that looking for them takes far longer than decoding does. That is
   `Jpeg2000Error::TooManySteps`. A large image cut into code blocks of fewer than 16 by 16 samples is
   `Jpeg2000Error::TooManyBlocks`. No limit changes either, and an image cut as is usual is below both.
+  How far a region of interest is shifted is not limited: with the largest shift there is, 255, decoding
+  takes 10 to 16 times as long as for an ordinary image of 8 bits.
 - **An image of 15 or 16 bits with a loss** can differ from what other decoders make of it by a few units,
   as the standard leaves the precision of the arithmetic open.
 
-High-Throughput JPEG 2000 is not decoded, nor is a codestream with a region of interest, and nothing is
-encoded in JPEG 2000 yet.
+High-Throughput JPEG 2000 and subsampled components are not decoded, and nothing is encoded in JPEG 2000
+yet.
 
 ## Showing an image
 
