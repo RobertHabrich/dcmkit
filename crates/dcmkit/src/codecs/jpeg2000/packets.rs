@@ -23,22 +23,30 @@ pub(super) struct Block {
     /// The first and the last of its pieces of data.
     first: u32,
     last: u32,
-    /// The bits of the length of a piece, less those for its number of coding passes (T.800 §B.10.7.1).
-    length_bits: u8,
-    /// All its coding passes. None if no packet has any of it.
-    pub(super) passes: u8,
-    /// The bit planes that are 0 in all of its coefficients, and not coded.
-    pub(super) zero_planes: u8,
+    /// All its coding passes: at most 874. None if no packet has any of it.
+    pub(super) passes: u16,
+    /// The bits of the length of a piece, less those for its number of coding passes (T.800 §B.10.7.1), which
+    /// are at most 33, in the lowest six bits, and the zero bit planes, at most 291, above: an image has many
+    /// code blocks.
+    others: u16,
 }
 
 impl Block {
     const EMPTY: Self = Self {
         first: NONE,
         last: NONE,
-        length_bits: 3,
         passes: 0,
-        zero_planes: 0,
+        others: 3,
     };
+
+    const fn length_bits(&self) -> u16 {
+        self.others & 0x3F
+    }
+
+    /// The bit planes that are 0 in all of its coefficients, and not coded.
+    pub(super) const fn zero_planes(&self) -> u16 {
+        self.others >> 6
+    }
 }
 
 /// A piece of the data of a code block: what one packet has of one segment of it.
@@ -48,7 +56,7 @@ struct Piece {
     start: usize,
     len: u32,
     next: u32,
-    passes: u8,
+    passes: u16,
 }
 
 /// A precinct (T.800 §B.6): the code blocks whose data come together in its packets, one for each layer.
@@ -76,6 +84,8 @@ pub(super) struct Component<'h> {
     /// The number of its resolution levels.
     pub(super) levels: u8,
     modes: u8,
+    /// By how many bit planes its region of interest is shifted.
+    region: u8,
     quantization: &'h Quantization<'h>,
 }
 
@@ -133,12 +143,12 @@ pub(super) struct Place {
 
 /// How many coding passes come up to the next that ends a segment, that one counted, where `done` came
 /// before (T.800 Tables D.8 and D.9).
-pub(super) const fn passes_to_end(style: u8, done: u8) -> u8 {
+pub(super) const fn passes_to_end(style: u8, done: u16) -> u16 {
     if style & modes::TERMINATE != 0 {
         return 1;
     }
     if style & modes::BYPASS == 0 {
-        return u8::MAX;
+        return u16::MAX;
     }
     match done {
         0..modes::FIRST_BYPASSED => modes::FIRST_BYPASSED - done,
@@ -161,6 +171,7 @@ impl<'h> Packets<'h> {
                 first_level: found,
                 levels: style.levels + 1,
                 modes: style.modes,
+                region: coding.region(component),
                 quantization: coding.quantization(component),
             });
             found += u32::from(style.levels) + 1;
@@ -363,17 +374,19 @@ impl<'h> Packets<'h> {
                     continue;
                 }
                 let most = most_planes(component.quantization, band.number(place.resolution))?;
+                // Those of a region of interest are above (T.800 Equation H-3): at most 292 then.
+                let most = u16::from(most) + u16::from(component.region);
                 if is_first {
-                    let zero = shape.decode(planes, at, most.into(), || bits.bit())?;
-                    let zero = zero.and_then(|zero| u8::try_from(zero).ok());
-                    block.zero_planes = zero.ok_or(Fault::Damaged(
+                    let zero = shape.decode(planes, at, most, || bits.bit())?;
+                    let zero = zero.ok_or(Fault::Damaged(
                         "a code block has as many bit planes of 0 as its subband can have",
                     ))?;
+                    block.others |= zero << 6;
                 }
-                let more = bits.passes()?;
+                let more = u16::from(bits.passes()?);
                 let all = block.passes.checked_add(more);
                 // The first bit plane has one coding pass, and each other one three (T.800 §D.3).
-                let planes = most - block.zero_planes;
+                let planes = most - block.zero_planes();
                 block.passes = all
                     .filter(|all| *all <= 3 * planes - 2)
                     .ok_or(Fault::Damaged(
@@ -412,7 +425,7 @@ impl<'h> Packets<'h> {
         &self,
         block: &Block,
         data: &'d [u8],
-    ) -> impl Iterator<Item = (&'d [u8], u8)> {
+    ) -> impl Iterator<Item = (&'d [u8], u16)> {
         let piece = |number: u32| self.pieces.get(number as usize);
         std::iter::successors(piece(block.first), move |last| piece(last.next)).map(|piece| {
             // `read` saw that they are there.
@@ -436,7 +449,7 @@ pub(super) fn most_planes(
 /// it (T.800 §B.10.7).
 fn read_lengths(
     block: &mut Block,
-    mut more: u8,
+    mut more: u16,
     modes: u8,
     bits: &mut HeaderBits<'_>,
     pieces: &mut Vec<Piece>,
@@ -444,15 +457,15 @@ fn read_lengths(
 ) -> Result<(), Trouble> {
     const TOO_LONG: Fault = Fault::Damaged("a code block has a length of more than 32 bits");
     while bits.bit()? {
-        block.length_bits += 1;
-        if block.length_bits > 32 {
+        block.others += 1;
+        if block.length_bits() > 32 {
             return Err(TOO_LONG.into());
         }
     }
     let mut done = block.passes - more;
     while more > 0 {
         let passes = more.min(passes_to_end(modes, done));
-        let len = u32::from(block.length_bits) + passes.ilog2();
+        let len = u32::from(block.length_bits()) + passes.ilog2();
         if len > 32 {
             return Err(TOO_LONG.into());
         }
@@ -595,7 +608,7 @@ mod tests {
         assert_eq!(ends(!(modes::BYPASS | modes::TERMINATE)), [20]);
         // T.800 Table D.9, whose fifth bit plane starts after 10 passes.
         assert_eq!(ends(modes::BYPASS), [10, 12, 13, 15, 16, 18, 19, 20]);
-        let each: Vec<u8> = (1..=20).collect();
+        let each: Vec<u16> = (1..=20).collect();
         assert_eq!(ends(modes::TERMINATE), each);
         assert_eq!(ends(modes::TERMINATE | modes::BYPASS), each);
     }

@@ -43,7 +43,7 @@ use crate::dictionary::uids;
 /// It goes by the codestream, not by the transfer syntax, and decodes images of components of 1 to 16
 /// bits, all of the same precision and sign, with any number of tiles, tile-parts, layers and resolution
 /// levels, and either wavelet transformation. Not decoded are High-Throughput JPEG 2000, extensions of
-/// Part 2, subsampled components, and regions of interest.
+/// Part 2, and subsampled components.
 ///
 /// # The frame
 /// The size of the frame is the codestream's, at most 65535 a side. A color image is always

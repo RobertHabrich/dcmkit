@@ -51,7 +51,7 @@ pub(super) fn ours(encoder: &Encoder, stream: &[u8]) -> Vec<i32> {
 }
 
 /// The greatest difference of two samples.
-fn apart(ours: &[i32], peer: &[i32]) -> u32 {
+pub(super) fn apart(ours: &[i32], peer: &[i32]) -> u32 {
     assert_eq!(ours.len(), peer.len());
     let differences = ours
         .iter()
@@ -61,7 +61,7 @@ fn apart(ours: &[i32], peer: &[i32]) -> u32 {
 }
 
 /// How far apart the samples may be, where the transformation is irreversible.
-const fn permitted(encoder: &Encoder) -> u32 {
+pub(super) const fn permitted(encoder: &Encoder) -> u32 {
     match (encoder.reversible, encoder.precision) {
         (true, _) => 0,
         (false, ..=14) => 1,
@@ -176,7 +176,7 @@ proptest! {
 }
 
 /// Any codestream of random coded data, of an image of up to 30 a side.
-fn coded() -> impl Strategy<Value = Coded> {
+pub(super) fn coded() -> impl Strategy<Value = Coded> {
     let place = || (0_u32..20, 1_u32..=30);
     let tiles = prop::option::of(([1_u32..25, 1_u32..25], [0_u32..4, 0_u32..4]));
     (
@@ -209,14 +209,17 @@ fn coded() -> impl Strategy<Value = Coded> {
                     modes,
                     precision,
                     order,
+                    regions: [0; 3],
+                    regions_in_tiles: false,
                     seed,
                 }
             },
         )
 }
 
-fn compare(coded: &Coded) {
-    let encoder = Encoder {
+/// The image as the encoder would have it.
+pub(super) fn image_of_coded(coded: &Coded) -> Encoder {
+    Encoder {
         reversible: coded.reversible,
         transformed: coded.transformed,
         ..Encoder::new(
@@ -225,7 +228,11 @@ fn compare(coded: &Coded) {
             coded.precision.into(),
             vec![vec![]; coded.components.into()],
         )
-    };
+    }
+}
+
+fn compare(coded: &Coded) {
+    let encoder = image_of_coded(coded);
     let stream = coded.codestream();
     let (ours, peer) = (ours(&encoder, &stream), peer(&stream));
     assert_eq!(ours.len(), peer.len());
@@ -295,6 +302,8 @@ fn empty_levels_and_lines_of_one_sample_are_what_the_peer_makes_of_them() {
                     modes: 0,
                     precision: 8,
                     order: 0,
+                    regions: [0; 3],
+                    regions_in_tiles: false,
                     seed,
                 };
                 empty += usize::from(coded.has_empty_levels());

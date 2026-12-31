@@ -176,19 +176,6 @@ pub enum Jpeg2000Error {
         components: u16,
     },
 
-    /// The codestream has a region of interest, whose coefficients are shifted above all others (T.800
-    /// Annex H): in [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
-    #[error(
-        "the component {component} has a region of interest, by the segment at byte {offset}, which is \
-         not supported"
-    )]
-    Region {
-        /// The component, counted from 0.
-        component: u16,
-        /// Where the marker of the segment RGN is that says so.
-        offset: u64,
-    },
-
     /// Finding the packets and the code blocks in them, by how the headers cut the image, takes far
     /// longer than decoding an image of this size does: in
     /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
@@ -256,7 +243,6 @@ impl From<Jpeg2000Error> for CodecError {
             | Jpeg2000Error::Precision { .. }
             | Jpeg2000Error::DifferingComponents { .. }
             | Jpeg2000Error::ColorTransform { .. }
-            | Jpeg2000Error::Region { .. }
             | Jpeg2000Error::TooManySteps { .. }
             | Jpeg2000Error::TooManyBlocks { .. }
             | Jpeg2000Error::ComponentCount { .. }

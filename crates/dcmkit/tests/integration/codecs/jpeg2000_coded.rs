@@ -22,6 +22,11 @@ pub(super) struct Coded {
     pub(super) precision: u8,
     /// The number of the progression order.
     pub(super) order: u8,
+    /// By how many bit planes the region of interest of each component is shifted: 0 if it has none. Then a
+    /// code block is either of the region or of the background, and the coefficients are the same as without.
+    pub(super) regions: [u8; 3],
+    /// Whether the header of each tile says so, and the main header says something else.
+    pub(super) regions_in_tiles: bool,
     /// What the coded data are made from.
     pub(super) seed: u64,
 }
@@ -132,10 +137,24 @@ impl Coded {
                 steps.push(random.below(255));
             }
         }
+        let regions = |other: u8| {
+            let shifts = (0..).zip(&self.regions[..self.components.into()]);
+            let all =
+                shifts.map(|(component, shift)| segment(0x5E, &[component, 0, shift ^ other]));
+            all.collect::<Vec<_>>().concat()
+        };
+        let (main, of_tile) = if self.regions_in_tiles {
+            (regions(0x55), regions(0))
+        } else if self.regions == [0; 3] {
+            (vec![], vec![])
+        } else {
+            (regions(0), vec![])
+        };
         let mut stream = [
             &[0xFF, 0x4F],
             &segment(0x51, &size)[..],
             &segment(0x52, &coding),
+            &main,
             &segment(0x5C, &steps),
         ]
         .concat();
@@ -143,7 +162,7 @@ impl Coded {
             stream.extend(tile_part(
                 number,
                 (0, 1),
-                &[],
+                &of_tile,
                 &self.packets(tile, &mut random),
             ));
         }
@@ -156,25 +175,27 @@ impl Coded {
         let components = u8::try_from(self.components).unwrap();
         // The one precinct of each resolution level is at the corner of the tile, so that the orders differ
         // only in which of the two goes first. All components are the same.
-        let levels: Vec<u8> = if self.order < 3 {
+        let levels: Vec<(u8, u8)> = if self.order < 3 {
             (0..=self.levels)
-                .flat_map(|level| (0..components).map(move |_| level))
+                .flat_map(|level| (0..components).map(move |component| (component, level)))
                 .collect()
         } else {
-            (0..components).flat_map(|_| 0..=self.levels).collect()
+            (0..components)
+                .flat_map(|component| (0..=self.levels).map(move |level| (component, level)))
+                .collect()
         };
         let mut data = vec![];
-        for resolution in levels {
+        for (component, resolution) in levels {
             if is_empty(low(tile, self.levels - resolution)) {
                 // No precinct, and so no packet.
                 continue;
             }
-            data.extend(self.packet(tile, resolution, random));
+            data.extend(self.packet(tile, component, resolution, random));
         }
         data
     }
 
-    fn packet(&self, tile: Sides, resolution: u8, random: &mut Random) -> Vec<u8> {
+    fn packet(&self, tile: Sides, component: u8, resolution: u8, random: &mut Random) -> Vec<u8> {
         let mut header = Bits::default();
         if random.below(8) == 0 {
             header.put(0, 1);
@@ -206,8 +227,13 @@ impl Coded {
             // The bit planes of 0, and the coding passes of the others.
             let most = GUARD_BITS + exponents[number] - 1;
             let zero = 2 + random.below(most - 2);
-            header.put(1, u32::from(zero) + 1);
             let passes = 1 + random.below(3 * (most - zero) - 2);
+            // The bit planes of a region of interest are above those of the background (T.800 §H.2.1), which is
+            // in as many below the shift. So those of either code block are its highest ones.
+            let shift = self.regions[usize::from(component)];
+            let is_background = most - zero <= shift && (zero + passes).is_multiple_of(2);
+            let above = if is_background { shift } else { 0 };
+            header.put(1, u32::from(zero) + u32::from(above) + 1);
             match passes {
                 1 => header.put(0, 1),
                 2 => header.put(0b10, 2),

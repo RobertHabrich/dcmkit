@@ -4,10 +4,10 @@ use std::borrow::Cow;
 
 use crate::codecs::CodecError;
 use crate::codecs::decode::count;
-use crate::codecs::jpeg2000::block::{BlockDecoder, MOST_BYTES, Shape};
+use crate::codecs::jpeg2000::block::{BlockDecoder, MOST_BYTES, REGION_BYTES, Shape};
 use crate::codecs::jpeg2000::budget::Budget;
 use crate::codecs::jpeg2000::coding::TileCoding;
-use crate::codecs::jpeg2000::headers::{MainHeader, TilePart, TileParts};
+use crate::codecs::jpeg2000::headers::{MainHeader, Parameters, TilePart, TileParts};
 use crate::codecs::jpeg2000::packets::{Packets, most_planes};
 use crate::codecs::jpeg2000::progression;
 use crate::codecs::jpeg2000::samples::{Frame, Sample, store, untransform};
@@ -28,6 +28,14 @@ pub(super) fn decode(
     // Those of a tile stay in their order. There is one of each tile at least.
     of_tiles.sort_unstable_by_key(|part| (part.tile, part.data.start));
     budget.take_bytes(count(MOST_BYTES))?;
+    let own = parts
+        .tiles
+        .iter()
+        .filter_map(|tile| tile.parameters.as_deref());
+    let has_region = |all: &Parameters<'_>| all.regions.values().any(|shift| *shift > 0);
+    if has_region(&header.parameters) || own.into_iter().any(has_region) {
+        budget.take_bytes(count(REGION_BYTES))?;
+    }
     let mut decoder = BlockDecoder::default();
     let mut surplus = 0;
     let padded = parts.padded(bytes).map(u32::from);
@@ -174,6 +182,7 @@ impl TileDecoder<'_, '_> {
     ) -> Result<(), CodecError> {
         let stride = self.coding.area.sides()[0];
         let style = self.coding.style(component);
+        let region = self.coding.region(component);
         for resolution in 0..=style.levels {
             let (level, first) = self.packets.level(component, resolution);
             let [columns, rows] = level.precincts.0;
@@ -204,7 +213,9 @@ impl TileDecoder<'_, '_> {
                             height: area.sides()[1],
                             high: band.high,
                             modes: style.modes,
-                            planes: planes - block.zero_planes,
+                            planes: u16::from(planes) + u16::from(region) - block.zero_planes(),
+                            most: planes,
+                            region,
                         };
                         let corner = [0, 1].map(|side| {
                             let offset = area.0[side][0] - band.area.0[side][0];

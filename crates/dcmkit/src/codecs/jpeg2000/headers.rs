@@ -35,7 +35,7 @@ pub(super) mod modes {
     /// The bits of some coding passes are not arithmetic coded: those of the significance propagation and
     /// the magnitude refinement from the fifth bit plane on, before which there are 10 passes.
     pub(in crate::codecs::jpeg2000) const BYPASS: u8 = 0x01;
-    pub(in crate::codecs::jpeg2000) const FIRST_BYPASSED: u8 = 10;
+    pub(in crate::codecs::jpeg2000) const FIRST_BYPASSED: u16 = 10;
     /// Each coding pass starts with the contexts as at first.
     pub(in crate::codecs::jpeg2000) const RESET: u8 = 0x02;
     /// Each coding pass ends its segment of the data.
@@ -650,6 +650,9 @@ pub(super) struct Parameters<'c> {
     /// The segment QCD, and those QCC, by component.
     pub(super) quantization: Option<Quantization<'c>>,
     pub(super) quantized_components: ByComponent<Quantization<'c>>,
+    /// By how many bit planes a region of interest is shifted, by component: the segments RGN (T.800 §A.6.3).
+    /// A shift by nothing is no region, also where the main header has one.
+    pub(super) regions: ByComponent<u8>,
     /// The entries of the segment POC, if there is one: the order of all packets then, in place of that
     /// in COD.
     pub(super) progressions: Vec<Progression>,
@@ -717,10 +720,13 @@ impl<'c> Parameters<'c> {
                 if style != 0 {
                     return Err(Jpeg2000Error::Extension { offset }.into());
                 }
-                // A shift by nothing is no region.
-                if shift > 0 {
-                    return Err(Jpeg2000Error::Region { component, offset }.into());
-                }
+                let own = &mut self.regions;
+                own.push(
+                    (component, segment.offset, shift),
+                    segment,
+                    components,
+                    budget,
+                )?;
             }
             marker::POC => {
                 if !self.progressions.is_empty() {
@@ -749,7 +755,8 @@ impl<'c> Parameters<'c> {
     /// Is called after the last segment.
     fn finish(&mut self) -> Result<(), Jpeg2000Error> {
         self.components.sort(marker::COC)?;
-        self.quantized_components.sort(marker::QCC)
+        self.quantized_components.sort(marker::QCC)?;
+        self.regions.sort(marker::RGN)
     }
 }
 

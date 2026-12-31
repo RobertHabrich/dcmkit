@@ -36,6 +36,8 @@ pub(crate) struct Encoder {
     pub(crate) in_parts: bool,
     /// Whether there are the markers SOP and EPH around each packet header.
     pub(crate) marked: bool,
+    /// The component that is a region of interest all over, and by how many bit planes it is shifted.
+    pub(crate) region: Option<(i32, i32)>,
 }
 
 impl Encoder {
@@ -59,6 +61,7 @@ impl Encoder {
             order: ProgressionOrder::Lrcp,
             in_parts: false,
             marked: false,
+            region: None,
         }
     }
 
@@ -115,6 +118,10 @@ impl Encoder {
     }
 
     fn set(&self, to: &mut EncoderParameters) {
+        if let Some((component, shift)) = self.region {
+            to.roi_compno = component;
+            to.roi_shift = shift;
+        }
         // Not the default, which has the version of `openjp2`: the seeds are not to change with that.
         to.cp_comment = Some(b"dcmkit".to_vec());
         to.numresolution = self.levels + 1;
@@ -348,6 +355,43 @@ fn reordered() -> Vec<u8> {
     with_segments(&stream, &main, |_, _| of_tile.clone())
 }
 
+/// Those of [`seeds`] whose packet headers are apart from the packets, and those with a region of interest.
+fn gray_seeds() -> Vec<(&'static str, bool, Vec<u8>)> {
+    let image = Encoder::new(6, 4, 8, planes(1, 6, 4, 8));
+    let marked = Encoder {
+        in_parts: true,
+        marked: true,
+        ..image.clone()
+    }
+    .encode();
+    let region = Encoder {
+        region: Some((0, 9)),
+        block: 4,
+        ..image.clone()
+    };
+    // Its coefficients are all of the region, whose bit planes are far above 31.
+    let bypassed = Encoder { modes: 1, ..image }.encode();
+    let shift = [0xFF, 0x5E, 0, 5, 0, 0, 200];
+    vec![
+        (
+            "gray-8-headers-in-ppm",
+            false,
+            repacked(&marked, Headers::Main, 5, true),
+        ),
+        (
+            "gray-8-headers-in-ppt",
+            false,
+            repacked(&marked, Headers::Tile, 5, true),
+        ),
+        ("gray-8-region", false, region.encode()),
+        (
+            "gray-8-region-far-up-bypassed",
+            false,
+            with_segments(&bypassed, &shift, |_, _| vec![]),
+        ),
+    ]
+}
+
 /// Codestreams of images of 6 by 4 pixels, one for each structure that the decoder handles: the name,
 /// and whether there is a loss.
 pub(crate) fn seeds() -> Vec<(&'static str, bool, Vec<u8>)> {
@@ -383,21 +427,12 @@ pub(crate) fn seeds() -> Vec<(&'static str, bool, Vec<u8>)> {
         }
         stream
     };
-    let packed = |to| {
-        let stream = Encoder {
-            in_parts: true,
-            marked: true,
-            ..image(1, 8)
-        }
-        .encode();
-        repacked(&stream, to, 5, true)
-    };
     let in_file = [
         &b"\0\0\0\x0CjP  \r\n\x87\n\0\0\0\x14ftypjp2 \0\0\0\0jp2 \0\0\0\0jp2c"[..],
         &image(1, 8).encode(),
     ]
     .concat();
-    vec![
+    let mut seeds = vec![
         ("gray-8", false, image(1, 8).encode()),
         ("gray-12-signed", false, deep.encode()),
         ("bits", false, image(1, 1).encode()),
@@ -449,7 +484,7 @@ pub(crate) fn seeds() -> Vec<(&'static str, bool, Vec<u8>)> {
         ("miscounted-tile-parts", false, miscounted),
         ("in-a-jp2-file", false, in_file),
         ("color-reordered-coc-region", false, reordered()),
-        ("gray-8-headers-in-ppm", false, packed(Headers::Main)),
-        ("gray-8-headers-in-ppt", false, packed(Headers::Tile)),
-    ]
+    ];
+    seeds.extend(gray_seeds());
+    seeds
 }
