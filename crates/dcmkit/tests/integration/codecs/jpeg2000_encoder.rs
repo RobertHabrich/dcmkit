@@ -1,5 +1,4 @@
-//! JPEG 2000 codestreams for the tests of the decoder, encoded by `openjp2`, which the decoder uses too.
-//! What it decodes to is held against another decoder in the comparison of the conformance corpus.
+//! JPEG 2000 codestreams for the tests of the decoder, encoded by `openjp2`.
 
 use std::ffi::c_char;
 

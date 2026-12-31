@@ -193,7 +193,7 @@ fn jpeg_ls_image(name: &str, stream: &[u8]) -> (&'static str, Image) {
 
 /// The JPEG 2000 codestreams, of images of 6 by 4 pixels, with their names and the transfer syntaxes and
 /// attributes that go with them. None without the feature, nor under Miri, which takes minutes for
-/// `openjp2`: the replay beside it leaves out the files whose names start with `jpeg2000-` then.
+/// `openjp2`: the replay beside it takes the files whose names start with `jpeg2000-` then.
 #[cfg(all(feature = "jpeg2000", not(miri)))]
 fn jpeg2000s() -> Vec<(&'static str, &'static str, Image, Vec<u8>)> {
     let of = |(name, lossy, stream): (_, _, Vec<u8>)| {

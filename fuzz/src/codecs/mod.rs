@@ -97,16 +97,10 @@ pub const MAX_LIMIT: u8 = 0xFF;
 /// Formats what an application would show.
 ///
 /// # Panics
-/// Also for an error that stands for a panic that was caught, which the decoder of JPEG 2000 does with
-/// those of the crate it uses: an application gets an error, but here it is a finding.
+/// If that is nothing.
 pub fn show(value: &impl Display) {
-    let text = value.to_string();
-    assert!(!text.is_empty(), "it says nothing");
-    assert!(!text.contains(CAUGHT_PANIC), "{text}");
+    assert!(!value.to_string().is_empty(), "it says nothing");
 }
-
-/// What an error of the decoder of JPEG 2000 says of a panic that was caught.
-pub const CAUGHT_PANIC: &str = "internal decoder panic";
 
 /// The bytes of an input from its start, 0 after its end.
 pub struct Header<'i>(&'i [u8]);

@@ -1,40 +1,33 @@
-//! JPEG 2000 (PS3.5 §8.2.4, Annex A.4.4), decoded by the crate `openjp2`.
+//! JPEG 2000 (PS3.5 §8.2.4, Annex A.4.4), by ITU-T T.800.
+//!
+//! The headers are read first, all of them ([`headers`]). They say how the image is cut
+//! ([`structure`]) and coded ([`coding`]), and so whether decoding it is within the limits ([`budget`]).
+//! Then each tile is decoded ([`tile`]): its packets are read in their order ([`progression`]), and say
+//! which data belong to which code block ([`packets`], [`tag_tree`]). From these come the coefficients
+//! ([`block`], [`contexts`], [`mq`]), and from the coefficients the samples ([`wavelet`], [`samples`]).
 
-mod backend;
-#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod block;
 mod boxes;
-#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod budget;
-#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod coding;
-#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod contexts;
 mod error;
 mod headers;
-mod memory;
-#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod mq;
-#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod packets;
-#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod progression;
-#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod samples;
-#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod structure;
-#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod tag_tree;
-mod walk;
-#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod tile;
 mod wavelet;
 
 pub use error::Jpeg2000Error;
 
-use crate::codecs::decode::{allocatable, count, of_precision};
+use crate::codecs::decode::{allocatable, count, of_precision, reserve};
 use crate::codecs::jpeg2000::budget::Budget;
 use crate::codecs::jpeg2000::headers::{MainHeader, Size, TileParts};
-use crate::codecs::jpeg2000::memory::Needs;
+use crate::codecs::jpeg2000::samples::Frame;
 use crate::codecs::{
     CodecError, CodestreamHeader, Contradiction, DecodeRequest, Decoded, Decoder,
     PhotometricInterpretation, PixelDescription, SampleType,
@@ -45,10 +38,6 @@ use crate::dictionary::uids;
 /// two transfer syntaxes:
 /// - JPEG 2000 Image Compression (Lossless Only), `1.2.840.10008.1.2.4.90`;
 /// - JPEG 2000 Image Compression, `1.2.840.10008.1.2.4.91`.
-///
-/// The crate `openjp2`, a port of `OpenJPEG` to Rust, decodes the coded data. This library reads the
-/// headers itself before, so that a codestream that would take too much memory, or in which something is
-/// missing, is an error and not an image.
 ///
 /// It goes by the codestream, not by the transfer syntax, and decodes images of components of 1 to 16
 /// bits, all of the same precision and sign, with any number of tiles, tile-parts, layers and resolution
@@ -106,41 +95,58 @@ use crate::dictionary::uids;
 /// a tile-part, or a packet. A tile that has all its packets is complete, however many tile-parts the
 /// codestream states.
 ///
+/// Damage that shows in the coded data is an error as well, [`Jpeg2000Error::DamagedData`]: a packet header
+/// that states what cannot be, or one of the two signs that an encoder can put into the data of the code
+/// blocks:
+/// - A wrong segmentation symbol, one of which is then after each bit plane (T.800 §D.5). Such a symbol counts
+///   only where the decoder has not read past the data of its segment, as some encoders end these a little
+///   early in an image that lost some.
+/// - A segment that does not end in the predictable way that the code-block style then states (T.800 §D.4.2,
+///   and §D.6 for bits that are not arithmetic coded). That finds most damage in arithmetic-coded data, but
+///   not all: other data can end right by chance. Of damage in bits that are not arithmetic coded it finds
+///   only the lesser part, as only the padding and the stuffed bits show it. It is not known where the last
+///   segment of a code block should end if it could have more coding passes, as the encoder may have ended it
+///   there, or left the passes after them out. So that is not checked, unless each coding pass is a segment
+///   of its own.
+///
+/// The numbers in the segments SOP are not checked, nor that there are the markers EPH that the header states.
+///
 /// Not every damage shows. JPEG 2000 has no checksum, and wrong bits can be valid ones, which give wrong
 /// samples in the code block they are in and, by the wavelet transformation, around it.
 ///
-/// If `openjp2` panics, that is caught and is a [`Jpeg2000Error::Undecodable`]. The panic hook of the
-/// application runs all the same, by default to print a message. In an application built with
-/// `panic = "abort"`, which nothing can catch, it ends the process. No input is known that causes one.
+/// # Precision
+/// A reversible codestream gives the samples that were compressed. T.800 leaves the arithmetic of an
+/// irreversible one open. This takes numbers of 32 bits (`f32`), and of a coefficient whose last bits are
+/// not there the middle of what it can be. What other decoders make of the same codestream can differ by 1,
+/// and by a few units in samples of 15 or 16 bits.
 ///
 /// # Memory
-/// Beside the frame it returns, decoding takes 4 bytes for each sample, for an image of several tiles as
-/// much again for the largest one, and somewhat more for each tile, precinct, code block, layer and packet.
-/// That can be far more than the image: a codestream says how finely the image is cut. So it is worked out
-/// from the headers before anything is allocated for it, and over 8 times
-/// [`DecodeLimits::max_frame_len`](crate::codecs::DecodeLimits::max_frame_len) and 1 MiB more it is
-/// [`CodecError::FrameTooLarge`], with this limit in it. An image cut as is usual reaches that only where
-/// its samples have one bit each and the frame is over a quarter of its own limit. The codestream itself
-/// comes on top, up to three times.
+/// Beside the frame it returns, decoding takes 4 bytes for each sample of a tile, of one component, or of
+/// three if these were transformed together, and somewhat more for each precinct, code block, layer and
+/// packet of the tile. That can be far more than the image: a codestream says how finely the image is cut.
+/// Where it comes to over 8 times
+/// [`DecodeLimits::max_frame_len`](crate::codecs::DecodeLimits::max_frame_len) and 1 MiB more, decoding
+/// ends with [`CodecError::FrameTooLarge`], with this limit in it, before that is allocated. An image cut
+/// as is usual reaches that only where its samples have one bit each and the frame is over a quarter of its
+/// own limit. What is kept of the headers counts too, which is little but in a codestream with many tiles
+/// that each have parameters of their own.
 ///
 /// # Time
-/// Decoding takes a time that goes with the samples and the bytes of the codestream. But the order of the
-/// packets, precincts, layers and code blocks can be such that there is far more to look for than to decode,
-/// in a codestream of a few hundred bytes. How much that is follows from the headers as well, and over 16
-/// steps for each sample and 1048576 more it is [`Jpeg2000Error::TooManySteps`], before anything is
-/// decoded. That is about as long as decoding the image takes otherwise. An image cut as is usual is far
-/// below that. One with precincts or tiles of 2 by 2 samples is as well, in any order, unless its
-/// components are cut differently. One with code blocks of 4 by 4 samples comes to it with about 50 layers,
-/// and of 8 by 8 with 190.
+/// Decoding takes a time that goes with the samples and the bytes of the codestream. But a codestream of a
+/// few hundred bytes can state so many tiles, layers or progressions that there is far more to look for
+/// than to decode. That is counted, and over 16 steps for each sample and 1048576 more it is
+/// [`Jpeg2000Error::TooManySteps`]. That is about as long as decoding the image takes otherwise. An image
+/// cut as is usual is far below that. One with precincts or tiles of 2 by 2 samples is as well, in any
+/// order. One with code blocks of 4 by 4 samples comes to it with about 60 layers, and of 8 by 8 with 250.
 ///
-/// The coded data can cost time for each code block as well, however few bytes they are. So an image with
-/// more than one for 256 samples and 262144 more is [`Jpeg2000Error::TooManyBlocks`], also before anything
-/// is decoded. Code blocks of 16 by 16 samples or larger, which are the usual ones, do not come to that
-/// unless the tiles are small too, nor does an image of up to 4 million samples in blocks of 4 by 4.
+/// An image with more than one code block for 256 samples and 262144 more is
+/// [`Jpeg2000Error::TooManyBlocks`], before anything is decoded. Code blocks of 16 by 16 samples or larger,
+/// which are the usual ones, do not come to that unless the tiles or precincts are small too, nor does an
+/// image of up to 4 million samples in blocks of 4 by 4.
 ///
 /// # Threads
-/// `openjp2` has one workspace in a process for the coded data. So frames that several threads decode at
-/// once are right, but wait for each other for the most part of the work.
+/// Nothing is shared between frames, so several threads can decode one each at the same time. A frame is
+/// decoded on one.
 ///
 /// # Examples
 /// An image of 4 by 4 pixels, all of the value 128, as its codestream has no data of any code block:
@@ -224,26 +230,21 @@ impl Decoder for Jpeg2000Decoder {
         codestream: &[u8],
         request: &DecodeRequest<'_>,
     ) -> Result<Decoded, CodecError> {
-        /// How many times the largest frame decoding may take beside it, and how much more, so that a
-        /// small limit leaves room for the structures that every image takes.
-        const FRAMES: u64 = 8;
-        const MORE: u64 = 1024 * 1024;
-
         let place = boxes::codestream(codestream)?;
         let wrapped = place.start > 0;
-        let budget = &mut Budget::new(usize::MAX);
-        let header = MainHeader::read(codestream, place, budget)?;
+        let limits = request.limits();
+        let mut budget = Budget::new(limits.max_frame_len);
+        let header = MainHeader::read(codestream, place, &mut budget)?;
         let [columns, rows] = header.size.image();
         let (Ok(height), Ok(width)) = (u16::try_from(rows), u16::try_from(columns)) else {
             return Err(CodecError::ImageSize { rows, columns });
         };
-        let limits = request.limits();
         let declared = request.description();
         // Before the tiles are looked at, by the main header alone. What a tile says of its own changes
         // nothing of the size.
         check(&header.size, declared)?;
 
-        let parts = header.tile_parts(codestream, budget)?;
+        let parts = header.tile_parts(codestream, &mut budget)?;
         let coded = Coded::of(&header, &parts);
         if coded.transformed && components(&header.size) != 3 {
             return Err(Jpeg2000Error::ColorTransform {
@@ -264,20 +265,33 @@ impl Decoder for Jpeg2000Decoder {
         let needed = description.native_frame_len()?;
         limits.check_frame(needed)?;
 
-        let Needs { bytes, tiles } = memory::needs(&header, &parts.tiles)?;
-        let most = (count(limits.max_frame_len).saturating_mul(FRAMES)).saturating_add(MORE);
-        if bytes > most {
-            return Err(CodecError::FrameTooLarge {
-                needed: bytes,
-                limit: most,
-            });
-        }
+        let samples = u64::from(height) * u64::from(width) * u64::from(components(&header.size));
+        budget.set_samples(samples);
+        coding::check(&header, &parts, &mut budget)?;
 
-        let image = backend::decode(codestream, &header, &parts, &tiles, most)?;
-        let needed = allocatable(needed, isize::MAX.unsigned_abs())?;
-        let data = native(&image.components, needed, description.bits_allocated());
+        let mut data = Vec::new();
+        let len = allocatable(needed, isize::MAX.unsigned_abs())?;
+        reserve(&mut data, len)?;
+        data.resize(len, 0);
+        let mut frame = Frame {
+            data: &mut data,
+            width: width.into(),
+            components: header.size.components.len(),
+            allocated: description.bits_allocated(),
+            precision: header
+                .size
+                .components
+                .first()
+                .map_or(0, |first| first.precision),
+            signed: header
+                .size
+                .components
+                .first()
+                .is_some_and(|first| first.signed),
+        };
+        let unread = tile::decode(codestream, &header, &parts, &mut frame, &mut budget)?;
 
-        let found = contradictions(&header, &parts, &coded, wrapped, image.surplus, request);
+        let found = contradictions(&header, &parts, &coded, wrapped, unread, request);
         Ok(found
             .into_iter()
             .fold(Decoded::new(data, description), Decoded::with_contradiction))
@@ -458,45 +472,4 @@ fn contradictions(
         found.push(Contradiction::Surplus { len: surplus });
     }
     found
-}
-
-/// The frame of `len` bytes with the samples of each component, color by pixel, in cells of `allocated`
-/// bits, little-endian. A sample that does not fit its cell loses its top bits; a signed one has its sign
-/// in all bits above it.
-fn native(components: &[Vec<i32>], len: usize, allocated: u16) -> Vec<u8> {
-    let mut data = vec![0; len];
-    let number = components.len();
-    if allocated == 1 {
-        for (component, samples) in components.iter().enumerate() {
-            for (pixel, sample) in samples.iter().enumerate() {
-                let bit = pixel * number + component;
-                if sample & 1 != 0
-                    && let Some(byte) = data.get_mut(bit / 8)
-                {
-                    *byte |= 1 << (bit % 8);
-                }
-            }
-        }
-        return data;
-    }
-    let cell = usize::from(allocated / 8);
-    for (component, samples) in components.iter().enumerate() {
-        let cells = data[component * cell..]
-            .chunks_mut(cell)
-            .step_by(number)
-            .zip(samples);
-        match cell {
-            1 => cells.for_each(|(to, sample)| [to[0], _, _, _] = sample.to_le_bytes()),
-            2 => cells.for_each(|(to, sample)| to.copy_from_slice(&sample.to_le_bytes()[..2])),
-            _ => cells.for_each(|(to, sample)| {
-                let bytes = sample.to_le_bytes();
-                let sign = if *sample < 0 { 0xFF } else { 0 };
-                let bytes = bytes.into_iter().chain(std::iter::repeat(sign));
-                for (to, byte) in to.iter_mut().zip(bytes) {
-                    *to = byte;
-                }
-            }),
-        }
-    }
-    data
 }

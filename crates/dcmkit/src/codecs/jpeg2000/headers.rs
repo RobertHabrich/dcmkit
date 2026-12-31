@@ -1,7 +1,6 @@
 //! The headers of a JPEG 2000 codestream (T.800 Annex A): the main header and those of the tile-parts.
 //!
-//! They are read before `openjp2` sees the codestream, as they say how much memory decoding takes and
-//! what has to be there, and it gets only the segments kept here.
+//! They are all read before any coded data, as they say what has to be there.
 
 use std::ops::Range;
 
@@ -20,14 +19,14 @@ pub(super) mod marker {
     pub(super) const QCD: u8 = 0x5C;
     pub(super) const QCC: u8 = 0x5D;
     pub(super) const RGN: u8 = 0x5E;
-    pub(in crate::codecs::jpeg2000) const POC: u8 = 0x5F;
+    pub(super) const POC: u8 = 0x5F;
     pub(super) const PPM: u8 = 0x60;
     pub(super) const PPT: u8 = 0x61;
-    pub(in crate::codecs::jpeg2000) const SOT: u8 = 0x90;
+    pub(super) const SOT: u8 = 0x90;
     pub(in crate::codecs::jpeg2000) const SOP: u8 = 0x91;
     pub(in crate::codecs::jpeg2000) const EPH: u8 = 0x92;
-    pub(in crate::codecs::jpeg2000) const SOD: u8 = 0x93;
-    pub(in crate::codecs::jpeg2000) const EOC: u8 = 0xD9;
+    pub(super) const SOD: u8 = 0x93;
+    pub(super) const EOC: u8 = 0xD9;
 }
 
 /// The bits of the code-block style (T.800 Table A.19), and what goes with them.
@@ -52,7 +51,7 @@ pub(super) mod modes {
 const MOST_LEVELS: u8 = 32;
 
 /// The numbers of resolution levels there can be: one more than decomposition levels.
-pub(super) const MOST_RESOLUTIONS: usize = MOST_LEVELS as usize + 1;
+const MOST_RESOLUTIONS: usize = MOST_LEVELS as usize + 1;
 
 /// The bytes of a segment SOT with its marker, and of the marker SOD.
 const SOT_LEN: usize = 12;
@@ -385,17 +384,6 @@ impl Order {
         (Self::ALL.get(usize::from(order)).copied())
             .ok_or_else(|| invalid("the progression order", order, at))
     }
-
-    /// Its number in a codestream (T.800 Table A.16).
-    pub(super) const fn number(self) -> u8 {
-        match self {
-            Self::Lrcp => 0,
-            Self::Rlcp => 1,
-            Self::Rpcl => 2,
-            Self::Pcrl => 3,
-            Self::Cprl => 4,
-        }
-    }
 }
 
 /// A part of the packets of a tile that comes in an order of its own: an entry of a segment POC (T.800
@@ -671,7 +659,8 @@ pub(super) struct Parameters<'c> {
 }
 
 impl<'c> Parameters<'c> {
-    /// Reads `segment` if decoding needs it, and says whether `openjp2` is to get it as it is.
+    /// Reads `segment` if decoding needs it, and says whether it changes how the samples are coded, and
+    /// not only the order of the packets.
     fn read(
         &mut self,
         segment: &mut Segment<'c>,
@@ -749,8 +738,6 @@ impl<'c> Parameters<'c> {
                     return Err(segment.unexpected().into());
                 }
                 self.progressions = Progression::read_all(segment, components, budget)?;
-                // It is written again, as `openjp2` has that of a tile come after that of the main
-                // header and not in its place.
                 return Ok(false);
             }
             marker::PPM | marker::PPT => return Err(Jpeg2000Error::PackedHeaders { offset }.into()),
@@ -797,8 +784,6 @@ pub(super) struct MainHeader<'c> {
     pub(super) coding: Coding,
     pub(super) quantization: Quantization<'c>,
     pub(super) parameters: Parameters<'c>,
-    /// The segments that decoding needs, SIZ first, and without POC.
-    pub(super) segments: Vec<Range<usize>>,
     /// The codestream, and where its first tile-part starts.
     codestream: Range<usize>,
     tile_parts_at: usize,
@@ -827,8 +812,6 @@ impl<'c> MainHeader<'c> {
             return Err(unexpected(first, at).into());
         }
         let size = Size::read(&mut markers.segment(first)?, budget)?;
-        let mut segments = Vec::new();
-        segments.push(at..markers.at);
         let mut parameters = Parameters::default();
         loop {
             let at = markers.at;
@@ -844,9 +827,7 @@ impl<'c> MainHeader<'c> {
                 return Err(unexpected(marker, at).into());
             }
             let mut segment = markers.segment(marker)?;
-            if parameters.read(&mut segment, size.components.len(), budget)? {
-                segments.push(at..markers.at);
-            }
+            parameters.read(&mut segment, size.components.len(), budget)?;
         }
         parameters.finish()?;
         let missing = |marker| Jpeg2000Error::MissingSegment { marker };
@@ -855,7 +836,6 @@ impl<'c> MainHeader<'c> {
             quantization: parameters.quantization.ok_or(missing(marker::QCD))?,
             coding: (parameters.coding.clone()).ok_or(missing(marker::COD))?,
             parameters,
-            segments,
             codestream,
             tile_parts_at: markers.at,
         })
@@ -876,7 +856,6 @@ impl<'c> MainHeader<'c> {
         let mut found = TileParts {
             tiles: budget.list(tiles as usize, Tile::default())?,
             parts: Vec::new(),
-            segments: Vec::new(),
             has_end: false,
             surplus: 0,
         };
@@ -911,8 +890,6 @@ pub(super) struct TileParts<'c> {
     pub(super) tiles: Vec<Tile<'c>>,
     /// As they are in the codestream.
     pub(super) parts: Vec<TilePart>,
-    /// The segments of their headers that decoding needs, without POC.
-    pub(super) segments: Vec<Range<usize>>,
     /// Whether the marker EOC is there.
     pub(super) has_end: bool,
     /// The bytes after it, or where it should be.
@@ -943,8 +920,6 @@ impl Tile<'_> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TilePart {
     pub(super) tile: u16,
-    /// Its segments, among those of all tile-parts.
-    pub(super) segments: Range<usize>,
     pub(super) data: Range<usize>,
 }
 
@@ -994,7 +969,6 @@ impl<'c> TileParts<'c> {
             bytes: &markers.bytes[..end.unwrap_or(markers.bytes.len())],
             ..*markers
         };
-        let first_segment = self.segments.len();
         let mut parameters = Parameters::default();
         loop {
             let at = header.at;
@@ -1015,7 +989,6 @@ impl<'c> TileParts<'c> {
                 if index > 0 {
                     return Err(unexpected(marker, at).into());
                 }
-                self.segments.push(at..header.at);
             }
             // And it can only where the first one said so (T.800 §A.6.6). Otherwise it is not clear in
             // which order the packets before are.
@@ -1048,7 +1021,6 @@ impl<'c> TileParts<'c> {
         tile.len += end - data;
         let part = TilePart {
             tile: number,
-            segments: first_segment..self.segments.len(),
             data: data..end,
         };
         budget.push(&mut self.parts, part)?;

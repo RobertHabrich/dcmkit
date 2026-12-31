@@ -3,7 +3,8 @@
 //! `jpeg2000_encoder`, or written by hand from T.800. How much memory decoding takes is in
 //! `bounded_memory`.
 //!
-//! `openjp2` runs in most of these tests, which takes minutes under Miri. There, the headers are read.
+//! `openjp2` encodes in most of these tests, which takes minutes under Miri. There, the headers are read,
+//! and the codestreams that are written by hand are decoded.
 
 use dcmkit::codecs::{
     CodecError, CodestreamHeader, Contradiction, DecodeLimits, DecodeRequest, Decoder,
@@ -594,9 +595,9 @@ fn data_that_no_packet_takes_is_reported() {
     assert_eq!(found, [Contradiction::Surplus { len: 3 + 2 }]);
 }
 
-/// The trap of `openjp2` and others: where the tile-parts state that there are fewer of them than there
-/// are, the rest is dropped without a word. And no tile-part is missing where they state more, if each packet
-/// is there.
+/// The trap of `openjp2` and others (case 1 of ADR 0013): where the tile-parts state that there are fewer
+/// of them than there are, the rest is dropped without a word. And no tile-part is missing
+/// where they state more, if each packet is there.
 // Covers: REQ-CODEC-0004
 #[test]
 fn a_wrong_number_of_tile_parts_does_not_lose_one() {
@@ -898,7 +899,7 @@ fn what_is_not_decoded_is_unsupported() {
     assert_eq!(error(found), (Jpeg2000Error::FloatingPoint, false));
 }
 
-/// Segments that mean nothing to decoding are not given to `openjp2`, wrong as they may be.
+/// Segments that mean nothing to decoding are not read, wrong as they may be.
 // Covers: REQ-CODEC-0004
 #[test]
 fn a_segment_that_decoding_does_not_need_is_skipped() {
@@ -987,16 +988,293 @@ fn every_damaged_byte_of_the_seeds_is_an_error_or_an_image() {
         let set = image(samples, (4, 6), 16, 16);
         for at in 0..stream.len() {
             for byte in [0, 1, 0x7F, 0xFF, stream[at] ^ 0x10] {
-                match decode(LOSSY, &set, &with(&stream, at, &[byte])) {
-                    Ok((data, description, _)) => {
-                        assert_eq!(u64::try_from(data.len()).ok(), description.frame_len().ok());
-                    }
-                    Err(error) => {
-                        let error = error.to_string();
-                        assert!(!error.contains("internal decoder panic"), "{name}: {error}");
-                    }
+                if let Ok((data, description, _)) = decode(LOSSY, &set, &with(&stream, at, &[byte]))
+                {
+                    let len = u64::try_from(data.len()).ok();
+                    assert_eq!(len, description.frame_len().ok(), "{name}, byte {at}");
                 }
             }
         }
     }
+}
+
+/// The example of T.800 §J.10, whose text has the samples that it decodes to: an image of one column, with
+/// a wavelet transformation, and its code blocks in two packets.
+// Covers: REQ-CODEC-0004, REQ-CODEC-0008
+#[test]
+fn the_example_of_the_standard_is_decoded() {
+    let mut size = vec![0, 0];
+    for number in [1_u32, 9, 0, 0, 1, 9, 0, 0] {
+        size.extend(number.to_be_bytes());
+    }
+    size.extend([0, 1, 7, 1, 1]);
+    let data = [
+        0xC7, 0xD4, 0x0C, 0x01, 0x8F, 0x0D, 0xC8, 0x75, 0x5D, 0xC0, 0x7C, 0x21, 0x80, 0x0F, 0xB1,
+        0x76,
+    ];
+    let stream = [
+        &[0xFF, 0x4F][..],
+        &segment(0x51, &size),
+        &segment(0x5C, &[0x40, 0x40, 0x48, 0x48, 0x50]),
+        &segment(0x52, &[0, 0, 0, 1, 0, 1, 4, 4, 0, 1]),
+        &tile_part(0, (0, 1), &[], &data),
+        &[0xFF, 0xD9],
+    ]
+    .concat();
+    let (samples, _, found) = decode(LOSSLESS, &image(1, (9, 1), 8, 8), &stream).unwrap();
+    assert_eq!(samples, [101, 103, 104, 105, 96, 97, 96, 102, 109]);
+    assert_eq!(found, []);
+}
+
+/// What shows by itself that the coded data are damaged is an error with its place, as the samples would
+/// be wrong.
+// Covers: REQ-CODEC-0004, REQ-CODEC-0008
+#[test]
+fn damage_that_shows_is_an_error_with_its_place() {
+    // 11 bits for the header: 1, 1, 1, 0, two bits more for the length, and that.
+    const DAMAGED: [u8; 33] = {
+        let mut data = [0x5A; 33];
+        (data[0], data[1]) = (0b1110_1101, 0b1111_0000);
+        data
+    };
+    let cut = |modes, components| {
+        let cut = Cut::new(8, 8);
+        Cut {
+            components,
+            coding: crate::common::jpeg2000::Coding {
+                modes,
+                ..cut.coding
+            },
+            ..cut
+        }
+    };
+    // One code block, with at most 9 bit planes. A packet has: 1 as it has anything, 1 as it has the block,
+    // the planes that are 0 up to a 1, the number of coding passes, and the length of the data.
+    for (name, modes, data, damage) in [
+        (
+            "nine planes of 0, up to 1100 0000 000",
+            0,
+            &[0xC0, 0x00][..],
+            "a code block has as many bit planes of 0 as its subband can have",
+        ),
+        (
+            "FF and then a byte of more than 7 bits",
+            0,
+            &[0xFF, 0x90],
+            "a packet header has a marker in it",
+        ),
+        (
+            "32 coding passes, 1111 11010, where nine planes have 25",
+            0,
+            &[0xFF, 0b0101_0000, 0, 0],
+            "a code block has more coding passes than its bit planes can have",
+        ),
+        (
+            "a length of ever more bits",
+            0,
+            &[0xEF, 0xFF, 0x7F, 0xFF, 0x7F, 0xFF, 0x7F],
+            "a code block has a length of more than 32 bits",
+        ),
+        (
+            "one coding pass of 31 bytes, of which not all are read, which does not end with 1010",
+            0x20,
+            &DAMAGED,
+            "a code block has a wrong segmentation symbol",
+        ),
+        (
+            "one coding pass, which ends in the predictable way, of far more bytes than it takes",
+            0x14,
+            &DAMAGED,
+            "a code block has data that do not end in the predictable way",
+        ),
+    ] {
+        for before in [0_u16, 2] {
+            // The components before have nothing.
+            let stream = [
+                &cut(modes, before + 1).main_header()[..],
+                &tile_part(0, (0, 1), &[], &[&vec![0; before.into()], data].concat()),
+                &[0xFF, 0xD9],
+            ]
+            .concat();
+            let expected = Jpeg2000Error::DamagedData {
+                tile: 0,
+                component: before,
+                resolution: 0,
+                damage,
+            };
+            let set = image(before + 1, (8, 8), 8, 8);
+            assert_eq!(malformed(&set, &stream), expected, "{name}");
+        }
+    }
+    let error = Jpeg2000Error::DamagedData {
+        tile: 3,
+        component: 1,
+        resolution: 2,
+        damage: "a packet header has a marker in it",
+    };
+    assert_eq!(
+        error.to_string(),
+        "the coded data of the tile 3, component 1, resolution level 2, are damaged: a packet header has \
+         a marker in it"
+    );
+}
+
+/// Where every segment ends in the predictable way, one changed bit in the data of a tile shows there, but for
+/// those of a pass whose bits are as they are and not arithmetic coded. An error is never for another tile.
+// Covers: REQ-CODEC-0004, REQ-CODEC-0008
+#[test]
+fn a_changed_bit_shows_by_the_predictable_termination() {
+    if cfg!(miri) {
+        return;
+    }
+    // The code-block style, and how many of ten changes show at least.
+    for (modes, least) in [(0x10, 9), (0x14, 8), (0x34, 8), (0x11, 1), (0x15, 1)] {
+        let mut encoder = Encoder {
+            tile: Some(32),
+            // One packet for each tile, whose header is far before the bytes that are changed.
+            levels: 0,
+            modes,
+            ..Encoder::new(64, 32, 12, planes(1, 64, 32, 12))
+        };
+        // Noise, whose lowest bit planes take most of the data.
+        for (at, sample) in (1_i32..).zip(&mut encoder.planes[0]) {
+            *sample = at.wrapping_mul(0x2545_F491) >> 16 & 0xFFF;
+        }
+        let stream = encoder.encode();
+        let set = image_of(&encoder);
+        assert_eq!(
+            decode(LOSSLESS, &set, &stream).unwrap().0,
+            frame_of(&encoder)
+        );
+
+        let second = stream
+            .windows(6)
+            .rposition(|six| six == [0xFF, 0x90, 0, 10, 0, 1])
+            .unwrap();
+        let (mut found, mut all) = (0, 0);
+        for (tile, data) in [(0, 400..second), (1, second + 400..stream.len() - 2)] {
+            for at in data.step_by(17) {
+                all += 1;
+                let changed = with(&stream, at, &[stream[at] ^ 1 << (at % 7)]);
+                let Err(CodecError::Malformed(error)) = decode(LOSSLESS, &set, &changed) else {
+                    continue;
+                };
+                let Some(Jpeg2000Error::DamagedData {
+                    tile: of, damage, ..
+                }) = error.downcast_ref()
+                else {
+                    panic!("{error}");
+                };
+                assert_eq!(*of, tile, "{error}");
+                found += u32::from(damage.contains("predictable"));
+            }
+        }
+        assert!(
+            all > 50 && 10 * found >= least * all,
+            "{modes:#x}: {found} of {all}"
+        );
+    }
+}
+
+/// A subband can have up to 37 bit planes, whatever the samples have. Coefficients of a reversible
+/// transformation that take more than 32 bits are damage, and those of an irreversible one are not: by the
+/// step, they can be of any size.
+// Covers: REQ-CODEC-0008
+#[test]
+fn coefficients_can_have_as_many_bit_planes_as_the_headers_can_say() {
+    let decoded = |guard: u8, exponent: u8, reversible: u8, data: &[u8]| {
+        let mut header = Cut::new(8, 8).main_header();
+        let (cod, qcd) = (find(&header, 0x52), find(&header, 0x5C));
+        header[cod + 13] = reversible;
+        header[qcd + 4] = guard << 5;
+        header[qcd + 5] = exponent << 3;
+        let part = tile_part(0, (0, 1), &[], data);
+        let stream = [&header[..], &part, &[0xFF, 0xD9]].concat();
+        decode(LOSSY, &image(1, (8, 8), 8, 8), &stream)
+    };
+    // One coding pass of two bytes on the highest bit plane there can be.
+    let highest = [0b1110_0010, 0x12, 0x34];
+    let (error, is_malformed) = error(decoded(7, 31, 1, &highest));
+    assert!(is_malformed);
+    assert_eq!(
+        error,
+        Jpeg2000Error::DamagedData {
+            tile: 0,
+            component: 0,
+            resolution: 0,
+            damage: "a coefficient has more than 31 bits",
+        }
+    );
+    // By the step, that is about 2 to the power of 13 there, so that the samples are at an end of their
+    // range or in the middle of it. With an exponent of 8 and 14 planes, the values are the same.
+    let (deep, _, _) = decoded(7, 31, 0, &highest).unwrap();
+    assert!(deep.iter().all(|sample| [0, 128, 255].contains(sample)));
+    assert!(deep.iter().any(|sample| *sample != 128));
+    assert_eq!(decoded(7, 8, 0, &highest).unwrap().0, deep);
+    assert_eq!(decoded(7, 8, 1, &highest).unwrap().0, deep);
+}
+
+/// Data that end where a packet does show no less than others that something is missing (case 2 of
+/// ADR 0013).
+// Covers: REQ-CODEC-0004
+#[test]
+fn data_that_end_at_a_packet_are_not_complete() {
+    if cfg!(miri) {
+        return;
+    }
+    for order in [ProgressionOrder::Lrcp, ProgressionOrder::Rpcl] {
+        let encoder = Encoder {
+            order,
+            layers: 3,
+            ..gray()
+        };
+        let mut stream = encoder.encode();
+        // The length of the one tile-part is not stated.
+        let part = find(&stream, 0x90);
+        stream[part + 6..part + 10].fill(0);
+        let data = find(&stream, 0x93) + 2;
+        let set = image_of(&encoder);
+        for end in data..stream.len() - 2 {
+            let error = malformed(&set, &stream[..end]);
+            assert!(
+                matches!(error, Jpeg2000Error::MissingPackets { tile: 0, .. }),
+                "{end}: {error:?}"
+            );
+        }
+    }
+}
+
+/// Nothing is shared between frames: several threads decode the same and different ones at once, each to
+/// what one thread alone gets.
+// Covers: REQ-CODEC-0004
+#[test]
+fn frames_decode_on_several_threads_at_once() {
+    if cfg!(miri) {
+        return;
+    }
+    let encoder = |width, reversible| Encoder {
+        reversible,
+        tile: Some(64),
+        ..Encoder::new(width, 90, 12, planes(1, width, 90, 12))
+    };
+    let frames: Vec<_> = (0..8_u32)
+        .map(|at| {
+            let encoder = encoder(100 + 10 * (at % 4), at % 2 == 0);
+            let (set, stream) = (image_of(&encoder), encoder.encode());
+            let (alone, _, _) = decode(LOSSY, &set, &stream).unwrap();
+            (set, stream, alone)
+        })
+        .collect();
+    let barrier = std::sync::Barrier::new(frames.len());
+    std::thread::scope(|scope| {
+        for (set, stream, alone) in &frames {
+            scope.spawn(|| {
+                barrier.wait();
+                for _ in 0..10 {
+                    let (data, _, _) = decode(LOSSY, set, stream).unwrap();
+                    assert!(data == *alone);
+                }
+            });
+        }
+    });
 }
