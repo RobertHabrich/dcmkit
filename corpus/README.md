@@ -409,7 +409,7 @@ file that is de-identified, so the manifest stays current.
 ## Validation categories
 
 Every file is also validated against the IOD of its SOP Class (`dcmkit::validate::validate_file`,
-REQ-VAL-0002 to REQ-VAL-0008), that of its SOP Class UID (0008,0016), or of the Media Storage SOP
+REQ-VAL-0002 to REQ-VAL-0009), that of its SOP Class UID (0008,0016), or of the Media Storage SOP
 Class UID (0002,0002) of its File Meta Information where the data set has none, as a DICOMDIR
 has none (PS3.10 §7.1): the exit criterion of roadmap 0.3, that the known-bad files are
 flagged with the expected findings and the known-good ones have none.
@@ -1276,8 +1276,9 @@ others, presence and VR/VM among them, are not:
 
 - **Value formats** (REQ-VAL-0005): our V0301 to V0304 of severity warning or error (not V0305,
   information) against dciodvfy's `Value invalid for this VR` and `Value dubious for this VR`.
-- **Enumerated Values and Defined Terms** (REQ-VAL-0006): our V0401 and V0402 against its
-  `Unrecognized enumerated value` and `Unrecognized defined term`.
+- **Enumerated Values and Defined Terms** (REQ-VAL-0006, REQ-VAL-0009): our V0401 and V0402, and
+  V0403 and V0404, the Photometric Interpretation by the transfer syntax, against its `Unrecognized
+  enumerated value` and `Unrecognized defined term`.
 
 A finding is keyed by its kind and the path of its element: tags and item indices from zero, an
 element of group 0002 at the top level being one of the File Meta Information. dciodvfy numbers
@@ -1332,7 +1333,7 @@ excused nothing, so that fixing a gap of ours forces removing its exemption.
   ultrasound (§C.7.6.3.1.2); and lists it does not hold to or holds otherwise: Exposure Modulation
   Type, Patient Position, a Planar Configuration present against its condition.
 - **Our gaps, each tracked:** lists given as tables (#488), Body Part Examined by reference to
-  PS3.16 Annex L (#489), constraints in prose or by transfer syntax (#490), the NM Frame
+  PS3.16 Annex L (#489), constraints in prose (#490), the NM Frame
   Increment Pointer (#305, #303).
 
 **Installing dciodvfy.** CI builds it from the pinned upstream source snapshot of dicom3tools
