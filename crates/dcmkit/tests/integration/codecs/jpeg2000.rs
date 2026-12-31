@@ -272,16 +272,14 @@ proptest! {
             prop_assert_eq!(found, []);
         }
         let end = stream.len() - 2;
-        let (whole, _, _) = decode(LOSSLESS, &set, &stream[..end]).unwrap();
-        prop_assert_eq!(whole, frame_of(&encoder));
+        whole_or_padded(&encoder, &stream[..end], open);
         // A last packet without data ends with its marker EPH, if it has one. That may be missing, as all
         // of the image is there without it. In the data of a code block no byte after FF is as high.
         let mut needed = end;
         if open && stream[..end].ends_with(&[0xFF, 0x92]) {
             needed -= 2;
             for kept in [needed, needed + 1] {
-                let (whole, _, _) = decode(LOSSLESS, &set, &stream[..kept]).unwrap();
-                prop_assert_eq!(whole, frame_of(&encoder));
+                whole_or_padded(&encoder, &stream[..kept], open);
             }
         }
         stream.truncate(cut.index(needed));
@@ -357,15 +355,36 @@ pub(super) fn small() -> impl Iterator<Item = Encoder> {
     })
 }
 
-/// Cuts a codestream of the image of `encoder` at each byte: what is left is an error or the whole image.
+/// `stream` has all of the image of `encoder`, but no EOC, and its last byte is needed. So it is the whole image,
+/// unless that byte could be padding: a 0 where the last tile-part is `open`, without its length.
+fn whole_or_padded(encoder: &Encoder, stream: &[u8], open: bool) {
+    let set = image_of(encoder);
+    if open && stream.last() == Some(&0) {
+        let error = malformed(&set, stream);
+        assert!(
+            matches!(error, Jpeg2000Error::MissingPackets { .. }),
+            "{error:?}"
+        );
+    } else {
+        let (frame, _, _) = decode(LOSSLESS, &set, stream).unwrap();
+        assert!(frame == frame_of(encoder), "{encoder:?}");
+    }
+}
+
+/// Cuts a codestream of the image of `encoder` at each byte: what is left is an error or the whole image, also
+/// with the 0 that makes its length even.
 pub(super) fn cut_everywhere(encoder: &Encoder, stream: &[u8]) {
     let (set, whole) = (image_of(encoder), frame_of(encoder));
     let (frame, _, found) = decode(LOSSLESS, &set, stream).unwrap();
     assert!(frame == whole && found.is_empty(), "{encoder:?}");
     for len in 0..stream.len() {
-        if let Ok((frame, _, _)) = decode(LOSSLESS, &set, &stream[..len]) {
-            let tail = &stream[len.saturating_sub(8)..len];
-            assert!(frame == whole, "{len}, after {tail:02X?}, of {encoder:?}");
+        let padding: &[&[u8]] = if len % 2 == 0 { &[&[]] } else { &[&[], &[0]] };
+        for padding in padding {
+            let rest = [&stream[..len], padding].concat();
+            if let Ok((frame, _, _)) = decode(LOSSLESS, &set, &rest) {
+                let tail = &rest[rest.len().saturating_sub(8)..];
+                assert!(frame == whole, "{len}, {tail:02X?} left, of {encoder:?}");
+            }
         }
     }
 }
@@ -384,6 +403,59 @@ fn a_small_codestream_that_is_cut_anywhere_is_an_error_or_the_whole_image() {
             cut_everywhere(&encoder, &open(&stream, has_sop, has_eph));
         }
     }
+}
+
+/// A codestream of one tile with these data, which states their length or does not, and ends with EOC or not.
+fn one_tile(data: &[u8], is_stated: bool, has_end: bool) -> Vec<u8> {
+    let mut part = tile_part(0, (0, 1), &[], data);
+    if !is_stated {
+        part[6..10].fill(0);
+    }
+    let end: &[u8] = if has_end { &[0xFF, 0xD9] } else { &[] };
+    [&Cut::new(4, 4).main_header(), &part[..], end].concat()
+}
+
+/// A 0 at the end can be there for an even length, so it is not taken for the last byte of a packet if
+/// nothing says that the codestream ends there.
+// Covers: REQ-CODEC-0004
+#[test]
+fn a_0_that_may_be_padding_is_no_part_of_a_packet() {
+    let set = image(1, (4, 4), 8, 8);
+    // The header of a packet without data; and one that has a code block, one coding pass, and a length.
+    let used: [&[u8]; 3] = [&[0], &[0b1110_0001, 0], &[0b1110_0010, 0x42, 0]];
+    for data in used {
+        let expected = Jpeg2000Error::MissingPackets {
+            tile: 0,
+            packets: 1,
+            len: u64::try_from(data.len()).unwrap() - 1,
+        };
+        assert_eq!(malformed(&set, &one_tile(data, false, false)), expected);
+        for (is_stated, has_end) in [(false, true), (true, false), (true, true)] {
+            decode(LOSSLESS, &set, &one_tile(data, is_stated, has_end)).unwrap();
+        }
+    }
+    // A last byte that is no 0, and a 0 that no packet needs.
+    let no_end = Contradiction::Other("the codestream has no end (EOC)".into());
+    for (data, unread) in [
+        (&[0b1110_0001, 0x42][..], 0),
+        (&[0b1110_0001, 0x42, 0], 1),
+        (&[0b1110_0001, 0, 0], 1),
+        (&[0, 0], 1),
+    ] {
+        let (_, _, found) = decode(LOSSLESS, &set, &one_tile(data, false, false)).unwrap();
+        let mut expected = vec![no_end.clone()];
+        if unread > 0 {
+            expected.push(Contradiction::Surplus { len: unread });
+        }
+        assert_eq!(found, expected);
+    }
+    // Only the last tile ends with the codestream.
+    let mut cut = Cut::new(4, 4);
+    cut.tile = [2, 4];
+    let mut last = tile_part(1, (0, 1), &[], &[0b1110_0001, 0x42]);
+    last[6..10].fill(0);
+    let first = tile_part(0, (0, 1), &[], &[0]);
+    decode(LOSSLESS, &set, &[cut.main_header(), first, last].concat()).unwrap();
 }
 
 /// What a packet has of a code block never ends in `FF` (T.800 §B.10.7). At the end of the data, that is what is

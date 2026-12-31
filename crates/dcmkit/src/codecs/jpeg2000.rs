@@ -80,7 +80,7 @@ use crate::dictionary::uids;
 /// [`Contradiction::Other`] unless the list names another:
 /// - a JP2 file around the codestream, which PS3.5 §8.2.4 does not permit. The first codestream in it is
 ///   decoded and everything else ignored, a palette or a color space included;
-/// - a complete image without the marker EOC at its end;
+/// - a complete image without the marker EOC at its end, unless its last byte could be padding (see below);
 /// - bytes after EOC, more than one of padding, and data of a tile after its last packet:
 ///   [`Contradiction::Surplus`], that of all together. Those after the box of the codestream in a JP2 file
 ///   are not counted. If it is data of a tile, the packets before may not be what they were meant to be
@@ -94,6 +94,11 @@ use crate::dictionary::uids;
 /// There is no way to ask for a part of an image. Any of its data missing is an error: a tile, the end of
 /// a tile-part, or a packet. A tile that has all its packets is complete, however many tile-parts the
 /// codestream states.
+///
+/// A codestream that was cut to an odd length is padded with a 0 (PS3.5 Annex A.4), which could be taken for what is
+/// missing. So [`Jpeg2000Error::MissingPackets`] is also the error for a codestream without EOC whose last
+/// tile-part does not state its length, if its last byte is a 0 that a packet needs. Such a codestream can be a
+/// complete image all the same: nothing in it tells.
 ///
 /// Damage that shows in the coded data is an error as well, [`Jpeg2000Error::DamagedData`]: a packet header
 /// that states what cannot be, data of a code block that end in `FF`, as none do (T.800 §B.10.7), or one of

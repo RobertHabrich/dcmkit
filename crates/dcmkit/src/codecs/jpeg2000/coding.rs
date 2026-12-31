@@ -108,6 +108,15 @@ impl<'h> TileCoding<'h> {
         }
     }
 
+    /// The error for data whose last byte may not be one of them, but the last of the `packets` needs it.
+    pub(super) fn missing_last(&self, packets: u64) -> Jpeg2000Error {
+        Jpeg2000Error::MissingPackets {
+            tile: self.number,
+            packets,
+            len: count(self.tile.len.saturating_sub(1)),
+        }
+    }
+
     /// The error for data that cannot be as they are.
     pub(super) fn damaged(
         &self,

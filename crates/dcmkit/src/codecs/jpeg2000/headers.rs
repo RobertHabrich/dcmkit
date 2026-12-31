@@ -857,6 +857,7 @@ impl<'c> MainHeader<'c> {
             tiles: budget.list(tiles as usize, Tile::default())?,
             parts: Vec::new(),
             has_end: false,
+            is_open: false,
             surplus: 0,
         };
         loop {
@@ -892,6 +893,8 @@ pub(super) struct TileParts<'c> {
     pub(super) parts: Vec<TilePart>,
     /// Whether the marker EOC is there.
     pub(super) has_end: bool,
+    /// Whether the last tile-part does not state its length, and so goes to the end.
+    is_open: bool,
     /// The bytes after it, or where it should be.
     pub(super) surplus: usize,
 }
@@ -924,6 +927,15 @@ pub(super) struct TilePart {
 }
 
 impl<'c> TileParts<'c> {
+    /// The tile whose data end the codestream in `bytes` with a 0 that can be padding: where nothing says
+    /// where the codestream ends, it could have been cut, and the 0 be there for an even length (PS3.5 Annex A.4).
+    /// It could also be the last byte of all.
+    pub(super) fn padded(&self, bytes: &[u8]) -> Option<u16> {
+        let last = self.parts.last()?;
+        let data = bytes.get(last.data.clone())?;
+        (self.is_open && !self.has_end && data.last() == Some(&0)).then_some(last.tile)
+    }
+
     /// Reads the tile-part that comes next, and goes past it (T.800 §A.4.2).
     fn read(
         &mut self,
@@ -1019,6 +1031,7 @@ impl<'c> TileParts<'c> {
             last.map_or(markers.bytes.len(), |last| data + last)
         });
         tile.len += end - data;
+        self.is_open = length == 0;
         let part = TilePart {
             tile: number,
             data: data..end,

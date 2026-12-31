@@ -30,6 +30,7 @@ pub(super) fn decode(
     budget.take_bytes(count(MOST_BYTES))?;
     let mut decoder = BlockDecoder::default();
     let mut surplus = 0;
+    let padded = parts.padded(bytes).map(u32::from);
     let of_tiles = of_tiles.chunk_by(|one, next| one.tile == next.tile);
     for ((number, tile), parts) in (0..).zip(&parts.tiles).zip(of_tiles) {
         let in_use = budget.in_use();
@@ -37,6 +38,11 @@ pub(super) fn decode(
         let coding = TileCoding::new(header, tile, number);
         let mut packets = Packets::new(&coding, budget)?;
         let read = progression::read(&mut packets, &coding, &data, budget)?;
+        if padded == Some(number) && read == data.len() {
+            // A packet took the 0. It may stand for a byte that is missing, or for more: as a packet header,
+            // it says that there are no data.
+            return Err(coding.missing_last(packets.all).into());
+        }
         surplus += count(data.len() - read);
         let mut tile = TileDecoder {
             coding,
