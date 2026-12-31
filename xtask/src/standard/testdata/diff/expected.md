@@ -18,6 +18,7 @@ Each needs code or a decision, and its own issue, before or with the bump (ADR 0
 - **PS3.3 Directory Record Types (Table F.4-1)**: added `MADE UP` (a new Directory Record Type)
 - **PS3.3 Directory Record Types (Table F.4-1)**: `SERIES`: lower level `IMAGE, PRIVATE` → `IMAGE, MADE UP, PRIVATE`
 - **PS3.4 Query/Retrieve keys (Tables C.6-1 to C.6-5)**: `StudyRoot Study › (0008,0050)`: type `Required` → `Optional`
+- **PS3.5 transfer syntaxes of the pixel data tables (8.2.1-1, 8.2.1-2, 8.2.2-1, 8.2.3-1, 8.2.4-1, 8.2.14-1, 8.2.15-1)**: `1.2.840.10008.1.2.4.90 JPEG 2000 Image Compression (Lossless Only)`: Photometric Interpretation `YBR_RCT, RGB` → `YBR_RCT, RGB, YBR_FULL`
 - **PS3.15 Table E.1-1, the attributes of the de-identification profile**: `(0010,0010) Patient's Name`: Basic Prof. `Z` → `D`
 - **PS3.15 Table E.3.10-1, the safe private attributes**: removed `(0009,xx02) ACME 1.0 Scan Mode`
 
@@ -93,6 +94,12 @@ Each needs code or a decision, and its own issue, before or with the bump (ADR 0
 ### Changed (1)
 
 - `StudyRoot Study › (0008,0050)`: type `Required` → `Optional`
+
+## PS3.5 transfer syntaxes of the pixel data tables (8.2.1-1, 8.2.1-2, 8.2.2-1, 8.2.3-1, 8.2.4-1, 8.2.14-1, 8.2.15-1)
+
+### Changed (1)
+
+- `1.2.840.10008.1.2.4.90 JPEG 2000 Image Compression (Lossless Only)`: Photometric Interpretation `YBR_RCT, RGB` → `YBR_RCT, RGB, YBR_FULL`
 
 ## PS3.16 context groups (CID 7050)
 

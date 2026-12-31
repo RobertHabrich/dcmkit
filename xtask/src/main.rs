@@ -1,8 +1,8 @@
 //! Repository automation (`cargo xtask`).
 //!
 //! Commands:
-//! - `codegen [--check]` — generate `dcmkit::dictionary` tables (the context groups of PS3.16
-//!   and the Value Types of PS3.3 among them), `dcmkit::iod`'s IOD tables and `dcmkit::deid`'s
+//! - `codegen [--check]` — generate `dcmkit::dictionary` tables (the context groups of PS3.16,
+//!   the Value Types of PS3.3 and the pixel data tables of PS3.5 §8.2 among them), `dcmkit::iod`'s IOD tables and `dcmkit::deid`'s
 //!   de-identification tables from the vendored standard under `standard/`, and
 //!   `dcmkit::object`'s character-set tables from the vendored Unicode mapping files. With
 //!   `--check`, fails if the checked-in output is not what would be generated.
@@ -64,6 +64,7 @@ mod lint;
 mod multibyte;
 #[cfg(test)]
 mod packages;
+mod pixel_data;
 mod query_keys;
 mod record_type;
 mod standard;

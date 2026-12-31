@@ -4,8 +4,8 @@
 //!
 //! Each edition directory (`standard/2026c`, named for its edition) is read with the generators
 //! of `codegen`, as `codegen` reads it: PS3.6 and PS3.7 ([`crate::codegen`]), PS3.3 and PS3.4
-//! ([`crate::iod`], [`crate::value_type`], [`crate::record_type`]), PS3.16 ([`crate::cid`]) and
-//! PS3.15 ([`crate::deid`]). Each generator turns what it read into [`Record`]s, one per table row
+//! ([`crate::iod`], [`crate::value_type`], [`crate::record_type`]), PS3.5
+//! ([`crate::pixel_data`]), PS3.16 ([`crate::cid`]) and PS3.15 ([`crate::deid`]). Each generator turns what it read into [`Record`]s, one per table row
 //! as it models it, keyed by what identifies the row across editions (a tag, a UID, an IOD's name,
 //! the path of an attribute in its table). The report has a section per table: the records added,
 //! removed, retired and changed, with each changed value as old → new; or one line saying the
@@ -17,7 +17,8 @@
 //! table, and a change of a value that the library's behavior depends on (the VR or VM of a data
 //! or command element; the type of a UID, as the UID Type column of PS3.6 Table A-1 writes it
 //! (ADR 0006); the usage of a module, the Type, condition or value lists of an attribute; the IOD
-//! of a SOP Class; an action of PS3.15 Annex E). Each one is meant to get its own issue.
+//! of a SOP Class; the Photometric Interpretations of a transfer syntax; an action of PS3.15
+//! Annex E). Each one is meant to get its own issue.
 //!
 //! An edition that `codegen` itself cannot read (a missing part or table, an unknown UID type, a
 //! new action code of Table E.1-1a) is an error, with `codegen`'s message: the generators have to
@@ -35,7 +36,7 @@ use super::{check_subtitles, is_edition, part_file};
 
 /// The parts the generators read, so the parts an edition directory must have (but see
 /// [`COMMAND_PART`]).
-const PARTS: [u8; 6] = [3, 4, 6, 7, 15, 16];
+const PARTS: [u8; 7] = [3, 4, 5, 6, 7, 15, 16];
 
 /// The part an old edition may lack: PS3.7 was vendored later than the others (#283).
 const COMMAND_PART: u8 = 7;
@@ -84,8 +85,8 @@ impl fmt::Display for DiffError {
             ),
             DiffError::MissingPart { dir, file } => write!(
                 f,
-                "{}: has no {file}; an edition directory has every part of PS3.3, PS3.4, PS3.6, \
-                 PS3.7, PS3.15 and PS3.16 (the old one may lack PS3.7)",
+                "{}: has no {file}; an edition directory has every part of PS3.3, PS3.4, PS3.5, \
+                 PS3.6, PS3.7, PS3.15 and PS3.16 (the old one may lack PS3.7)",
                 dir.display()
             ),
             DiffError::Subtitle { dir, message } => {
@@ -266,6 +267,9 @@ fn read_edition(dir: &Path, side: Side) -> Result<Edition, DiffError> {
     .map_err(unreadable)?;
     let cid = crate::cid::records(dir, &name).map_err(unreadable)?;
     let deid = crate::deid::records(dir, &name, &part06.deid_dictionary()).map_err(unreadable)?;
+    let pixel_data =
+        crate::pixel_data::records(dir, &part06.transfer_syntaxes()).map_err(unreadable)?;
+    let pixel_data_tables = crate::pixel_data::TABLES.map(|(label, _)| label).join(", ");
     let cids: Vec<String> = crate::cid::CIDS
         .iter()
         .map(|c| format!("CID {c}"))
@@ -304,6 +308,10 @@ fn read_edition(dir: &Path, side: Side) -> Result<Edition, DiffError> {
             section(
                 "PS3.4 Query/Retrieve keys (Tables C.6-1 to C.6-5)",
                 iod.query_keys,
+            ),
+            section(
+                &format!("PS3.5 transfer syntaxes of the pixel data tables ({pixel_data_tables})"),
+                pixel_data,
             ),
             section(&format!("PS3.16 context groups ({})", cids.join(", ")), cid),
             section(

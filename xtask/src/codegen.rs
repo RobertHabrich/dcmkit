@@ -34,6 +34,10 @@
 //! And `crates/dcmkit/src/dictionary/generated/context_groups.rs`, with `UNPARSED.md` beside it,
 //! from the context groups of PS3.16 the library uses (`part16.xml`; see [`crate::cid`]).
 //!
+//! And `crates/dcmkit/src/dictionary/generated/pixel_data_tables.rs`, the Photometric Interpretations
+//! each compressed transfer syntax allows, from the tables of PS3.5 §8.2 (`part05.xml`; see
+//! [`crate::pixel_data`]).
+//!
 //! With `--check`, the files are regenerated in memory and compared to the checked-in ones; a
 //! difference is an error (CI proves the tables are current).
 
@@ -45,6 +49,7 @@ use std::process::ExitCode;
 
 use roxmltree::{Document, Node};
 
+use crate::pixel_data::TransferSyntax;
 use crate::standard::diff::Record;
 
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
@@ -111,6 +116,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         &deid_dictionary(&literal, &repeating),
     )?;
     let cid = crate::cid::render(&edition_dir, &edition)?;
+    let pixel_data = crate::pixel_data::render(&edition_dir, &edition, &transfer_syntaxes(&uids))?;
     let deid_dir = generated("deid");
     let outputs = [
         (
@@ -139,6 +145,10 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         (generated_dir.join("value_types.rs"), iod.value_types),
         (generated_dir.join("context_groups.rs"), cid.tables),
         (generated_dir.join("UNPARSED.md"), cid.report),
+        (
+            generated_dir.join("pixel_data_tables.rs"),
+            pixel_data.tables,
+        ),
         (deid_dir.join("profile_tables.rs"), deid.tables),
         (deid_dir.join("content_rules.rs"), deid.content_rules),
         (deid_dir.join("safe_private.rs"), deid.safe_private),
@@ -150,7 +160,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
     }
     println!(
         "codegen {}: {} + {} elements, {} UIDs, edition {edition}; {} single-byte and {} \
-         multi-byte character-set tables, and GB18030's; {}; {}; {}",
+         multi-byte character-set tables, and GB18030's; {}; {}; {}; {}",
         if check { "OK" } else { "done" },
         literal.len(),
         repeating.len(),
@@ -160,6 +170,7 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
         iod.summary,
         deid.summary,
         cid.summary,
+        pixel_data.summary,
     );
     Ok(())
 }
@@ -334,6 +345,11 @@ impl Part06 {
         deid_dictionary(&self.literal, &self.repeating)
     }
 
+    /// The transfer syntaxes, for the pixel data tables (see [`crate::pixel_data`]).
+    pub(crate) fn transfer_syntaxes(&self) -> Vec<TransferSyntax> {
+        transfer_syntaxes(&self.uids)
+    }
+
     /// The name of each tag and repeating-group pattern, by tag and mask (`u32::MAX` for a
     /// literal tag): to name the attributes of the IOD tables in `standard diff`.
     pub(crate) fn names(&self) -> HashMap<(u32, u32), String> {
@@ -407,6 +423,18 @@ pub(crate) fn vm_text(vm: Option<Vm>) -> String {
         Some(Vm::Unbounded { min, step: 1 }) => format!("{min}-n"),
         Some(Vm::Unbounded { min, step }) => format!("{min}-{step}n"),
     }
+}
+
+/// The transfer syntaxes of `uids`.
+fn transfer_syntaxes(uids: &[Uid]) -> Vec<TransferSyntax> {
+    uids.iter()
+        .filter(|u| u.kind_variant() == "TransferSyntax")
+        .map(|u| TransferSyntax {
+            uid: u.value.clone(),
+            keyword: u.keyword.clone(),
+            name: u.name.clone(),
+        })
+        .collect()
 }
 
 /// The dictionary's constant names, for the IOD tables to name tags and UIDs by them.

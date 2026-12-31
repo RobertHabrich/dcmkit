@@ -42,6 +42,13 @@
 <thead><tr><th>UID Value</th><th>UID Name</th><th>UID Keyword</th><th>UID Type</th><th>Part</th></tr></thead>
 <tbody>
 <tr><td>1.2.840.10008.1.2</td><td>Implicit VR Little Endian: Default Transfer Syntax for DICOM</td><td>ImplicitVRLittleEndian</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
+<tr><td>1.2.840.10008.1.2.4.50</td><td>JPEG Baseline (Process 1)</td><td>JPEGBaseline8Bit</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
+<tr><td>1.2.840.10008.1.2.4.57</td><td>JPEG Lossless, Non-Hierarchical (Process 14)</td><td>JPEGLossless</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
+<tr><td>1.2.840.10008.1.2.5</td><td>RLE Lossless</td><td>RLELossless</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
+<tr><td>1.2.840.10008.1.2.4.80</td><td>JPEG-LS Lossless Image Compression</td><td>JPEGLSLossless</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
+<tr><td>1.2.840.10008.1.2.4.90</td><td>JPEG 2000 Image Compression (Lossless Only)</td><td>JPEG2000Lossless</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
+<tr><td>1.2.840.10008.1.2.4.201</td><td>High-Throughput JPEG 2000 Image Compression (Lossless Only)</td><td>HTJ2KLossless</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
+<tr><td>1.2.840.10008.1.2.4.110</td><td>JPEG XL Lossless</td><td>JPEGXLLossless</td><td>Transfer Syntax</td><td>PS3.5</td></tr>
 <tr><td>1.2.840.10008.5.1.4.1.1.2</td><td>CT Image Storage</td><td>CTImageStorage</td><td>SOP Class</td><td>PS3.4</td></tr>
 </tbody>
 </table>

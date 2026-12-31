@@ -59,6 +59,7 @@
 pub mod cid;
 mod dic;
 mod generated;
+mod pixel_data;
 mod private;
 pub mod sr;
 mod uid;
