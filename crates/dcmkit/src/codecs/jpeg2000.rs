@@ -4,7 +4,7 @@
 //! ([`structure`]) and coded ([`coding`]), and so whether decoding it is within the limits ([`budget`]).
 //! Then each tile is decoded ([`tile`]): its packets are read in their order ([`progression`]), and say
 //! which data belong to which code block ([`packets`], [`packed`], [`tag_tree`]). From these come the coefficients
-//! ([`block`], [`contexts`], [`mq`]), and from the coefficients the samples ([`wavelet`], [`samples`]).
+//! ([`block`], [`flags`], [`contexts`], [`mq`]), and from the coefficients the samples ([`wavelet`], [`samples`]).
 
 mod block;
 mod boxes;
@@ -12,6 +12,7 @@ mod budget;
 mod coding;
 mod contexts;
 mod error;
+mod flags;
 mod headers;
 mod mq;
 mod packed;

@@ -12,7 +12,7 @@ use crate::codecs::jpeg2000::packets::{Packets, most_planes};
 use crate::codecs::jpeg2000::progression;
 use crate::codecs::jpeg2000::samples::{Frame, Sample, store, untransform};
 use crate::codecs::jpeg2000::structure::{Area, Band};
-use crate::codecs::jpeg2000::wavelet::{Lines, low_and_high, undo};
+use crate::codecs::jpeg2000::wavelet::{Lines, undo};
 
 /// Decodes all tiles of the codestream in `bytes` into `frame`, whose bytes are 0, and gives the number of
 /// bytes of their data that no packet took. `coding::check` has seen the headers.
@@ -190,14 +190,6 @@ impl TileDecoder<'_, '_> {
                 if band.area.is_empty() {
                     continue;
                 }
-                // Where the subband is: after the low-pass one by columns, by rows, or both.
-                let start = [0, 1].map(|side| {
-                    if band.high[side] {
-                        low_and_high(level.area.0[side])[0]
-                    } else {
-                        0
-                    }
-                });
                 let mut step = None;
                 let cells = (rows[0]..rows[1])
                     .flat_map(|row| (columns[0]..columns[1]).map(move |column| [column, row]));
@@ -217,10 +209,7 @@ impl TileDecoder<'_, '_> {
                             most: planes,
                             region,
                         };
-                        let corner = [0, 1].map(|side| {
-                            let offset = area.0[side][0] - band.area.0[side][0];
-                            start[side] + usize::try_from(offset).unwrap_or(usize::MAX)
-                        });
+                        let corner = level.corner(band, &area);
                         let pieces = || self.packets.pieces(block, self.data);
                         if pieces().nth(1).is_some() {
                             let len = pieces().map(|(bytes, _)| bytes.len()).sum();
