@@ -1,34 +1,12 @@
 //! The coefficients of a code block, decoded bit plane by bit plane (T.800 Annex D).
 
-use crate::codecs::jpeg2000::contexts::{
-    self, HIGH_BY_BOTH, HIGH_BY_COLUMNS, LOW_BY_COLUMNS, RUN, SIGN, Significance, UNIFORM,
+use crate::codecs::jpeg2000::contexts::{self, RUN, Significance, UNIFORM};
+use crate::codecs::jpeg2000::flags::{
+    self, AROUND, AROUND_ALL, DECODED, EACH, NEGATIVE, REFINED, SIGNIFICANT, STRIPE,
 };
 use crate::codecs::jpeg2000::headers::modes;
 use crate::codecs::jpeg2000::mq::{ArithmeticDecoder, Decisions, PlainBits};
 use crate::codecs::jpeg2000::packets::passes_to_end;
-
-// What is known of four coefficients in a column, a part of a stripe, is in one word, with all that their
-// contexts take but for the signs of their neighbors on the left and right:
-// - bits 0 to 17: which coefficients are significant, of the six rows of three around and with the four:
-//   three bits for each row from the one above on, from left to right;
-// - for each of the four, 3 bits after those of the one before: from bit 18 its sign, from bit 19 whether
-//   the significance propagation pass of this bit plane decoded it, and from bit 20 whether a magnitude
-//   refinement pass did so in any bit plane;
-// - bit 30 and bit 31: the sign of the coefficient below the four, and of the one above.
-const AROUND_ALL: u32 = 0x3_FFFF;
-/// The nine coefficients around the first of the four, and that one. For the next one they are 3 bits up.
-const AROUND: u32 = 0x1FF;
-const SIGNIFICANT: u32 = 1 << 4;
-const NEGATIVE: u32 = 1 << 18;
-const DECODED: u32 = 1 << 19;
-const REFINED: u32 = 1 << 20;
-const BELOW_NEGATIVE: u32 = 1 << 30;
-const ABOVE_NEGATIVE: u32 = 1 << 31;
-/// The first bit of all four, for a flag of each.
-const EACH: u32 = 0o1111;
-
-/// The rows of a stripe (T.800 §D.1).
-const STRIPE: usize = 4;
 
 /// The magnitude of a coefficient and its sign, in the highest bit. The bit of bit plane 0 is bit 1, and
 /// below the last bit that was decoded is one more that is 1, so that the magnitude is in the middle of what
@@ -337,11 +315,7 @@ impl<'b, M: Magnitude> Passes<'b, M> {
         Self {
             width: shape.width,
             height: shape.height,
-            significance: match shape.high {
-                [false, _] => &LOW_BY_COLUMNS,
-                [true, false] => &HIGH_BY_COLUMNS,
-                [true, true] => &HIGH_BY_BOTH,
-            },
+            significance: contexts::significance_of(shape.high),
             above: if shape.modes & modes::CAUSAL == 0 {
                 u32::MAX
             } else {
@@ -527,53 +501,18 @@ impl<'b, M: Magnitude> Passes<'b, M> {
 }
 
 /// Decodes the sign of a coefficient that is significant from now on (T.800 §D.3.2), gives whether it is
-/// negative, and tells its neighbors: it is in this row of the four of `word`, which is at `at` in `flags`.
-/// `word` is written back by the caller.
+/// negative, and tells its neighbors ([`flags::appear`]).
 #[inline]
 fn appear<D: Decisions>(
     flags: &mut [u32],
-    [at, stride, row]: [usize; 3],
+    cell: [usize; 3],
     word: &mut u32,
     above: u32,
     decoder: &mut D,
 ) -> bool {
-    let shift = 3 * row;
-    let own = *word >> shift;
-    let negative = |word: u32| word >> shift & NEGATIVE;
-    let above_negative = if row == 0 {
-        *word / ABOVE_NEGATIVE
-    } else {
-        own >> 15 & 1
-    };
-    // In the order of `SIGN`.
-    let around = own >> 3 & 1
-        | own >> 5 << 1 & 2
-        | own >> 1 << 2 & 4
-        | own >> 7 << 3 & 8
-        | negative(flags[at - 1]) >> 18 << 4
-        | negative(flags[at + 1]) >> 18 << 5
-        | above_negative << 6
-        | (own >> 21 & 1) << 7;
-    let entry = SIGN[around as usize];
-    let is_negative = decoder.sign((entry & 0x7F).into(), entry & 0x80 != 0);
-
-    let sign = u32::from(is_negative);
-    *word |= (SIGNIFICANT | (NEGATIVE * sign)) << shift;
-    flags[at - 1] |= SIGNIFICANT << 1 << shift;
-    flags[at + 1] |= SIGNIFICANT >> 1 << shift;
-    if row == 0 {
-        // The last row that the stripe above sees.
-        let last = 1 << 16;
-        flags[at - stride - 1] |= last << 1 & above;
-        flags[at - stride] |= (last | (BELOW_NEGATIVE * sign)) & above;
-        flags[at - stride + 1] |= last >> 1 & above;
-    }
-    if row == STRIPE - 1 {
-        // The first row that the stripe below sees.
-        flags[at + stride - 1] |= 1 << 2;
-        flags[at + stride] |= (1 << 1) | (ABOVE_NEGATIVE * sign);
-        flags[at + stride + 1] |= 1;
-    }
+    let (context, flips) = flags::sign(flags, cell, *word);
+    let is_negative = decoder.sign(context, flips);
+    flags::appear(flags, cell, word, above, is_negative);
     is_negative
 }
 

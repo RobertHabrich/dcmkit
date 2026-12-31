@@ -25,9 +25,18 @@ pub(super) type Significance = [u8; 512];
 
 /// Those of the subbands that are low-pass by columns, of the one that is high-pass by columns only, and
 /// of the one that is high-pass by both (T.800 Table D.1).
-pub(super) const LOW_BY_COLUMNS: Significance = significance(Kind::Low);
-pub(super) const HIGH_BY_COLUMNS: Significance = significance(Kind::High);
-pub(super) const HIGH_BY_BOTH: Significance = significance(Kind::Both);
+const LOW_BY_COLUMNS: Significance = significance(Kind::Low);
+const HIGH_BY_COLUMNS: Significance = significance(Kind::High);
+const HIGH_BY_BOTH: Significance = significance(Kind::Both);
+
+/// Those of a subband that is high-pass or not, by columns and by rows.
+pub(super) const fn significance_of(high: [bool; 2]) -> &'static Significance {
+    match high {
+        [false, _] => &LOW_BY_COLUMNS,
+        [true, false] => &HIGH_BY_COLUMNS,
+        [true, true] => &HIGH_BY_BOTH,
+    }
+}
 
 /// The context of the refinement of a coefficient by whether it was refined before, and whether one
 /// around it is significant (T.800 Table D.4).

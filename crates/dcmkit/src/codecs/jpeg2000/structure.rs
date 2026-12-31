@@ -160,6 +160,20 @@ impl Level {
         blocks.fold(0, u64::saturating_add)
     }
 
+    /// Where the coefficients of `block`, a code block of the subband `band`, start among those of the level,
+    /// by column and row: a subband is after the low-pass one by columns, by rows, or both.
+    pub(super) fn corner(&self, band: &Band, block: &Area) -> [usize; 2] {
+        [0, 1].map(|side| {
+            let start = if band.high[side] {
+                low_and_high(self.area.0[side])[0]
+            } else {
+                0
+            };
+            let offset = block.0[side][0] - band.area.0[side][0];
+            start + usize::try_from(offset).unwrap_or(usize::MAX)
+        })
+    }
+
     /// Where a precinct is, by the column and row of the grid, for the orders by position: the column and
     /// row of the tile, on the reference grid, at which T.800 §B.12.1.3 to §B.12.1.5 come to it.
     pub(super) fn position(&self, tile: &Area, precinct: [u64; 2]) -> [u64; 2] {
@@ -200,6 +214,12 @@ impl Band {
     pub(super) fn gain(&self) -> i32 {
         self.high.map(i32::from).iter().sum()
     }
+}
+
+/// How many of the indices from the first to the second are even, and how many odd.
+pub(super) fn low_and_high([start, end]: [u64; 2]) -> [usize; 2] {
+    let low = end.div_ceil(2) - start.div_ceil(2);
+    [low, end - start - low].map(|len| usize::try_from(len).unwrap_or(usize::MAX))
 }
 
 #[cfg(test)]

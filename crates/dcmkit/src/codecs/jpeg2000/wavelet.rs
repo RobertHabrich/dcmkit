@@ -7,7 +7,7 @@
 
 use crate::codecs::CodecError;
 use crate::codecs::jpeg2000::budget::Budget;
-use crate::codecs::jpeg2000::structure::Area;
+use crate::codecs::jpeg2000::structure::{Area, low_and_high};
 
 /// A coefficient, or one of each of several columns, which are transformed at once.
 pub(super) trait Coefficients<T>: Copy + Default {
@@ -293,12 +293,6 @@ pub(super) fn undo<T: Number>(
             }
         }
     }
-}
-
-/// How many of the indices from the first to the second are even, and how many odd.
-pub(super) fn low_and_high([start, end]: [u64; 2]) -> [usize; 2] {
-    let low = end.div_ceil(2) - start.div_ceil(2);
-    [low, end - start - low].map(|len| usize::try_from(len).unwrap_or(usize::MAX))
 }
 
 #[inline]
