@@ -54,3 +54,6 @@ pub mod query_retrieve_services {}
 
 #[doc = include_str!("src/errors.md")]
 pub mod errors {}
+
+#[doc = include_str!("src/images.md")]
+pub mod images {}
