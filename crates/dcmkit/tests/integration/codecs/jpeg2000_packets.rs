@@ -1,7 +1,6 @@
 //! How the decoder of JPEG 2000 finds the packets of a codestream and what counts for them (REQ-CODEC-0004):
 //! their order (T.800 §A.6.6, §B.12), how long it may take to go through it, the parameters of a tile
-//! before those of the main header, tile-parts that are not one tile after the other, and regions of
-//! interest.
+//! before those of the main header, and tile-parts that are not one tile after the other.
 
 use dcmkit::codecs::Jpeg2000Error;
 use dcmkit::dictionary::uids;
@@ -532,54 +531,6 @@ fn tile_parts_of_several_tiles_can_be_interleaved() {
     let (data, _, found) = decode(LOSSLESS, &image_of(&encoder), &interleaved).unwrap();
     assert!(data == frame_of(&encoder));
     assert_eq!(found, []);
-}
-
-/// A region of interest is refused wherever a header states it, whatever its shift. One that is shifted by
-/// nothing is none.
-// Covers: REQ-CODEC-0004, REQ-CODEC-0008
-#[test]
-fn a_region_of_interest_is_unsupported() {
-    let region = |component, shift| segment(0x5E, &[component, 0, shift]);
-    let cut = Cut {
-        components: 3,
-        data_len: 3,
-        ..Cut::new(8, 8)
-    };
-    let (set, stream) = (image(3, (8, 8), 8, 8), cut.codestream());
-    let start = find(&stream, 0x90);
-    let refused = |component, offset| Jpeg2000Error::Region {
-        component,
-        offset: u64::try_from(offset).unwrap(),
-    };
-    for component in 0..3 {
-        for shift in [1, 9, 31, 255] {
-            let region = region(component, shift);
-            let in_main = with_segments(&stream, &region, |_, _| vec![]);
-            let component = u16::from(component);
-            assert_eq!(unsupported(&set, &in_main), refused(component, start));
-            let in_tile = with_segments(&stream, &[], |_, _| region.clone());
-            assert_eq!(unsupported(&set, &in_tile), refused(component, start + 12));
-        }
-    }
-    let later = [
-        cut.main_header(),
-        tile_part(0, (0, 2), &[], &[0]),
-        tile_part(0, (1, 2), &region(2, 5), &[0; 2]),
-    ]
-    .concat();
-    assert_eq!(unsupported(&set, &later), refused(2, start + 15 + 12));
-
-    if cfg!(miri) {
-        return;
-    }
-    let encoder = color();
-    let (set, stream) = (image_of(&encoder), encoder.encode());
-    for (main, of_tile) in [(region(1, 0), vec![]), (vec![], region(0, 0))] {
-        let stream = with_segments(&stream, &main, |_, _| of_tile.clone());
-        let (data, _, found) = decode(LOSSLESS, &set, &stream).unwrap();
-        assert!(data == frame_of(&encoder));
-        assert_eq!(found, []);
-    }
 }
 
 /// A few bytes of data can ask for many coding passes over a code block. So an image of

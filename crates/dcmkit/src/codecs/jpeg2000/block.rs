@@ -39,6 +39,12 @@ pub(super) trait Magnitude: Copy + Default {
 
     /// With the bit of `plane`, the one after the last.
     fn refined(self, plane: u32, bit: bool) -> Self;
+
+    /// Of a coefficient whose bits so far do not count, and of whose magnitude the lowest `planes` ones follow.
+    fn waiting(planes: u32, is_negative: bool) -> Self;
+
+    /// Whether none of the bits that were decoded is 1.
+    fn is_zero(self) -> bool;
 }
 
 macro_rules! magnitude {
@@ -54,6 +60,17 @@ macro_rules! magnitude {
                 // The bit in the middle is where that of this plane comes.
                 self ^ (Self::from(!bit) << 1 | 1) << plane
             }
+
+            #[inline]
+            fn waiting(planes: u32, is_negative: bool) -> Self {
+                1 << planes | Self::from(is_negative) << (Self::BITS - 1)
+            }
+
+            #[inline]
+            fn is_zero(self) -> bool {
+                // One bit is that in the middle.
+                (self << 1).count_ones() < 2
+            }
         }
     };
 }
@@ -62,7 +79,7 @@ magnitude!(u32);
 magnitude!(u64);
 
 /// The most bit planes that a magnitude of 32 bits has.
-const MOST_PLANES: u8 = 30;
+const MOST_PLANES: u16 = 30;
 
 /// What a code block is, beside its data.
 #[derive(Debug, Clone, Copy)]
@@ -73,8 +90,37 @@ pub(super) struct Shape {
     pub(super) high: [bool; 2],
     /// The code-block style.
     pub(super) modes: u8,
-    /// Its bit planes, without those that are 0 in all coefficients.
-    pub(super) planes: u8,
+    /// Its bit planes, without those that are 0 in all coefficients: with those by which the region of
+    /// interest is shifted.
+    pub(super) planes: u16,
+    /// The most bit planes that a coefficient has once that is undone.
+    pub(super) most: u8,
+    /// By how many bit planes the region of interest is shifted: 0 if there is none.
+    pub(super) region: u8,
+}
+
+impl Shape {
+    /// The bit planes below this one are those of the background (T.800 §H.1).
+    fn background(&self) -> u16 {
+        self.region.min(self.most).into()
+    }
+
+    /// Whether all of the bit planes are those of the background, so that nothing of a region has to be
+    /// told from it. It is so without a region, too.
+    fn is_plain(&self) -> bool {
+        self.region == 0 || self.planes <= self.background()
+    }
+
+    /// The most bit planes that a decoded coefficient has.
+    fn kept(&self) -> u16 {
+        if self.is_plain() {
+            self.planes
+        } else {
+            // Those of the region, once it is shifted down.
+            let of_region = self.planes.saturating_sub(self.region.into());
+            of_region.max(self.background())
+        }
+    }
 }
 
 /// The decoder of code blocks, with its memory, which each one uses again.
@@ -86,6 +132,9 @@ pub(super) struct BlockDecoder {
     /// code block with too many bit planes for the first are in the second.
     narrow: Vec<u32>,
     wide: Vec<u64>,
+    /// The magnitudes of a region of interest, while those of the background are decoded.
+    narrow_region: Vec<u32>,
+    wide_region: Vec<u64>,
 }
 
 /// The coefficients of a code block, by stripe, and in it by column.
@@ -96,7 +145,9 @@ pub(super) enum Coefficients<'b> {
 }
 
 /// The most bytes that a [`BlockDecoder`] keeps: a code block has at most 4096 coefficients, and 1024 a side.
+/// These are the bytes without a region of interest, and [`REGION_BYTES`] those that one takes beside them.
 pub(super) const MOST_BYTES: usize = 4096 * 12 + 4 * 1026 * 6;
+pub(super) const REGION_BYTES: usize = 4096 * 12;
 
 impl BlockDecoder {
     /// Decodes the code block with this shape and these pieces of data, each with its number of coding
@@ -106,7 +157,7 @@ impl BlockDecoder {
     pub(super) fn decode<'d>(
         &mut self,
         shape: &Shape,
-        pieces: impl Iterator<Item = (&'d [u8], u8)>,
+        pieces: impl Iterator<Item = (&'d [u8], u16)>,
         joined: &mut Vec<u8>,
     ) -> Result<Coefficients<'_>, &'static str> {
         let stripes = shape.height.div_ceil(STRIPE);
@@ -114,15 +165,19 @@ impl BlockDecoder {
         self.flags.resize((shape.width + 2) * (stripes + 2), 0);
         let flags = &mut self.flags;
         let number = shape.width * stripes * STRIPE;
-        if shape.planes <= MOST_PLANES {
+        if shape.kept() <= MOST_PLANES {
             self.narrow.clear();
             self.narrow.resize(number, 0);
-            decode_segments(shape, flags, &mut self.narrow, pieces, joined)?;
+            let mut passes = Passes::new(shape, flags, &mut self.narrow, &mut self.narrow_region);
+            decode_segments(shape, &mut passes, pieces, joined)?;
+            passes.finish();
             Ok(Coefficients::Narrow(&self.narrow))
         } else {
             self.wide.clear();
             self.wide.resize(number, 0);
-            decode_segments(shape, flags, &mut self.wide, pieces, joined)?;
+            let mut passes = Passes::new(shape, flags, &mut self.wide, &mut self.wide_region);
+            decode_segments(shape, &mut passes, pieces, joined)?;
+            passes.finish();
             Ok(Coefficients::Wide(&self.wide))
         }
     }
@@ -131,15 +186,13 @@ impl BlockDecoder {
 /// Decodes all coding passes, segment by segment (T.800 §D.4).
 fn decode_segments<'d, M: Magnitude>(
     shape: &Shape,
-    flags: &mut [u32],
-    magnitudes: &mut [M],
-    pieces: impl Iterator<Item = (&'d [u8], u8)>,
+    passes: &mut Passes<'_, M>,
+    pieces: impl Iterator<Item = (&'d [u8], u16)>,
     joined: &mut Vec<u8>,
 ) -> Result<(), &'static str> {
-    let mut passes = Passes::new(shape, flags, magnitudes);
     let mut contexts = contexts::INITIAL;
     let mut pieces = pieces.peekable();
-    let mut done = 0_u8;
+    let mut done = 0_u16;
     while let Some((mut data, number)) = pieces.next() {
         // A piece never goes over the end of a segment.
         let end = done.saturating_add(passes_to_end(shape.modes, done));
@@ -194,12 +247,12 @@ fn decode_segments<'d, M: Magnitude>(
 const WRONG_END: &str = "a code block has data that do not end in the predictable way";
 
 /// The coding passes of so many bit planes, at least one (T.800 §D.3).
-const fn most_passes(planes: u8) -> u8 {
+const fn most_passes(planes: u16) -> u16 {
     (3 * planes).saturating_sub(2)
 }
 
 /// Whether the segment that starts with the pass of this number is not arithmetic coded (T.800 Table D.9).
-fn is_plain(shape: &Shape, first: u8) -> bool {
+fn is_plain(shape: &Shape, first: u16) -> bool {
     shape.modes & modes::BYPASS != 0
         && first >= modes::FIRST_BYPASSED
         && Pass::of(shape, first).kind != Kind::Cleanup
@@ -225,7 +278,7 @@ enum Kind {
 
 impl Pass {
     /// That of this number: the first bit plane has a cleanup pass only (T.800 §D.3).
-    fn of(shape: &Shape, number: u8) -> Self {
+    fn of(shape: &Shape, number: u16) -> Self {
         let kind = match number % 3 {
             0 => Kind::Cleanup,
             1 => Kind::Propagation,
@@ -249,10 +302,38 @@ struct Passes<'b, M> {
     above: u32,
     flags: &'b mut [u32],
     magnitudes: &'b mut [M],
+    region: Option<Region<'b, M>>,
+}
+
+/// A region of interest, and how far its code block is (T.800 §H.1). It is shifted so far up that its
+/// coefficients have a bit that is 1 in the highest bit planes, as many as there are without a shift, and
+/// those of the background have none there. The first are decoded, and put aside. Then come the others, in the
+/// lowest bit planes, and between the two may be some that count for neither.
+struct Region<'b, M> {
+    shift: u32,
+    /// The bit planes of the background.
+    background: u32,
+    state: State,
+    /// The magnitudes of the region once it is over. None if it has no bit plane.
+    magnitudes: &'b mut Vec<M>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    InRegion,
+    Between,
+    InBackground,
 }
 
 impl<'b, M: Magnitude> Passes<'b, M> {
-    fn new(shape: &Shape, flags: &'b mut [u32], magnitudes: &'b mut [M]) -> Self {
+    /// The first coding pass is the next. `region` is for the coefficients of a region.
+    fn new(
+        shape: &Shape,
+        flags: &'b mut [u32],
+        magnitudes: &'b mut [M],
+        region: &'b mut Vec<M>,
+    ) -> Self {
+        region.clear();
         Self {
             width: shape.width,
             height: shape.height,
@@ -268,15 +349,78 @@ impl<'b, M: Magnitude> Passes<'b, M> {
             },
             flags,
             magnitudes,
+            region: (!shape.is_plain()).then(|| Region {
+                shift: shape.region.into(),
+                background: shape.background().into(),
+                state: State::InRegion,
+                magnitudes: region,
+            }),
+        }
+    }
+
+    /// Where the bits of `plane`, that of the next pass, are in a magnitude: a region is shifted down.
+    fn place(&mut self, plane: u32) -> u32 {
+        let Some(region) = &mut self.region else {
+            return plane;
+        };
+        if plane >= region.shift {
+            return plane - region.shift;
+        }
+        if region.state == State::InRegion {
+            region.state = State::Between;
+            region.magnitudes.reserve_exact(self.magnitudes.len());
+            region.magnitudes.extend_from_slice(self.magnitudes);
+        }
+        if plane >= region.background {
+            // These go.
+            return 0;
+        }
+        if region.state == State::Between {
+            region.state = State::InBackground;
+            // What is significant by now is so to the contexts, but its magnitude starts here.
+            let stride = self.width + 2;
+            let stripes = self.magnitudes.chunks_exact_mut(STRIPE * self.width);
+            for (magnitudes, flags) in stripes.zip(self.flags.chunks_exact(stride).skip(1)) {
+                let columns = magnitudes.as_chunks_mut::<STRIPE>().0;
+                for (column, word) in columns.iter_mut().zip(&flags[1..]) {
+                    for (row, magnitude) in column.iter_mut().enumerate() {
+                        let own = word >> (3 * row);
+                        *magnitude = if own & SIGNIFICANT == 0 {
+                            M::default()
+                        } else {
+                            M::waiting(region.background, own & NEGATIVE != 0)
+                        };
+                    }
+                }
+            }
+        }
+        plane
+    }
+
+    /// Is called after the last pass: puts a region of interest and the background together.
+    fn finish(self) {
+        let Some(region) = self.region else {
+            return;
+        };
+        if region.state == State::InRegion {
+            return;
+        }
+        for (magnitude, of_region) in self.magnitudes.iter_mut().zip(region.magnitudes) {
+            if !of_region.is_zero() {
+                *magnitude = *of_region;
+            } else if region.state == State::Between || magnitude.is_zero() {
+                *magnitude = M::default();
+            }
         }
     }
 
     /// Decodes a pass. The decoder is passed on, and not borrowed, so that it is in registers in between.
     fn decode<D: Decisions>(&mut self, pass: Pass, decoder: D) -> D {
+        let place = self.place(pass.plane);
         match pass.kind {
-            Kind::Propagation => self.propagate(pass.plane, decoder),
-            Kind::Refinement => self.refine(pass.plane, decoder),
-            Kind::Cleanup => self.clean_up(pass.plane, decoder),
+            Kind::Propagation => self.propagate(place, decoder),
+            Kind::Refinement => self.refine(place, decoder),
+            Kind::Cleanup => self.clean_up(place, decoder),
         }
     }
 
@@ -482,12 +626,19 @@ mod tests {
     }
 
     /// A code block of random coefficients: the data of its segments, each ended in the predictable way, with
-    /// their numbers of coding passes, and the magnitudes.
-    fn written(shape: &Shape, passes: u8, seed: u64, rare: u8) -> (Vec<(Vec<u8>, u8)>, Vec<u32>) {
+    /// their numbers of coding passes, and the magnitudes. `rare` gives for each bit plane how often a decision
+    /// is 1, of 256.
+    fn written<M: Magnitude>(
+        shape: &Shape,
+        passes: u16,
+        seed: u64,
+        rare: impl Fn(u32) -> u8,
+    ) -> (Vec<(Vec<u8>, u16)>, Vec<M>) {
         let stripes = shape.height.div_ceil(STRIPE);
         let mut flags = vec![0; (shape.width + 2) * (stripes + 2)];
-        let mut magnitudes = vec![0_u32; shape.width * stripes * STRIPE];
-        let mut to = Passes::new(shape, &mut flags, &mut magnitudes);
+        let mut magnitudes = vec![M::default(); shape.width * stripes * STRIPE];
+        let mut region = vec![];
+        let mut to = Passes::new(shape, &mut flags, &mut magnitudes, &mut region);
         let (mut encoder, mut random) = (Encoder::new(), seed | 1);
         let random = &mut random;
         let mut segments = vec![];
@@ -504,7 +655,7 @@ mod tests {
                         Author {
                             encoder,
                             random,
-                            rare,
+                            rare: rare(pass.plane),
                         },
                     );
                 }
@@ -517,7 +668,7 @@ mod tests {
                         Author {
                             encoder,
                             random,
-                            rare,
+                            rare: rare(pass.plane),
                         },
                     );
                     if pass.kind == Kind::Cleanup && shape.modes & modes::SEGMENTATION != 0 {
@@ -537,7 +688,7 @@ mod tests {
         (segments, magnitudes)
     }
 
-    fn decoded(shape: &Shape, segments: &[(Vec<u8>, u8)]) -> Result<Vec<u32>, &'static str> {
+    fn decoded(shape: &Shape, segments: &[(Vec<u8>, u16)]) -> Result<Vec<u32>, &'static str> {
         let pieces = segments.iter().map(|(data, number)| (&data[..], *number));
         match BlockDecoder::default().decode(shape, pieces, &mut vec![])? {
             Coefficients::Narrow(words) => Ok(words.to_vec()),
@@ -555,13 +706,13 @@ mod tests {
             (width, height) in (1_usize..12, 1_usize..12),
             high in any::<[bool; 2]>(),
             modes in (0_u8..64).prop_map(|modes| modes | modes::PREDICTABLE),
-            (planes, passes) in (1_u8..=12)
+            (planes, passes) in (1_u16..=12)
                 .prop_flat_map(|planes| (Just(planes), 1..=most_passes(planes))),
             (seed, rare) in (any::<u64>(), 1_u8..=255),
         ) {
-            let shape = Shape { width, height, high, modes, planes };
+            let shape = Shape { width, height, high, modes, planes, most: 12, region: 0 };
             for passes in [passes, most_passes(planes)] {
-                let (segments, magnitudes) = written(&shape, passes, seed, rare);
+                let (segments, magnitudes) = written(&shape, passes, seed, |_| rare);
                 prop_assert_eq!(decoded(&shape, &segments), Ok(magnitudes));
             }
         }
@@ -590,10 +741,13 @@ mod tests {
                 high: [false; 2],
                 modes: modes | modes::PREDICTABLE,
                 planes: 8,
+                most: 8,
+                region: 0,
             };
             let (mut found, mut all) = (0, 0);
             for seed in 1..=seeds {
-                let (segments, _) = written(&shape, passes, seed * 0x1234_5678_9ABC, 100);
+                let (segments, _) =
+                    written::<u32>(&shape, passes, seed * 0x1234_5678_9ABC, |_| 100);
                 let data = &segments[changed].0;
                 assert!(data.len() > 2, "{name}");
                 for at in (0..data.len()).step_by(1 + data.len() / places) {
@@ -632,15 +786,15 @@ mod tests {
             high in any::<[bool; 2]>(),
             // Random data do not end in the predictable way.
             modes in (0_u8..64).prop_map(|modes| modes & !modes::PREDICTABLE),
-            planes in 1_u8..=12,
+            planes in 1_u16..=12,
             passes in 0.0..1.0_f32,
             data in prop::collection::vec(any::<u8>(), 0..200),
             before in prop::collection::vec(any::<u8>(), 0..100),
         ) {
             let most = 3 * planes - 2;
             #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a part")]
-            let passes = 1 + (f32::from(most - 1) * passes) as u8;
-            let shape = Shape { width, height, high, modes, planes };
+            let passes = 1 + (f32::from(most - 1) * passes) as u16;
+            let shape = Shape { width, height, high, modes, planes, most: 12, region: 0 };
             // A piece for each segment, with some bytes each.
             let mut pieces = vec![];
             let (mut done, mut rest) = (0, &data[..]);
@@ -685,6 +839,213 @@ mod tests {
             if planes + 25 > MOST_PLANES {
                 prop_assert_eq!(wide, expected);
             }
+        }
+    }
+
+    /// All bits of a coefficient, of any number of bit planes.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    struct Whole {
+        bits: [u64; 5],
+        /// The last bit plane that was decoded.
+        last: u32,
+        is_negative: bool,
+    }
+
+    impl Whole {
+        fn bit(&self, plane: u32) -> bool {
+            self.bits[plane as usize / 64] >> (plane % 64) & 1 == 1
+        }
+    }
+
+    impl Magnitude for Whole {
+        fn first(plane: u32, is_negative: bool) -> Self {
+            let none = Self {
+                is_negative,
+                ..Self::default()
+            };
+            none.refined(plane, true)
+        }
+
+        fn refined(mut self, plane: u32, bit: bool) -> Self {
+            self.bits[plane as usize / 64] |= u64::from(bit) << (plane % 64);
+            Self {
+                last: plane,
+                ..self
+            }
+        }
+
+        fn waiting(_: u32, _: bool) -> Self {
+            unreachable!("no region")
+        }
+
+        fn is_zero(self) -> bool {
+            self.bits == [0; 5]
+        }
+    }
+
+    /// What T.800 §H.1 makes, step by step, of a coefficient whose subband has `most` bit planes, and as many
+    /// more as `shift` says: its magnitude, with a bit more that is in the middle of what is missing.
+    fn unshifted(whole: &Whole, most: u32, shift: u32) -> (u64, bool) {
+        let all = most + shift;
+        let decoded = all - whole.last;
+        // The most significant bit is the first.
+        let msb = |number: u32| number <= decoded && whole.bit(all - number);
+        let (bits, decoded): (Vec<bool>, u32) = if decoded < most {
+            ((1..=most).map(msb).collect(), decoded)
+        } else if (1..=most).any(msb) {
+            ((1..=most).map(msb).collect(), most)
+        } else {
+            let bits = (1..=most).map(|number| msb(number + shift));
+            (bits.collect(), decoded.saturating_sub(shift))
+        };
+        let magnitude = bits.iter().fold(0, |all, bit| all << 1 | u64::from(*bit));
+        if magnitude == 0 {
+            (0, false)
+        } else {
+            (magnitude << 1 | 1 << (most - decoded), whole.is_negative)
+        }
+    }
+
+    /// The magnitudes and whether they are negative.
+    fn with_region(shape: &Shape, segments: &[(Vec<u8>, u16)]) -> Vec<(u64, bool)> {
+        let pieces = segments.iter().map(|(data, number)| (&data[..], *number));
+        let mut decoder = BlockDecoder::default();
+        match decoder.decode(shape, pieces, &mut vec![]).unwrap() {
+            Coefficients::Narrow(words) => (words.iter())
+                .map(|word| ((word << 1 >> 1).into(), word >> 31 == 1))
+                .collect(),
+            Coefficients::Wide(words) => (words.iter())
+                .map(|word| (word << 1 >> 1, word >> 63 == 1))
+                .collect(),
+        }
+    }
+
+    proptest! {
+        #![proptest_config(dcmkit_test_support::proptest_config(1024, 4))]
+
+        /// A code block with any shift, coefficients of the region and of the background, some with bits between
+        /// those of the two, and any coding passes left out, comes to what T.800 §H.1 says of its bits.
+        // Covers: REQ-CODEC-0008
+        #[test]
+        fn a_region_of_interest_is_told_from_the_background(
+            (width, height) in (1_usize..10, 1_usize..10),
+            high in any::<[bool; 2]>(),
+            modes in 0_u8..64,
+            (most, region) in (0_u8..=37, prop_oneof![1_u8..=40, 1_u8..=255]),
+            planes in 0.0..=1.0_f32,
+            passes in prop_oneof![Just(1.0_f32), 0.0..=1.0_f32],
+            seed in any::<u64>(),
+            (in_region, between, below) in (0_u8..12, 0_u8..3, any::<u8>()),
+        ) {
+            let part = |of: f32, all: u16| {
+                #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a part")]
+                let part = (of * f32::from(all - 1)) as u16;
+                1 + part
+            };
+            let modes = modes | modes::PREDICTABLE;
+            let planes = part(planes, u16::from(most) + u16::from(region));
+            let passes = part(passes, most_passes(planes));
+            let shape = Shape { width, height, high, modes, planes, most, region };
+            let plain = Shape { region: 0, ..shape };
+            let (most, shift) = (u32::from(most), u32::from(region));
+            let (segments, whole) = written::<Whole>(&plain, passes, seed, |plane| {
+                if plane >= shift {
+                    in_region
+                } else if plane >= most {
+                    between
+                } else {
+                    below
+                }
+            });
+            let expected: Vec<_> = whole.iter().map(|whole| unshifted(whole, most, shift)).collect();
+            prop_assert_eq!(with_region(&shape, &segments), expected);
+        }
+    }
+
+    /// Encodes the bits of the only coefficient of a code block, which is negative.
+    struct Coefficient<'e> {
+        encoder: &'e mut Encoder,
+        bits: &'e mut dyn Iterator<Item = bool>,
+    }
+
+    impl Decisions for Coefficient<'_> {
+        fn decide(&mut self, context: usize) -> bool {
+            let bit = self.bits.next().unwrap();
+            self.encoder.encode(context, bit);
+            bit
+        }
+
+        fn sign(&mut self, context: usize, flips: bool) -> bool {
+            self.encoder.encode(context, !flips);
+            true
+        }
+    }
+
+    /// With a shift by the bit planes there are, or fewer, or more than a magnitude has, one coefficient is of
+    /// the region, and one of the background has its highest bit right below: each in the middle of what its
+    /// own missing bits can make of it.
+    // Covers: REQ-CODEC-0008
+    #[test]
+    #[expect(
+        clippy::unusual_byte_groupings,
+        reason = "the magnitude, and what is below it"
+    )]
+    fn a_region_and_the_background_end_each_in_their_own_middle() {
+        // The bits of both as T.800 §H.1 counts them, and what comes of them: twice the magnitude, and the
+        // middle.
+        for (most, shift, bits, last, expected) in [
+            // The lowest bit of the region, and all bits of the background.
+            (4_u32, 4_u32, &[4][..], 0, 0b0001_1),
+            (4, 4, &[3], 0, 0b1000_1),
+            (4, 4, &[3, 1], 1, 0b101_10),
+            // A region that is not all there, and one with bits below it, which are not of it.
+            (4, 4, &[7, 5], 5, 0b101_10),
+            (4, 4, &[6, 1], 0, 0b0100_1),
+            // Bits of neither.
+            (4, 9, &[8, 4], 0, 0),
+            (4, 9, &[8, 2], 2, 0b01_100),
+            (4, 9, &[8], 5, 0),
+            // A shift by less than would keep the two apart.
+            (4, 2, &[1], 0, 0b0010_1),
+            (4, 2, &[2, 0], 0, 0b0001_1),
+            (4, 255, &[255, 254], 0, 0b0001_1),
+            (4, 255, &[3, 0], 0, 0b1001_1),
+        ] {
+            let mut whole = Whole::first(bits[0], true);
+            for plane in (last..bits[0]).rev() {
+                whole = whole.refined(plane, bits.contains(&plane));
+            }
+            let name = format!("{bits:?} of {most} and {shift}");
+            let is_negative = expected != 0;
+            let expected = (expected, is_negative);
+            assert_eq!(unshifted(&whole, most, shift), expected, "{name}");
+
+            let shape = Shape {
+                width: 1,
+                height: 1,
+                high: [false; 2],
+                modes: 0,
+                planes: u16::try_from(bits[0] + 1).unwrap(),
+                most: most.try_into().unwrap(),
+                region: shift.try_into().unwrap(),
+            };
+            let plain = Shape { region: 0, ..shape };
+            let (mut flags, mut words) = ([0; 9], [Whole::default(); STRIPE]);
+            let mut region = vec![];
+            let mut to = Passes::new(&plain, &mut flags, &mut words, &mut region);
+            let mut encoder = Encoder::new();
+            let mut all = (last..=bits[0]).rev().map(|plane| bits.contains(&plane));
+            let passes = most_passes(u16::try_from(bits[0] - last + 1).unwrap());
+            for number in 0..passes {
+                let next = Coefficient {
+                    encoder: &mut encoder,
+                    bits: &mut all,
+                };
+                to.decode(Pass::of(&plain, number), next);
+            }
+            assert_eq!(words[0], whole, "{name}");
+            let segments = [(encoder.terminate(), passes)];
+            assert_eq!(with_region(&shape, &segments)[0], expected, "{name}");
         }
     }
 

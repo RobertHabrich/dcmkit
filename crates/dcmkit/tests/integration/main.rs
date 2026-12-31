@@ -33,6 +33,8 @@ mod codecs {
     mod jpeg2000_packets;
     #[cfg(feature = "jpeg2000")]
     mod jpeg2000_peer;
+    #[cfg(feature = "jpeg2000")]
+    mod jpeg2000_region;
     mod jpeg_baseline_encoder;
     mod jpeg_dct;
     mod jpeg_dct_encoder;

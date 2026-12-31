@@ -979,6 +979,7 @@ mod jpeg2000 {
             ("QCD", &most, segment(0x5C, &[0x40, 0x40]), 1, true),
             ("QCC", &most, segment(0x5D, &[0, 0x40, 0x40]), 1, true),
             ("POC", &most, segment(0x5F, &progression), 1, true),
+            ("RGN", &most, segment(0x5E, &[0, 0, 5]), 1, true),
             // Its steps stay where they are.
             ("a long QCD", &some, long, 1, false),
             (
@@ -1108,11 +1109,13 @@ mod jpeg2000 {
         let of = |marker, component| {
             if marker == 0x53 {
                 PLAIN.of_component(component)
+            } else if marker == 0x5E {
+                segment(marker, &[component, 0, 200])
             } else {
                 segment(marker, &[component, 0x40, 0x40])
             }
         };
-        for marker in [0x53, 0x5D] {
+        for marker in [0x53, 0x5D, 0x5E] {
             let one = of(marker, 0);
             let own = [one.clone(), of(marker, 1), of(marker, 1).repeat(many)].concat();
             // In the main header, and in that of the tile, which `header` does not read.

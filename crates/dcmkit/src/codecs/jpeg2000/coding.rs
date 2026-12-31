@@ -63,6 +63,14 @@ impl<'h> TileCoding<'h> {
             .unwrap_or(&self.header.quantization)
     }
 
+    /// By how many bit planes the region of interest of `component` is shifted: 0 if it has none (T.800
+    /// §A.6.3).
+    pub(super) fn region(&self, component: u16) -> u8 {
+        let own = self.own().and_then(|own| own.regions.get(component));
+        let shift = own.or_else(|| self.header.parameters.regions.get(component));
+        shift.copied().unwrap_or(0)
+    }
+
     fn coding(&self) -> &'h Coding {
         let own = self.own().and_then(|own| own.coding.as_ref());
         own.unwrap_or(&self.header.coding)
