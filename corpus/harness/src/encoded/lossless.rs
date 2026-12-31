@@ -13,11 +13,13 @@
 //! - with `--interop`, so is what DCMTK's `dcmdjpeg` or `dcmdjpls` and GDCM decode from the image, written
 //!   as a Secondary Capture image of one frame, as the manifest's tolerance for all is (0, 0). DCMTK has no
 //!   decoder of JPEG 2000;
+//!   A refusal that `transcode_peers::limit` knows as a limit of the peer is counted, with its reason, and is
+//!   no failure;
 //! - a frame the lossless syntaxes cannot hold is refused by the encoder as a typed error, not changed.
 //!
 //! Whether a frame can be held is decided here from the standard, not by what the encoder says.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -32,7 +34,8 @@ use dcmkit::parser::{WriteOptions, read_file, write_file};
 
 use super::{Compared, Peers};
 use crate::interop;
-use crate::pixel_parity::{DCMDJPEG_DCT, DCMDJPLS, DcmtkTool};
+use crate::pixel_parity::{DCMDJPEG_DCT, DCMDJPLS, DcmtkTool, Found};
+use crate::transcode_peers::{Reader, limit};
 
 /// A lossless codec of the library.
 pub struct Codec {
@@ -124,6 +127,28 @@ pub struct Tally {
     refused: usize,
     dcmtk: Compared,
     gdcm: Compared,
+    /// The frames that a peer cannot decode for a limit of its own, by the peer and the reason.
+    unsupported: BTreeMap<(Reader, &'static str), usize>,
+}
+
+/// Why a peer did not give the samples of a frame back.
+enum Failure {
+    /// It fails, and says this.
+    Refused(String),
+    /// Anything else, such as other samples.
+    Other(String),
+}
+
+impl From<String> for Failure {
+    fn from(why: String) -> Self {
+        Self::Other(why)
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(why: &str) -> Self {
+        Self::Other(why.to_owned())
+    }
 }
 
 impl Tally {
@@ -144,16 +169,58 @@ impl Tally {
         self.refused += other.refused;
         self.dcmtk.join(other.dcmtk);
         self.gdcm.join(other.gdcm);
+        for (limit, frames) in &other.unsupported {
+            *self.unsupported.entry(*limit).or_default() += frames;
+        }
+    }
+
+    /// Counts what `reader` made of a frame of `description` in the transfer syntax `uid`. Returns the
+    /// problem, if it is one: not where the peer refuses it for a limit that `transcode_peers` knows.
+    fn record(
+        &mut self,
+        reader: Reader,
+        uid: &str,
+        found: Result<(), Failure>,
+        description: &PixelDescription,
+    ) -> Option<String> {
+        let why = match found {
+            Ok(()) => {
+                let compared = match reader {
+                    Reader::Dcmtk => &mut self.dcmtk,
+                    _ => &mut self.gdcm,
+                };
+                compared.join(Compared {
+                    frames: 1,
+                    ..Compared::default()
+                });
+                return None;
+            }
+            Err(Failure::Refused(why)) => {
+                let refused = Found::Refused(why);
+                if let Some(limit) = limit(reader, uid, &refused, description) {
+                    *self.unsupported.entry((reader, limit)).or_default() += 1;
+                    return None;
+                }
+                refused.describe()
+            }
+            Err(Failure::Other(why)) => why,
+        };
+        Some(format!("{} {why}", reader.name()))
     }
 
     /// For `--report` and the summary.
     pub fn describe(&self, codec: &Codec) -> String {
         let (least, most) = self.ratios.unwrap_or_default();
         let bits: Vec<String> = self.bits.iter().map(u16::to_string).collect();
+        let unsupported: Vec<String> = self
+            .unsupported
+            .iter()
+            .map(|((_, limit), frames)| format!(", unsupported: {frames} frame(s), {limit}"))
+            .collect();
         format!(
             "{}: {} image(s), {} frame(s) (grayscale {}, of which signed {}, color {}, \
              palette {}, in wider cells {}) of {} bits stored, ratio {least:.1} to {most:.1}, \
-             decoded as encoded; {}, {}; {} image(s) it cannot hold are refused",
+             decoded as encoded; {}, {}{}; {} image(s) it cannot hold are refused",
             codec.name,
             self.images,
             self.frames,
@@ -169,6 +236,7 @@ impl Tally {
             },
             exact(&self.dcmtk, "DCMTK"),
             exact(&self.gdcm, "GDCM"),
+            unsupported.concat(),
             self.refused
         )
     }
@@ -479,17 +547,9 @@ fn compare(
     let removed = std::fs::remove_file(&path);
     removed.map_err(|error| format!("{}: {error}", path.display()))?;
     let mut problems = Vec::new();
-    for ((name, compared), found) in [("DCMTK", &mut tally.dcmtk), ("GDCM", &mut tally.gdcm)]
-        .into_iter()
-        .zip(found)
-    {
-        match found {
-            None => {}
-            Some(Ok(())) => compared.join(Compared {
-                frames: 1,
-                ..Compared::default()
-            }),
-            Some(Err(why)) => problems.push(format!("{name} {why}")),
+    for (reader, found) in [Reader::Dcmtk, Reader::Gdcm].into_iter().zip(found) {
+        if let Some(found) = found {
+            problems.extend(tally.record(reader, codec.uid, found, description));
         }
     }
     if problems.is_empty() {
@@ -536,7 +596,7 @@ fn via_dcmtk(
     work: &Path,
     description: &PixelDescription,
     original: &[i32],
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     let output = work.join(format!("{stem}-dcmtk.dcm"));
     let program = interop::beside_dcmdump(dcmdump, tool.program);
     let ran = Command::new(&program)
@@ -546,7 +606,7 @@ fn via_dcmtk(
         .output()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
     if !ran.status.success() {
-        return Err(format!("refuses ({})", why(&ran.stderr, &ran.status)));
+        return Err(Failure::Refused(why(&ran.stderr, &ran.status)));
     }
     let bytes = std::fs::read(&output).map_err(|error| format!("{}: {error}", output.display()))?;
     std::fs::remove_file(&output).map_err(|error| format!("{}: {error}", output.display()))?;
@@ -560,7 +620,7 @@ fn via_dcmtk(
             description.samples_per_pixel(),
         )
     {
-        return Err("decodes an image of another size".to_owned());
+        return Err("decodes an image of another size".into());
     }
     let value = file
         .dataset
@@ -573,7 +633,7 @@ fn via_dcmtk(
     let value = value
         .get(..len)
         .ok_or("output has less Pixel Data than it says")?;
-    same(&numbers(value, &theirs)?, original)
+    Ok(same(&numbers(value, &theirs)?, original)?)
 }
 
 /// GDCM's decoding of `path` with `gdcm_decode.py`.
@@ -584,7 +644,7 @@ fn via_gdcm(
     work: &Path,
     description: &PixelDescription,
     original: &[i32],
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     let python = python.as_deref().ok_or("has no Python")?;
     let output = work.join(format!("{stem}-gdcm.raw"));
     let ran = Command::new(python)
@@ -595,7 +655,7 @@ fn via_gdcm(
         .output()
         .map_err(|error| format!("cannot run {python}: {error}"))?;
     if !ran.status.success() {
-        return Err(format!("refuses ({})", why(&ran.stderr, &ran.status)));
+        return Err(Failure::Refused(why(&ran.stderr, &ran.status)));
     }
     let bytes = std::fs::read(&output).map_err(|error| format!("{}: {error}", output.display()))?;
     std::fs::remove_file(&output).map_err(|error| format!("{}: {error}", output.display()))?;
@@ -620,12 +680,9 @@ fn via_gdcm(
         .map_err(|error| error.to_string())?;
     let len = theirs.frame_len().map_err(|error| error.to_string())?;
     if usize::try_from(len).ok() != Some(bytes.len()) {
-        return Err(format!(
-            "decodes {} bytes, and the frame has {len}",
-            bytes.len()
-        ));
+        return Err(format!("decodes {} bytes, and the frame has {len}", bytes.len()).into());
     }
-    same(&numbers(&bytes, &theirs)?, original)
+    Ok(same(&numbers(&bytes, &theirs)?, original)?)
 }
 
 #[cfg(test)]
@@ -719,6 +776,33 @@ mod tests {
                 .contains("sample 2")
         );
         assert!(same(&[1, -2], &[1, -2, 3]).is_err());
+    }
+
+    // Covers: REQ-CODEC-0008
+    #[test]
+    fn a_known_limit_of_a_peer_is_counted_with_its_reason() {
+        let [.., codec] = &CODECS;
+        let said = "An invalid logic behavior occurredPF.GetBitsAllocated() == PF.GetBitsStored()";
+        let refused = |why: &str| Err(Failure::Refused(why.to_owned()));
+        let bit = described("MONOCHROME2", 1, 1, false);
+        let byte = described("MONOCHROME2", 8, 8, false);
+        let mut tally = Tally::default();
+        let mut record =
+            |found, description| tally.record(Reader::Gdcm, codec.uid, found, description);
+        assert_eq!(record(refused(said), &bit), None);
+        assert_eq!(record(Ok(()), &byte), None);
+        // Another text, other cells, and samples that are not the original stay problems.
+        let problem = |why: &str| Some(format!("GDCM {why}"));
+        assert_eq!(record(refused("x"), &bit), problem("refuses (x)"));
+        let other_cells = problem(&format!("refuses ({said})"));
+        assert_eq!(record(refused(said), &byte), other_cells);
+        assert_eq!(record(Err(said.into()), &bit), problem(said));
+
+        let mut all = Tally::default();
+        all.join(&tally);
+        all.join(&tally);
+        let line = all.describe(codec);
+        assert!(line.contains("GDCM exact in 2 frame(s), unsupported: 2 frame(s), GDCM 3.2.6"));
     }
 
     // Covers: REQ-CODEC-0006, REQ-CODEC-0007, REQ-CODEC-0008
