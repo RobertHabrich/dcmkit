@@ -1,16 +1,18 @@
-//! The images of the corpus encoded as JPEG Lossless, selection value 1 (REQ-CODEC-0006, #691), and as
-//! JPEG-LS (REQ-CODEC-0007, #694), by the library: the [`CODECS`].
+//! The images of the corpus encoded as JPEG Lossless, selection value 1 (REQ-CODEC-0006, #691), as
+//! JPEG-LS (REQ-CODEC-0007, #694) and as JPEG 2000 (REQ-CODEC-0008, #697), by the library: the [`CODECS`].
 //!
 //! Of each data set with native pixel data that the lossless syntaxes can hold (PS3.5 Table 8.2.1-2 and
 //! Table 8.2.3-1, which are the same: grayscale of unsigned or signed samples, and unsigned
-//! `PALETTE COLOR`, `RGB` and `YBR_FULL`, of 2 to 16 bits stored in cells of 8 or 16), items included, the
-//! first frame, the one in the middle and the last are encoded as `1.2.840.10008.1.2.4.70` and as
-//! `1.2.840.10008.1.2.4.80`. A lossless codec has no tolerance, so three things are
-//! checked exactly, each by the numbers the samples are (the other bits of a cell are not the sample,
+//! `PALETTE COLOR`, `RGB` and `YBR_FULL`, of 2 to 16 bits stored in cells of 8 or 16; and Table 8.2.4-1,
+//! which has 1 bit and other cells too), items included, the
+//! first frame, the one in the middle and the last are encoded as `1.2.840.10008.1.2.4.70`, as
+//! `1.2.840.10008.1.2.4.80` and as `1.2.840.10008.1.2.4.90`. A lossless codec has no tolerance, so three
+//! things are checked exactly, each by the numbers the samples are (the other bits of a cell are not the sample,
 //! PS3.5 §8.1.1, and are not compared):
 //! - what the library's decoder makes of the codestream is the frame that was encoded;
 //! - with `--interop`, so is what DCMTK's `dcmdjpeg` or `dcmdjpls` and GDCM decode from the image, written
-//!   as a Secondary Capture image of one frame, as the manifest's tolerance for both is (0, 0);
+//!   as a Secondary Capture image of one frame, as the manifest's tolerance for all is (0, 0). DCMTK has no
+//!   decoder of JPEG 2000;
 //! - a frame the lossless syntaxes cannot hold is refused by the encoder as a typed error, not changed.
 //!
 //! Whether a frame can be held is decided here from the standard, not by what the encoder says.
@@ -20,8 +22,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use dcmkit::codecs::{
-    CodecError, CodecRegistry, Compression, FrameSamples, ImageFrames, JpegError, JpegLsError,
-    PhotometricInterpretation, PixelDescription, PlanarConfiguration, SampleType,
+    CodecError, CodecRegistry, Compression, FrameSamples, ImageFrames, Jpeg2000Error, JpegError,
+    JpegLsError, PhotometricInterpretation, PixelDescription, PlanarConfiguration, SampleType,
 };
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::TransferSyntax;
@@ -39,18 +41,21 @@ pub struct Codec {
     uid: &'static str,
     /// What the names of its files end with.
     suffix: &'static str,
-    /// DCMTK's decoder of it.
-    pub dcmtk: DcmtkTool,
+    /// DCMTK's decoder of it, if it has one.
+    pub dcmtk: Option<DcmtkTool>,
+    /// Whether the standard permits a frame in it, and the library takes it.
+    permitted: fn(&PixelDescription) -> bool,
     /// Whether an error is the one with which its encoder refuses what the standard does not permit.
     refuses: fn(&CodecError) -> bool,
 }
 
-pub const CODECS: [Codec; 2] = [
+pub const CODECS: [Codec; 3] = [
     Codec {
         name: "JPEG Lossless",
         uid: uids::JPEG_LOSSLESS_SV1,
         suffix: "ll",
-        dcmtk: DCMDJPEG_DCT,
+        dcmtk: Some(DCMDJPEG_DCT),
+        permitted,
         refuses: |error| {
             use JpegError::{FloatingPoint, NotPermitted, Precision};
             matches!(
@@ -63,12 +68,27 @@ pub const CODECS: [Codec; 2] = [
         name: "JPEG-LS",
         uid: uids::JPEGLS_LOSSLESS,
         suffix: "ls",
-        dcmtk: DCMDJPLS,
+        dcmtk: Some(DCMDJPLS),
+        permitted,
         refuses: |error| {
             use JpegLsError::{FloatingPoint, NotPermitted, Precision};
             matches!(
                 detail(error),
                 Some(NotPermitted { .. } | Precision { .. } | FloatingPoint)
+            )
+        },
+    },
+    Codec {
+        name: "JPEG 2000",
+        uid: uids::JPEG2000_LOSSLESS,
+        suffix: "j2k",
+        dcmtk: None,
+        permitted: permitted_in_jpeg_2000,
+        refuses: |error| {
+            use Jpeg2000Error::{FloatingPoint, NotPermitted, SampleSize};
+            matches!(
+                detail(error),
+                Some(NotPermitted { .. } | SampleSize { .. } | FloatingPoint)
             )
         },
     },
@@ -200,6 +220,23 @@ fn permitted(description: &PixelDescription) -> bool {
         }
 }
 
+/// Whether PS3.5 Table 8.2.4-1 permits JPEG 2000 without a loss for a frame of `description`, and its samples
+/// are of the up to 16 bits that the library encodes: the table has up to 38.
+pub fn permitted_in_jpeg_2000(description: &PixelDescription) -> bool {
+    use PhotometricInterpretation::{Monochrome1, Monochrome2, PaletteColor, Rgb, YbrFull};
+    let unsigned = description.sample_type() == SampleType::Unsigned;
+    let integers = unsigned || description.sample_type() == SampleType::Signed;
+    let cell = description.bits_allocated();
+    integers
+        && description.bits_stored() <= 16
+        && match description.photometric_interpretation() {
+            Monochrome1 | Monochrome2 => matches!(cell, 1 | 8 | 16 | 24 | 32 | 40),
+            PaletteColor => unsigned && matches!(cell, 8 | 16),
+            Rgb | YbrFull => unsigned && matches!(cell, 8 | 16 | 24 | 32 | 40),
+            _ => false,
+        }
+}
+
 /// Encodes the chosen frames of an image with `codec`, and checks what is decoded of them.
 pub fn run(
     codec: &Codec,
@@ -251,7 +288,7 @@ fn encode(
 ) -> Result<bool, String> {
     let codecs = CodecRegistry::new();
     let result = codecs.encode(codec.uid, data, description);
-    if !permitted(description) {
+    if !(codec.permitted)(description) {
         return match result {
             Err(error) if (codec.refuses)(&error) => Ok(false),
             other => Err(format!(
@@ -416,10 +453,11 @@ fn compare(
         .map_err(|error| format!("{}: {error}", peers.work.display()))?;
     let path: PathBuf = peers.work.join(format!("{stem}.dcm"));
     std::fs::write(&path, file).map_err(|error| format!("{}: {error}", path.display()))?;
+    let dcmtk = codec.dcmtk.as_ref().filter(|_| peers.dcmtk.is_ok());
     let found = [
-        peers.dcmtk.is_ok().then(|| {
+        dcmtk.map(|tool| {
             via_dcmtk(
-                (&peers.dcmdump, &codec.dcmtk),
+                (&peers.dcmdump, tool),
                 &path,
                 stem,
                 &peers.work,
@@ -466,7 +504,8 @@ fn why(stderr: &[u8], status: &std::process::ExitStatus) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line = text.lines().map(str::trim).rfind(|line| !line.is_empty());
     match line {
-        Some(line) => line.chars().take(200).collect(),
+        // The assertion with which GDCM aborts names a whole function before its condition.
+        Some(line) => line.chars().take(500).collect(),
         None => format!("exits with {status}, and says nothing"),
     }
 }
@@ -630,11 +669,12 @@ mod tests {
             .collect()
     }
 
-    // Covers: REQ-CODEC-0006, REQ-CODEC-0007
+    // Covers: REQ-CODEC-0006, REQ-CODEC-0007, REQ-CODEC-0008
     #[test]
     fn what_the_standard_permits_is_encoded_and_the_rest_is_refused() {
         for codec in &CODECS {
             let (mut tally, empty) = (Tally::default(), Dataset::new());
+            let more = codec.uid == uids::JPEG2000_LOSSLESS;
             for (term, bits, allocated, signed, permitted) in [
                 ("MONOCHROME2", 12, 16, true, true),
                 ("MONOCHROME1", 8, 8, false, true),
@@ -644,8 +684,10 @@ mod tests {
                 ("PALETTE COLOR", 16, 16, false, true),
                 ("RGB", 8, 8, true, false),
                 ("PALETTE COLOR", 8, 8, true, false),
-                ("MONOCHROME2", 1, 8, false, false),
-                ("MONOCHROME2", 12, 32, false, false),
+                ("MONOCHROME2", 1, 8, false, more),
+                ("MONOCHROME2", 1, 1, false, more),
+                ("MONOCHROME2", 12, 32, false, more),
+                ("PALETTE COLOR", 12, 32, false, false),
                 ("MONOCHROME2", 20, 32, true, false),
                 ("YBR_FULL_422", 8, 8, false, false),
             ] {
@@ -655,17 +697,19 @@ mod tests {
                 let encoded = encode(codec, &data, &description, &empty, None, &mut tally);
                 assert_eq!(encoded, Ok(permitted), "{what}");
             }
-            assert_eq!(tally.frames, 6);
+            let more = if more { 3 } else { 0 };
+            assert_eq!(tally.frames, 6 + more);
             assert_eq!(tally.refused, 0, "counted by the caller");
             assert_eq!(
                 (tally.gray, tally.color, tally.palette, tally.signed),
-                (3, 2, 1, 1)
+                (3 + more, 2, 1, 1)
             );
-            assert_eq!(tally.narrower, 2);
+            // The one of 1 bit in a cell of 1 fills it.
+            assert_eq!(tally.narrower, 2 + more.saturating_sub(1));
         }
     }
 
-    // Covers: REQ-CODEC-0006, REQ-CODEC-0007
+    // Covers: REQ-CODEC-0006, REQ-CODEC-0007, REQ-CODEC-0008
     #[test]
     fn a_sample_that_is_not_the_original_is_found() {
         assert_eq!(same(&[1, -2, 3], &[1, -2, 3]), Ok(()));
@@ -677,7 +721,7 @@ mod tests {
         assert!(same(&[1, -2], &[1, -2, 3]).is_err());
     }
 
-    // Covers: REQ-CODEC-0006, REQ-CODEC-0007
+    // Covers: REQ-CODEC-0006, REQ-CODEC-0007, REQ-CODEC-0008
     #[test]
     fn a_run_that_met_nothing_is_vacuous() {
         for codec in &CODECS {
@@ -686,7 +730,7 @@ mod tests {
             for (term, bits, allocated, signed) in [
                 ("MONOCHROME2", 12, 16, true),
                 ("RGB", 8, 8, false),
-                ("MONOCHROME2", 1, 8, false),
+                ("RGB", 8, 8, true),
             ] {
                 let description = described(term, bits, allocated, signed);
                 let data = bytes(&description);

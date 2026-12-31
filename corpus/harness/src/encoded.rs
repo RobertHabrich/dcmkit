@@ -1,5 +1,5 @@
 //! The images of the corpus encoded as JPEG Baseline by the library (REQ-CODEC-0006, #692), and as
-//! JPEG Lossless and JPEG-LS, which is in [`lossless`] (#691, #694).
+//! JPEG Lossless, JPEG-LS and JPEG 2000, which is in [`lossless`] (#691, #694, #697).
 //!
 //! Of each data set with native pixel data that JPEG Baseline can hold, unsigned samples of 8 bits in
 //! grayscale, RGB or YCbCr, items included, the first frame, the one in the middle and the last are
@@ -40,6 +40,8 @@ use dcmkit::object::{
 use dcmkit::parser::{WriteOptions, read_file, write_file};
 
 mod lossless;
+
+pub use lossless::permitted_in_jpeg_2000;
 
 use crate::interop;
 use crate::manifest::{Entry, Tolerance};
@@ -241,7 +243,7 @@ pub struct Findings {
 }
 
 /// Encodes the images of `file`.
-// Covers: REQ-CODEC-0006, REQ-CODEC-0007
+// Covers: REQ-CODEC-0006, REQ-CODEC-0007, REQ-CODEC-0008
 pub fn run(entry: &Entry, file: &DicomFile<'_>, peers: Option<&Peers>) -> Findings {
     let mut findings = Findings::default();
     let syntax = file.meta.transfer_syntax_uid().unwrap_or_default();

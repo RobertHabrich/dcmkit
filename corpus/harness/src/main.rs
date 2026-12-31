@@ -45,8 +45,9 @@
 //!   Every native image of unsigned samples of 8 bits, grayscale or color, is encoded as JPEG
 //!   Baseline, and what the library decodes of it must be as near to the original as the
 //!   quantization permits, and under `--interop` within the tolerance of what DCMTK's `dcmdjpeg` and
-//!   GDCM decode (REQ-CODEC-0006; see `encoded`). The images JPEG Lossless and JPEG-LS can
-//!   hold are encoded as well, and must come back exactly, also from DCMTK and GDCM (REQ-CODEC-0007).
+//!   GDCM decode (REQ-CODEC-0006; see `encoded`). The images JPEG Lossless, JPEG-LS and
+//!   JPEG 2000 can hold are encoded as well, and must come back exactly, also from GDCM and, but
+//!   for JPEG 2000, from DCMTK (REQ-CODEC-0007, REQ-CODEC-0008).
 //!   Every file is also transcoded to each transfer syntax the library encodes and back, whatever
 //!   it is in, all its frames, and must keep its samples, or say that it lost some, and every other
 //!   element, or be refused for the reason expected of it (REQ-CODEC-0011; see `transcode_image`);

@@ -555,13 +555,15 @@ The output has a line for each kind of image, with the ratios, the largest part 
 largest differences from the peers; `--report` prints one per file, `ENCODED <id>`. A run over the
 whole corpus that encodes no image as one of the four kinds fails.
 
-### JPEG Lossless and JPEG-LS
+### JPEG Lossless, JPEG-LS and JPEG 2000
 
 The same images are also encoded with `dcmkit::codecs::JpegLosslessEncoder` as JPEG Lossless, selection
-value 1, `1.2.840.10008.1.2.4.70` (REQ-CODEC-0006), and with `JpegLsEncoder` as JPEG-LS Lossless,
-`1.2.840.10008.1.2.4.80` (REQ-CODEC-0007), both in `harness/src/encoded/lossless.rs`, wherever PS3.5
+value 1, `1.2.840.10008.1.2.4.70` (REQ-CODEC-0006), with `JpegLsEncoder` as JPEG-LS Lossless,
+`1.2.840.10008.1.2.4.80` (REQ-CODEC-0007), and with `Jpeg2000Encoder` as JPEG 2000 Lossless Only,
+`1.2.840.10008.1.2.4.90` (REQ-CODEC-0008), all in `harness/src/encoded/lossless.rs`, wherever PS3.5
 Table 8.2.1-2 and Table 8.2.3-1 permit it, which are the same: grayscale of signed or unsigned samples, and unsigned `PALETTE COLOR`,
-`RGB` and `YBR_FULL`, of 2 to 16 bits stored in cells of 8 or 16. The first frame, the one in the
+`RGB` and `YBR_FULL`, of 2 to 16 bits stored in cells of 8 or 16; and Table 8.2.4-1 for JPEG 2000, which has
+1 bit stored as well, and cells of 24, 32 and 40, and for grayscale of 1. The first frame, the one in the
 middle and the last are encoded. There is no tolerance, as nothing is lost:
 
 - **The library's decoder** must give back every sample of the original, in every run.
@@ -569,8 +571,9 @@ middle and the last are encoded. There is no tolerance, as nothing is lost:
   Capture image, with the palette of the original, and what `dcmdjpeg` or `dcmdjpls` and GDCM decode
   must be the same samples. They are compared as numbers (`FrameSamples`), not as bytes: of a signed sample of
   fewer bits than its cell, the bits above are not the sample (PS3.5 §8.1.1), and DCMTK leaves
-  them as the codestream has them, where GDCM fills them with the sign.
-- **What it cannot hold** (signed color, 32-bit cells, 1 bit stored, floating point) is checked to be
+  them as the codestream has them, where GDCM fills them with the sign. DCMTK has no decoder of JPEG
+  2000, so GDCM is the one peer there.
+- **What it cannot hold** (signed color, floating point, and but for JPEG 2000 32-bit cells and 1 bit stored) is checked to be
   refused by the encoder, as a typed `CodecError::Unsupported`, instead of changed. Whether a frame
   can be held is decided in the harness from the standard.
 
@@ -582,7 +585,7 @@ signed samples, samples in a wider cell or of more than 8 bits, nor an image to 
 
 Every file that parses is transcoded with `dcmkit::codecs::Transcoder` to each transfer syntax the
 library has an encoder for (`TARGETS`: Encapsulated Uncompressed, RLE Lossless, JPEG Lossless `.57` and
-`.70`, JPEG-LS Lossless, and JPEG Baseline), from whatever transfer syntax it is in, and the result to
+`.70`, JPEG-LS Lossless, JPEG 2000 Lossless, and JPEG Baseline), from whatever transfer syntax it is in, and the result to
 Explicit VR Little Endian, all frames of it (REQ-CODEC-0011, `harness/src/transcode_image.rs`). A target that is the
 file's own transfer syntax is left out. A test fails if the default codec registry encodes a transfer
 syntax that is not in `TARGETS`, so that a new encoder gets its row, and the row of
@@ -592,7 +595,8 @@ syntax that is not in `TARGETS`, so that a new encoder gets its row, and the row
   codestreams contradicts, and have every other element as it was, at any depth. Each frame must be
   described as in the source (size, samples per pixel, Bits Stored, sign, Photometric Interpretation),
   but for what the target asks for: `YBR_FULL_422` in JPEG Baseline for color, `YBR_FULL` elsewhere for
-  that one, and for JPEG and JPEG-LS the smallest cell the samples fit. A compressed icon keeps its samples and
+  that one, and for JPEG, JPEG-LS and JPEG 2000 the smallest cell the samples fit, but single bits stay so in
+  JPEG 2000. Of `RGB` in JPEG 2000 the attributes say `YBR_RCT`, and the decoded frames are `RGB`. A compressed icon keeps its samples and
   description too.
 - **Lossless:** every sample is the number it was, in the result and back in native form, and the SOP
   Instance UID stays. So do Lossy Image Compression, its Ratio and its Method, unless the source is
@@ -605,7 +609,7 @@ syntax that is not in `TARGETS`, so that a new encoder gets its row, and the row
   Information too; and the last item of Source Image Sequence names the original. Back in native form
   it must have the samples the compressed one decodes to.
 - **Without a result,** the reason must be the one the harness works out from the file and from PS3.5
-  Tables 8.2.1-1, 8.2.1-2, 8.2.2-1 and 8.2.3-1: no pixel data, a DICOMDIR, no decoder, a frame that cannot be
+  Tables 8.2.1-1, 8.2.1-2, 8.2.2-1, 8.2.3-1 and 8.2.4-1: no pixel data, a DICOMDIR, no decoder, a frame that cannot be
   had, an image the target cannot hold. The output counts each. A file without SOP UIDs must be refused
   for that, and is then given some, so that its image is checked too.
 
@@ -868,7 +872,8 @@ REQ-CODEC-0006, ADR 0008 decision 6), `harness/src/transcode_peers.rs`, as part 
   the source, DCMTK with it differs by up to 47034). GDCM is `gdcm_decode.py`, as before. pydicom is
   [`harness/pydicom_decode.py`](harness/pydicom_decode.py): its own RLE decoder, asked for the raw bytes,
   which needs no NumPy. pydicom's JPEG decoders are plugins (Pillow, pylibjpeg, GDCM); with the pinned
-  packages only GDCM is there, and that is the other peer, so pydicom is not asked for JPEG or JPEG-LS.
+  packages only GDCM is there, and that is the other peer, so pydicom is not asked for JPEG, JPEG-LS or JPEG 2000. For
+  JPEG 2000, GDCM is the only peer.
 - **Compared with:** the samples of the source image, as the numbers they are (the bits of a cell that
   are not the sample do not count, PS3.5 §8.1.1: DCMTK leaves them as the codestream has them, GDCM
   fills a signed sample's with its sign), whatever the layout of the color planes, for a lossless
@@ -881,7 +886,7 @@ REQ-CODEC-0006, ADR 0008 decision 6), `harness/src/transcode_peers.rs`, as part 
   syntax, with its counts, and says `no decoder` where the table says the peer has none. In the
   public corpus that is Encapsulated Uncompressed, for all three: DCMTK 3.7.0's tools say the transfer
   syntax is not supported, GDCM 3.2.6 cannot read the file, and pydicom 3.0.2 has no pixel data decoder
-  for it (each tried on an image the library wrote); and pydicom for the syntaxes of JPEG and JPEG-LS, as above. The
+  for it (each tried on an image the library wrote); pydicom for the syntaxes of JPEG, JPEG-LS and JPEG 2000, and DCMTK for JPEG 2000, as above. The
   images a peer cannot decode for a limit of its own are listed with the reason, never by file:
   RLE with 1-bit cells, as a refusal (`dcmdrle`; GDCM aborts; pydicom refuses); GDCM's RLE of a color image of 16 or
   32 bits, whose bytes it puts in the wrong places (samples that differ), as for the corpus's own RLE images; GDCM's RLE of a
@@ -889,8 +894,8 @@ REQ-CODEC-0006, ADR 0008 decision 6), `harness/src/transcode_peers.rs`, as part 
   output of the same 3 by 3 image gets too); an image of fewer than 8 bits stored in cells of 8, on which
   GDCM aborts in any transfer syntax, native too; JPEG-LS of 2 to 5 bits a sample, whose parameters
   DCMTK's `dcmdjpls` does not support, though T.87 §4.3.2 has precisions from 2 bits on (no image of the
-  public corpus has so few); and pydicom's refusal of a Photometric Interpretation that
-  is not a defined term.
+  public corpus has so few); and pydicom's refusal of a
+  Photometric Interpretation that is not a defined term.
 - **Outcome:** any other refusal of an image the library encoded, and any difference beyond the
   tolerance, fails the run. A run over the whole corpus fails if a pair that the table says decodes a
   transfer syntax compared no image, and if a peer is missing where `CI` is set (otherwise it is named
@@ -898,9 +903,9 @@ REQ-CODEC-0006, ADR 0008 decision 6), `harness/src/transcode_peers.rs`, as part 
 - **Adding an encoder:** its transfer syntax goes into `TARGETS` (`transcode_image.rs`) and into
   `pixel_parity::SYNTAXES` with the peers that decode it and `[decoded_tolerance.<keyword>]`; the test
   `every_encoder_of_the_library_is_a_target_with_its_peers_named` fails until it does.
-- **Cost:** about 1500 results are decoded, each by up to three processes; a run of the transcoded
+- **Cost:** about 1900 results are decoded, each by up to three processes; a run of the transcoded
   images with `--interop` took 160 s on a Windows machine, 37 s of it without the peers, before JPEG-LS
-  was one of the targets.
+  and JPEG 2000 were among the targets.
 
 ## Network interoperability
 
