@@ -94,10 +94,29 @@ pub(super) struct Packets<'h> {
     pub(super) left: u64,
 }
 
+/// Where the packets of a tile are read from.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Source<'d> {
+    /// The data of the tile, and where the next packet starts.
+    pub(super) data: &'d [u8],
+    pub(super) at: usize,
+    /// The packet headers, if these are apart, and where the next one starts.
+    pub(super) headers: Option<&'d [u8]>,
+    pub(super) header_at: usize,
+}
+
+impl Source<'_> {
+    pub(super) fn has_headers_left(&self) -> bool {
+        (self.headers).is_some_and(|headers| self.header_at < headers.len())
+    }
+}
+
 /// What is wrong with a packet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fault {
-    /// The data ends within it.
+    /// The data ends within its header.
+    MissingHeader,
+    /// The data ends within what follows that.
     Missing,
     /// It cannot be as it is.
     Damaged(&'static str),
@@ -217,20 +236,19 @@ impl<'h> Packets<'h> {
         (level, *precinct)
     }
 
-    /// Reads the packet that is at `at` in the data of the tile, that of the next layer of its precinct,
-    /// and goes past it.
+    /// Reads the packet that comes next, that of the next layer of its precinct, and goes past it.
     pub(super) fn read(
         &mut self,
         coding: &TileCoding<'_>,
         place: Place,
-        data: &[u8],
-        at: &mut usize,
+        source: &mut Source<'_>,
         budget: &mut Budget,
     ) -> Result<(), CodecError> {
-        let result = self.read_packet(place, data, at, budget);
+        let result = self.read_packet(place, source, budget);
         self.left -= 1;
         result.map_err(|trouble| match trouble {
             Trouble::Limit(error) => error,
+            Trouble::Fault(Fault::MissingHeader) => coding.missing_headers(self.all).into(),
             Trouble::Fault(Fault::Missing) => coding.missing(self.all).into(),
             Trouble::Fault(Fault::Damaged(damage)) => coding
                 .damaged(place.component, place.resolution, damage)
@@ -241,8 +259,7 @@ impl<'h> Packets<'h> {
     fn read_packet(
         &mut self,
         place: Place,
-        data: &[u8],
-        at: &mut usize,
+        source: &mut Source<'_>,
         budget: &mut Budget,
     ) -> Result<(), Trouble> {
         /// The marker EPH (T.800 §A.8.2), and the start of the segment SOP: its marker and its length.
@@ -253,20 +270,42 @@ impl<'h> Packets<'h> {
         let of_packet = self.pieces.len();
         // Either is taken wherever it is, whatever the headers say. A packet header and the data of a code
         // block cannot start so: a byte after FF is below 90 in both.
-        let starts_with =
-            |at: usize, marker: &[u8]| data.get(at..).is_some_and(|rest| rest.starts_with(marker));
-        if starts_with(*at, &SOP) {
+        let starts_with = |data: &[u8], at: usize, marker: &[u8]| {
+            data.get(at..).is_some_and(|rest| rest.starts_with(marker))
+        };
+        let Source {
+            data,
+            at,
+            headers,
+            header_at,
+        } = source;
+        // SOP is with the data, and EPH with the header, if these are apart.
+        let rest = data.get(*at..).unwrap_or_default();
+        // With the header elsewhere, what is left of a segment SOP that was cut could be taken for data. It may
+        // have a 0 of padding after it.
+        let is_whole = rest.len() >= SOP_LEN && rest.starts_with(&SOP);
+        let is_cut =
+            headers.is_some() && !is_whole && (rest == [0xFF] || rest.starts_with(&SOP[..2]));
+        if starts_with(data, *at, &SOP) && !is_cut {
             *at += SOP_LEN;
         }
-        let mut bits = HeaderBits::new(data.get(*at..).unwrap_or_default());
+        let (of_header, header_at) = match headers {
+            Some(headers) => (*headers, header_at),
+            None => (*data, &mut *at),
+        };
+        let mut bits = HeaderBits::new(of_header.get(*header_at..).unwrap_or_default());
         self.read_header(place, &mut bits, budget)?;
-        *at += bits.end()?;
-        if starts_with(*at, &EPH) {
-            *at += EPH.len();
+        *header_at += bits.end()?;
+        if starts_with(of_header, *header_at, &EPH) {
+            *header_at += EPH.len();
         }
         // The data of the code blocks follow in the order of the header.
+        let pieces = &mut self.pieces[of_packet..];
+        if is_cut && pieces.iter().any(|piece| piece.len > 0) {
+            return Err(Fault::Missing.into());
+        }
         let mut of_block = *at;
-        for piece in &mut self.pieces[of_packet..] {
+        for piece in pieces {
             piece.start = *at;
             let end = at.checked_add(piece.len as usize);
             *at = end.filter(|end| *end <= data.len()).ok_or(Fault::Missing)?;
@@ -494,7 +533,7 @@ impl<'d> HeaderBits<'d> {
 
     fn load(&mut self) -> Result<(), Fault> {
         let is_stuffed = self.byte == 0xFF;
-        self.byte = *self.data.get(self.at).ok_or(Fault::Missing)?;
+        self.byte = *self.data.get(self.at).ok_or(Fault::MissingHeader)?;
         self.at += 1;
         self.left = 8;
         if is_stuffed {
@@ -606,7 +645,7 @@ mod tests {
         assert_eq!(bits.end(), Ok(2));
         let mut bits = HeaderBits::new(&[0xFF]);
         assert_eq!(bits.number(8), Ok(0xFF));
-        assert_eq!(bits.end(), Err(Fault::Missing));
+        assert_eq!(bits.end(), Err(Fault::MissingHeader));
         let mut bits = HeaderBits::new(&[0xFF, 0x91]);
         assert!(matches!(bits.number(9), Err(Fault::Damaged(_))));
     }

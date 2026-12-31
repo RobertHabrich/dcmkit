@@ -28,6 +28,8 @@ mod codecs {
     #[cfg(feature = "jpeg2000")]
     mod jpeg2000_encoder;
     #[cfg(feature = "jpeg2000")]
+    mod jpeg2000_packed;
+    #[cfg(feature = "jpeg2000")]
     mod jpeg2000_packets;
     #[cfg(feature = "jpeg2000")]
     mod jpeg2000_peer;

@@ -330,7 +330,7 @@ fn a_codestream_that_takes_too_long_to_find_its_packets_is_refused() {
     };
     // Each packet has something, but no code block of any.
     let data = tile_part(0, (0, 1), &[], &[0x80; 900]);
-    let blocks = [&blocks.main_header()[..], &data, &[0xFF, 0xD9]].concat();
+    let in_place = [&blocks.main_header()[..], &data, &[0xFF, 0xD9]].concat();
     let tiles = Cut {
         tile: [2; 2],
         components: 4,
@@ -351,7 +351,7 @@ fn a_codestream_that_takes_too_long_to_find_its_packets_is_refused() {
         ..Cut::new(255, 257)
     };
     let mut cases = vec![
-        ("code blocks in many layers", 1, [1024, 1024], blocks),
+        ("code blocks in many layers", 1, [1024, 1024], in_place),
         (
             "progressions of nothing",
             1,
@@ -367,6 +367,22 @@ fn a_codestream_that_takes_too_long_to_find_its_packets_is_refused() {
             progressions(order).codestream(),
         ));
     }
+    let packed = [
+        &blocks.main_header()[..],
+        &tile_part(
+            0,
+            (0, 1),
+            &segment(0x61, &[&[0][..], &[0x80; 900]].concat()),
+            &[],
+        ),
+        &[0xFF, 0xD9],
+    ];
+    cases.push((
+        "code blocks in many layers, with their headers apart",
+        1,
+        [1024, 1024],
+        packed.concat(),
+    ));
     cases.push(("levels in many tiles", 4, [400, 400], tiles.codestream()));
     for (name, components, [columns, rows], stream) in cases {
         let error = unsupported(&image(components, (rows, columns), 8, 8), &stream);

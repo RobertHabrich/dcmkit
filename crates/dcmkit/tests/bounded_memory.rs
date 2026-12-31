@@ -1015,6 +1015,83 @@ mod jpeg2000 {
         }
     }
 
+    /// The limit covers what is kept of packet headers that are apart from the packets: where each piece is,
+    /// which is more than its bytes, and those of a tile put together.
+    // Covers: REQ-CODEC-0004
+    #[test]
+    fn the_limit_covers_packet_headers_that_are_apart() {
+        use super::common::jpeg2000::{segment, tile_part};
+        let _turn = one_at_a_time();
+        let segments = |marker, count: u16, content: &[u8]| {
+            let segments = (0..count).map(|index| {
+                let index = u8::try_from(index).unwrap();
+                segment(marker, &[&[index], content].concat())
+            });
+            segments.collect::<Vec<_>>().concat()
+        };
+        let (many, tile_parts, long) = if cfg!(miri) {
+            (4, 3, 100)
+        } else {
+            (256, 254, 60_000)
+        };
+        let cut = Cut::new(8, 8);
+        // The one packet has its header in the last tile-part.
+        let empty = segments(0x61, many, &[]);
+        let parts = (0..tile_parts).map(|part| tile_part(0, (part, 0), &empty, &[]));
+        let last = tile_part(0, (tile_parts, 0), &segment(0x61, &[0, 0]), &[]);
+        let pieces = [cut.main_header(), parts.collect::<Vec<_>>().concat(), last].concat();
+        let refused_pieces = refused("pieces", &cut, &[&pieces[..], &[0xFF, 0xD9]].concat());
+        assert!(
+            cfg!(miri) || (1..18).contains(&refused_pieces),
+            "refused {refused_pieces} times"
+        );
+        // One piece for each tile, all of them in the main header.
+        let tiled = Cut {
+            tile: [1; 2],
+            ..if cfg!(miri) {
+                Cut::new(3, 2)
+            } else {
+                Cut::new(255, 257)
+            }
+        };
+        let entries = [0, 0, 0, 1, 0].repeat(usize::try_from(tiled.tiles()).unwrap());
+        let main = (0..).zip(entries.chunks(long));
+        let main = main.map(|(at, bytes)| segment(0x60, &[&[at], bytes].concat()));
+        let parts =
+            (0..tiled.tiles()).map(|tile| tile_part(tile.try_into().unwrap(), (0, 1), &[], &[]));
+        let stream = [
+            tiled.main_header(),
+            main.collect::<Vec<_>>().concat(),
+            parts.collect::<Vec<_>>().concat(),
+            vec![0xFF, 0xD9],
+        ]
+        .concat();
+        let refused_tiles = refused("tiles", &tiled, &stream);
+        assert!(refused_tiles < 12, "refused {refused_tiles} times");
+
+        // Far more than the packet has, which is seen once they are together.
+        let own = segments(0x61, many, &vec![0; long]);
+        let stream = [
+            &cut.main_header()[..],
+            &tile_part(0, (0, 1), &own, &[]),
+            &[0xFF, 0xD9],
+        ]
+        .concat();
+        for max_frame_len in [64, 4 * MIB] {
+            let (result, most) = decode(&cut, &stream, max_frame_len);
+            let is_right = match result.unwrap_err() {
+                CodecError::FrameTooLarge { .. } => !cfg!(miri) && max_frame_len == 64,
+                CodecError::Malformed(_) => cfg!(miri) || max_frame_len > 64,
+                _ => false,
+            };
+            assert!(is_right, "with a limit of {max_frame_len}");
+            assert!(
+                most <= 8 * max_frame_len + MIB + 1024,
+                "{most} bytes in use"
+            );
+        }
+    }
+
     /// A second segment for a component is an error where it is, and no more are kept, not even for the header
     /// alone, which has no limit.
     // Covers: REQ-CODEC-0004

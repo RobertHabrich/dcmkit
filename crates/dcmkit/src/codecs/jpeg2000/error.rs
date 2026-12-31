@@ -59,7 +59,8 @@ pub enum Jpeg2000Error {
         marker: u8,
     },
 
-    /// A marker segment does not have the length its content takes: in
+    /// A marker segment does not have the length its content takes, or segments PPM or PPT together not that
+    /// of the packet headers they are for (T.800 §A.7.4, §A.7.5): in
     /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
     #[error("the segment of the marker FF{marker:02X} at byte {offset} has a wrong length")]
     SegmentLength {
@@ -140,14 +141,6 @@ pub enum Jpeg2000Error {
     )]
     Extension {
         /// Where the marker of the segment is that says so.
-        offset: u64,
-    },
-
-    /// The packet headers are apart from the packets, in segments PPM or PPT (T.800 §A.7.4, §A.7.5): in
-    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
-    #[error("the packet headers are in a segment at byte {offset}, which is not supported")]
-    PackedHeaders {
-        /// Where the marker of the segment is.
         offset: u64,
     },
 
@@ -259,7 +252,6 @@ impl From<Jpeg2000Error> for CodecError {
         match error {
             Jpeg2000Error::HighThroughput { .. }
             | Jpeg2000Error::Extension { .. }
-            | Jpeg2000Error::PackedHeaders { .. }
             | Jpeg2000Error::Subsampled { .. }
             | Jpeg2000Error::Precision { .. }
             | Jpeg2000Error::DifferingComponents { .. }

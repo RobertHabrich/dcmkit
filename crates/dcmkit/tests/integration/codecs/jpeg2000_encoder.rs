@@ -203,6 +203,82 @@ pub(crate) fn with_segments(
     all
 }
 
+/// Where [`repacked`] puts the packet headers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Headers {
+    /// In segments PPM of the main header.
+    Main,
+    /// In segments PPT of each tile-part.
+    Tile,
+}
+
+/// `stream`, whose packets have the markers SOP and EPH, with the packet headers apart from the packets
+/// (T.800 §A.7.4, §A.7.5), in segments of up to `len` bytes of them, the last one first. The markers stay
+/// or go.
+pub(crate) fn repacked(stream: &[u8], to: Headers, len: usize, markers_stay: bool) -> Vec<u8> {
+    let segments = |marker: u8, content: &[u8]| {
+        let segments = (0_u8..=255).zip(content.chunks(len)).map(|(index, bytes)| {
+            let length = u16::try_from(3 + bytes.len()).unwrap().to_be_bytes();
+            [&[0xFF, marker], &length[..], &[index], bytes].concat()
+        });
+        assert!(content.len() <= 256 * len);
+        segments.rev().flatten().collect::<Vec<u8>>()
+    };
+    let position = |from: usize, marker: &[u8]| {
+        let rest = stream[from..].windows(marker.len());
+        rest.clone()
+            .position(|bytes| bytes == marker)
+            .map(|at| from + at)
+    };
+    let mut at = position(0, &[0xFF, 0x90, 0, 10]).unwrap();
+    let mut main = stream[..at].to_vec();
+    if !markers_stay {
+        let style = position(0, &[0xFF, 0x52]).unwrap() + 4;
+        main[style] &= 1;
+    }
+    let (mut of_main, mut parts) = (vec![], vec![]);
+    while stream[at + 1] == 0x90 {
+        let length: [u8; 4] = stream[at + 6..at + 10].try_into().unwrap();
+        let end = at + usize::try_from(u32::from_be_bytes(length)).unwrap();
+        let start = position(at, &[0xFF, 0x93]).unwrap();
+        let (mut headers, mut data) = (vec![], Vec::<u8>::new());
+        let mut packet = start + 2;
+        while packet < end {
+            // The marker SOP with its number, the header, the marker EPH, and the data.
+            let header_end = position(packet, &[0xFF, 0x92]).unwrap();
+            let next = position(header_end, &[0xFF, 0x91, 0, 4]);
+            let next = next.filter(|next| *next < end).unwrap_or(end);
+            let (sop, eph) = if markers_stay {
+                (packet, 2)
+            } else {
+                (packet + 6, 0)
+            };
+            data.extend(&stream[sop..packet + 6]);
+            headers.extend(&stream[packet + 6..header_end + eph]);
+            data.extend(&stream[header_end + 2..next]);
+            packet = next;
+        }
+        of_main.extend(u32::try_from(headers.len()).unwrap().to_be_bytes());
+        let of_tile = match to {
+            Headers::Main => vec![],
+            Headers::Tile => segments(0x61, &headers),
+        };
+        of_main.extend(headers);
+        let len = start - at + of_tile.len() + 2 + data.len();
+        parts.extend(&stream[at..at + 6]);
+        parts.extend(u32::try_from(len).unwrap().to_be_bytes());
+        parts.extend(&stream[at + 10..start]);
+        parts.extend(of_tile);
+        parts.extend([0xFF, 0x93]);
+        parts.extend(data);
+        at = end;
+    }
+    if to == Headers::Main {
+        main.extend(segments(0x60, &of_main));
+    }
+    [main, parts, stream[at..].to_vec()].concat()
+}
+
 /// An entry of a segment POC, for an image of fewer than 257 components: the first resolution level and
 /// component, the ends of the layers, resolution levels and components, and the order.
 pub(crate) type Progression = (u8, u8, u16, u8, u8, u8);
@@ -307,6 +383,15 @@ pub(crate) fn seeds() -> Vec<(&'static str, bool, Vec<u8>)> {
         }
         stream
     };
+    let packed = |to| {
+        let stream = Encoder {
+            in_parts: true,
+            marked: true,
+            ..image(1, 8)
+        }
+        .encode();
+        repacked(&stream, to, 5, true)
+    };
     let in_file = [
         &b"\0\0\0\x0CjP  \r\n\x87\n\0\0\0\x14ftypjp2 \0\0\0\0jp2 \0\0\0\0jp2c"[..],
         &image(1, 8).encode(),
@@ -364,5 +449,7 @@ pub(crate) fn seeds() -> Vec<(&'static str, bool, Vec<u8>)> {
         ("miscounted-tile-parts", false, miscounted),
         ("in-a-jp2-file", false, in_file),
         ("color-reordered-coc-region", false, reordered()),
+        ("gray-8-headers-in-ppm", false, packed(Headers::Main)),
+        ("gray-8-headers-in-ppt", false, packed(Headers::Tile)),
     ]
 }
