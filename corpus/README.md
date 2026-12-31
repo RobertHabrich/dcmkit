@@ -1358,9 +1358,11 @@ excused nothing, so that fixing a gap of ours forces removing its exemption.
     (PS3.5 §6.4);
   - the VR of defined-length Pixel Data in an encapsulated transfer syntax, which it takes for
     native whereas §A.4 makes it OB;
-  - our V0208 on the Pixel Data of the compressed icons that GE writes into (0009,1110): it
-    prints nothing for these two files, cause unknown, though on made-up files it reports that
-    VR in the items of private sequences, with and without GE-like context.
+  - V0208 inside private sequences, at any depth, which we do not report on purpose (PS3.5
+    §7.8.2: the standard elements there use the VRs PS3.6 defines, and their semantics and the
+    definition of their attribute values are implementation dependent, so nothing selects a VR).
+    On made-up files it reports the VR of Pixel Data there; for the two GE files with a
+    compressed icon in (0009,1110) it prints nothing.
 - **dciodvfy's own rules:** a PN without `^` as a "Retired Person Name form" (the PN row of
   PS3.5 Table 6.2-1: "Trailing null components and their delimiters may be omitted"; PS3.5 has no
   retired form); a UID "0" (PS3.5 §9.1 allows a

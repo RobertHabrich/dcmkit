@@ -2981,7 +2981,7 @@ path = "GE_CT_With_Private_compressed-icon.dcm"
 sha256 = "35f21ac56b6f7544fa3d179ff848db7ad22c5624e6a219948b2ecb7d33c717cc"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0201", "V0208"], pixels = { error = "Truncated", why = "The icon in the private sequence (0009,1110) is a JPEG stream of 6970 bytes in a file of a native transfer syntax, not the 32768 bytes its attributes describe; the image itself has its frame" } }
+expect = { parse = "ok", dump = "parity", roundtrip = "exact", validate = ["V0201"], pixels = { error = "Truncated", why = "The icon in the private sequence (0009,1110) is a JPEG stream of 6970 bytes in a file of a native transfer syntax, not the 32768 bytes its attributes describe; the image itself has its frame" } }
 
 [[file]]
 id = "gdcm/GE_DLX-8-MONO2-Multiframe-Jpeg_Lossless.dcm"
@@ -3551,7 +3551,7 @@ path = "MR_GE_with_Private_Compressed_Icon_0009_1110.dcm"
 sha256 = "22d830eb6f11d88351942c1c148bfbdf0259355439c89d24e1b59cb057d9c5a9"
 class = "good"
 transfer_syntax = "ExplicitVRBigEndian"
-expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Its File Meta Information Version (0002,0001) is 00H 00H, where the writer writes 00H 01H (PS3.10 Table 7.1-1)." }, validate = ["V0005", "V0201", "V0208", "V0402"], pixels = { error = "Truncated", why = "The icon in the private sequence (0009,1110) is a JPEG stream of 10430 bytes in a file of a native transfer syntax, not the 32768 bytes its attributes describe; the image itself has its frame" } }
+expect = { parse = "ok", dump = "parity", roundtrip = { skip = "Its File Meta Information Version (0002,0001) is 00H 00H, where the writer writes 00H 01H (PS3.10 Table 7.1-1)." }, validate = ["V0005", "V0201", "V0402"], pixels = { error = "Truncated", why = "The icon in the private sequence (0009,1110) is a JPEG stream of 10430 bytes in a file of a native transfer syntax, not the 32768 bytes its attributes describe; the image itself has its frame" } }
 
 [[file]]
 id = "gdcm/MR_Philips-Intera_BreaksNOSHADOW.dcm"

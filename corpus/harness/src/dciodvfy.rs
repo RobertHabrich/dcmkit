@@ -31,6 +31,11 @@
 //!   OB where Waveform Bits Allocated is above 8, not for OW where it is 8; and none of the VRs
 //!   that Pixel Representation selects (Pixel Padding Value, Range Limit, the LUT Descriptor and
 //!   the others the rule lists), which it takes as "US or SS" either way.
+//!   We differ on purpose inside private sequences: no V0208 there, at any depth, where it reports
+//!   the VR of Pixel Data (PS3.5 §7.8.2: the standard elements of a private sequence use the VRs
+//!   PS3.6 defines, and their semantics and the definition of their attribute values are
+//!   implementation dependent, so nothing selects a VR). No corpus file shows it: it prints nothing
+//!   for the two GE files with a compressed icon in (0009,1110).
 //! - V0210: compared on Pixel Data only; it prints nothing of Float Pixel Data and Double Float
 //!   Pixel Data in an encapsulated transfer syntax.
 //! - V0204 (information, and dciodvfy has no message for a known tag encoded as UN), V0206 and
@@ -701,7 +706,7 @@ pub const DCIODVFY_CRASHED: Exemption = Exemption {
 };
 
 /// The exemptions, in the order they are tried.
-pub const EXEMPTIONS: [&Exemption; 35] = [
+pub const EXEMPTIONS: [&Exemption; 34] = [
     &DCIODVFY_CRASHED,
     // Not seen by dciodvfy.
     &Exemption {
@@ -1088,31 +1093,6 @@ pub const EXEMPTIONS: [&Exemption; 35] = [
             disagreement.kind == Kind::PixelDataVr
                 && context.encapsulated()
                 && context.reports(Rule::PixelDataNotEncapsulated, disagreement.path)
-        },
-    },
-    &Exemption {
-        name: "Pixel Data VR in a private sequence",
-        issue: None,
-        reason: "our V0208 on the Pixel Data of an icon in a private sequence, the compressed icons \
-                 that GE writes into (0009,1110): OB with 16 Bits Allocated where PS3.5 §A.2 \
-                 gives OW. dciodvfy prints nothing for these two files, cause unknown. On made-up \
-                 files it reports that VR for the same shape: OB at 16 bits in an item of a \
-                 private sequence, with and without GE-like context (creator GEIIS, nested \
-                 private groups, Pixel Representation 1, a wrong group length, big endian)",
-        excuses: Excuses::Ours,
-        test: |context, disagreement| {
-            disagreement.kind == Kind::PixelDataVr
-                && disagreement.path.len() > 1
-                && disagreement
-                    .path
-                    .first()
-                    .is_some_and(|(tag, _)| is_private_element(*tag))
-                && disagreement.ours.is_some_and(|finding| {
-                    finding.rule == Rule::VrNotSelected
-                        && finding
-                            .element_in(context.file)
-                            .is_some_and(|element| element.vr == Vr::Ob)
-                })
         },
     },
     // Gaps of ours, each tracked.
@@ -1979,48 +1959,6 @@ mod tests {
         );
         // Native: we report the VR (V0208) too, an agreement; nothing is left to excuse.
         assert!(excused(uids::EXPLICIT_VR_LITTLE_ENDIAN).is_empty());
-    }
-
-    #[test]
-    fn pixel_data_vr_is_excused_in_a_private_sequence_and_not_at_the_top_level() {
-        // Covers: REQ-VAL-0004
-        let ours = |file: &DicomFile<'_>| -> Vec<(String, Option<&'static str>)> {
-            both(file, "")
-                .into_iter()
-                .filter(|(what, _)| what.contains("Pixel Data VR"))
-                .collect()
-        };
-        // At the top level of a native file: V0208, which no exemption excuses.
-        let top = in_syntax(uids::EXPLICIT_VR_LITTLE_ENDIAN, dataset(sixteen_bit_ob()));
-        let found = ours(&top);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].1, None, "{found:?}");
-        // In an item of a private sequence: excused.
-        let icon = in_syntax(
-            uids::EXPLICIT_VR_LITTLE_ENDIAN,
-            dataset(vec![
-                DataElement::bytes(Tag::new(0x0009, 0x0010), Vr::Lo, b"GEIIS ".to_vec()),
-                DataElement::sequence(Tag::new(0x0009, 0x1110), vec![dataset(sixteen_bit_ob())]),
-            ]),
-        );
-        let found = ours(&icon);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(
-            found[0].1,
-            Some("Pixel Data VR in a private sequence"),
-            "{found:?}"
-        );
-        // In an item of the Icon Image Sequence, a standard one: not excused.
-        let standard = in_syntax(
-            uids::EXPLICIT_VR_LITTLE_ENDIAN,
-            dataset(vec![DataElement::sequence(
-                tags::ICON_IMAGE_SEQUENCE,
-                vec![dataset(sixteen_bit_ob())],
-            )]),
-        );
-        let found = ours(&standard);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].1, None, "{found:?}");
     }
 
     #[test]
