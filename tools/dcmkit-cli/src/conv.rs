@@ -56,7 +56,20 @@
 //!   `NoPixelData`, `FloatingPoint`, `Overlay`), with the library's reason. Everything else
 //!   that fails is exit status 1: an unreadable file or damaged Pixel Data, a frame that is not
 //!   like the first, a limit passed (`--max` pixel data is the library's 2 GiB default), and
-//!   write errors. The file is read into memory and converted there.
+//!   write errors.
+//!
+//! # Memory
+//! A Part-10 input is read from the file (`dcmkit::parser::read_file_from`), and values longer than
+//! 1 MiB are left unread until the conversion needs them (`Transcoder::transcode_from`): the frames
+//! of the Pixel Data that is converted are read, decoded and encoded one at a time, so that the
+//! source is not in memory next to the result. What still is: the Pixel Data made for the result,
+//! within the library's limit of 2 GiB, and the finished file, which is built whole before it is
+//! written; and each other value longer than 1 MiB, Pixel Data that stays as it is (between
+//! uncompressed transfer syntaxes, or to the transfer syntax it is in) and a deflated data set, all
+//! read at once. A conversion whose result is larger than that limit, or than the memory of the
+//! machine, is not possible. Input that cannot seek, such as a pipe, is read whole first, and
+//! `--from json` reads its document whole. The input is closed before the output is written, so
+//! that a file can be converted onto itself.
 //!
 //! # From the DICOM JSON Model
 //! `dcmkit conv --from json [--ts <name|uid>] [--sequence-length …] [--deflate-level 0-9]
@@ -101,6 +114,7 @@
 //! written when reading or converting fails.
 
 use std::ffi::OsString;
+use std::io::{Read, Seek};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -425,17 +439,25 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, (u8, Str
 /// Why `dcmkit conv` fails: the exit status, 1 or 2, and the message.
 type Failure = (u8, String);
 
+/// Values of a Part-10 input longer than this are not read into memory when the file is read, but
+/// where the conversion needs them: the frames of the Pixel Data it converts, one at a time
+/// (`Transcoder::transcode_from`). Shorter ones, nearly every file, are read as they always were.
+const DEFER_VALUES_ABOVE: u32 = 1 << 20;
+
 /// Reads, converts and writes as `args` say; `Err` is the status and message for a failure.
 fn run(args: &Args) -> Result<(), Failure> {
     let input = args.input.to_string_lossy();
-    let bytes = std::fs::read(&args.input)
-        .map_err(|err| (1, format!("dcmkit conv: cannot read {input}: {err}")))?;
+    let cannot_read = |err: std::io::Error| (1, format!("dcmkit conv: cannot read {input}: {err}"));
     let converted = match args.from {
-        InputFormat::Dicom => convert_dicom(args, &bytes)?,
-        InputFormat::Json => convert_json(args, &bytes).map_err(|message| (1, message))?,
+        InputFormat::Dicom => convert_dicom_input(args)?,
+        InputFormat::Json => {
+            let bytes = std::fs::read(&args.input).map_err(cannot_read)?;
+            convert_json(args, &bytes).map_err(|message| (1, message))?
+        }
     };
 
-    // Only now, so that a failure above leaves no partial output behind.
+    // Only now, so that a failure above leaves no partial output behind, and the input, if the
+    // output is the same file, is closed.
     std::fs::write(&args.output, converted).map_err(|err| {
         (
             1,
@@ -445,6 +467,29 @@ fn run(args: &Args) -> Result<(), Failure> {
             ),
         )
     })
+}
+
+/// The Part-10 file `args.input` holds, converted as `args` say.
+///
+/// A regular file is read from the file: its larger values are left unread
+/// ([`DEFER_VALUES_ABOVE`]), and the frames of the Pixel Data that is converted are read one at a
+/// time, so that the file is not in memory whole next to the result. Anything else, such as a pipe,
+/// which cannot seek, is read into memory first, as every input once was. The file is closed when
+/// this returns.
+fn convert_dicom_input(args: &Args) -> Result<Vec<u8>, Failure> {
+    let input = args.input.to_string_lossy();
+    let cannot_read = |err: std::io::Error| (1, format!("dcmkit conv: cannot read {input}: {err}"));
+    let mut opened = std::fs::File::open(&args.input).map_err(cannot_read)?;
+    let regular = opened.metadata().is_ok_and(|metadata| metadata.is_file());
+    if regular {
+        convert_dicom(args, &mut std::io::BufReader::new(opened))
+    } else {
+        // The handle that was opened is read, not the path again: a pipe has one reader.
+        let mut bytes = Vec::new();
+        opened.read_to_end(&mut bytes).map_err(cannot_read)?;
+        drop(opened);
+        convert_dicom(args, &mut std::io::Cursor::new(bytes))
+    }
 }
 
 /// The status of a conversion that failed with `error`: 2 where the request cannot be met, since the
@@ -504,12 +549,14 @@ fn check_target(
     }
 }
 
-/// The Part-10 file `bytes`, the DICOM file `args.input` holds, converted as `args` say.
-fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
+/// The Part-10 file in `source`, the DICOM file `args.input` holds, converted as `args` say.
+fn convert_dicom<R: Read + Seek>(args: &Args, source: &mut R) -> Result<Vec<u8>, Failure> {
     let input = args.input.to_string_lossy();
 
-    let file = dcmkit::parser::read_file_with(bytes, ReadOptions::new().with_allow_raw(args.raw))
-        .map_err(|err| {
+    let read_options = ReadOptions::new()
+        .with_allow_raw(args.raw)
+        .with_defer_values_above(DEFER_VALUES_ABOVE);
+    let file = dcmkit::parser::read_file_from(source, read_options).map_err(|err| {
         (
             1,
             match err {
@@ -550,7 +597,7 @@ fn convert_dicom(args: &Args, bytes: &[u8]) -> Result<Vec<u8>, Failure> {
         );
     }
 
-    let transcoded = engine.transcode(&file, to).map_err(|err| {
+    let transcoded = engine.transcode_from(&file, to, source).map_err(|err| {
         (
             status_of(&err),
             format!("dcmkit conv: cannot convert {input}: {err}"),
@@ -802,13 +849,14 @@ pub(crate) fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, InputFormat, LossyUid, parse_args};
+    use super::{Args, InputFormat, LossyUid, convert_dicom, parse_args};
     use dcmkit::dictionary::uids;
     use dcmkit::encoding::{
         DeflateLevel, EncodeOptions, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA,
         ReadLengths, SequenceLength, TransferSyntax,
     };
     use std::ffi::OsString;
+    use std::io::{Cursor, Read, Seek, SeekFrom};
 
     fn parse(args: &[&str]) -> Result<Args, (u8, String)> {
         parse_args(args.iter().map(OsString::from))
@@ -1080,5 +1128,94 @@ mod tests {
         assert_eq!(parse(&["a", "b", "c"]).expect_err("three paths").0, 2);
         assert_eq!(parse(&["--tsx", "a", "b"]).expect_err("unknown").0, 2);
         assert_eq!(parse(&["--help"]).expect_err("help").0, 0);
+    }
+
+    /// A source that says it holds `claimed` bytes, as a file does when its size is asked, but
+    /// holds those of `inner` only: a file that was cut short while it is read.
+    struct Shrunk {
+        inner: Cursor<Vec<u8>>,
+        claimed: u64,
+    }
+
+    impl Read for Shrunk {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.inner.read(buf)
+        }
+    }
+
+    impl Seek for Shrunk {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            match to {
+                SeekFrom::End(offset) => {
+                    let end = self.claimed.checked_add_signed(offset).expect("in range");
+                    self.inner.seek(SeekFrom::Start(end))
+                }
+                other => self.inner.seek(other),
+            }
+        }
+    }
+
+    /// An explicit-VR file of two frames of 1024 by 1024 8-bit samples: the Pixel Data is longer
+    /// than `DEFER_VALUES_ABOVE`.
+    fn two_frames() -> Vec<u8> {
+        use dcmkit::core::Vr;
+        use dcmkit::dictionary::tags;
+        use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
+        use dcmkit::parser::{WriteOptions, write_file};
+
+        let mut set = Dataset::new();
+        set.set_str(tags::SOP_CLASS_UID, uids::SECONDARY_CAPTURE_IMAGE_STORAGE)
+            .expect("sets");
+        set.set_str(tags::SOP_INSTANCE_UID, "2.25.9300")
+            .expect("sets");
+        set.set_u16s(tags::SAMPLES_PER_PIXEL, &[1]).expect("sets");
+        set.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")
+            .expect("sets");
+        set.set_str(tags::NUMBER_OF_FRAMES, "2").expect("sets");
+        set.set_u16s(tags::ROWS, &[1024]).expect("sets");
+        set.set_u16s(tags::COLUMNS, &[1024]).expect("sets");
+        set.set_u16s(tags::BITS_ALLOCATED, &[8]).expect("sets");
+        set.set_u16s(tags::BITS_STORED, &[8]).expect("sets");
+        set.set_u16s(tags::HIGH_BIT, &[7]).expect("sets");
+        set.set_u16s(tags::PIXEL_REPRESENTATION, &[0])
+            .expect("sets");
+        let pixels: Vec<u8> = (0..2_u32 << 20)
+            .map(|index| u8::try_from(index % 251).expect("small"))
+            .collect();
+        set.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, pixels));
+        let file = DicomFile::new(FileMeta::default(), set);
+        write_file(
+            &file,
+            TransferSyntax::ExplicitVrLittleEndian,
+            WriteOptions::new(),
+        )
+        .expect("writes")
+        .bytes
+    }
+
+    #[test]
+    fn a_source_that_ends_early_is_an_error_not_a_file() {
+        // Covers: REQ-TOOL-0003
+        let bytes = two_frames();
+        for to in ["RLELossless", "ImplicitVRLittleEndian"] {
+            let args = parse(&["--ts", to, "in.dcm", "out.dcm"]).expect("parses");
+            // Whole, it converts.
+            let mut whole = Cursor::new(bytes.clone());
+            let converted = convert_dicom(&args, &mut whole).expect("converts");
+            assert!(!converted.is_empty(), "{to}");
+
+            // Cut inside the second frame after its size was taken.
+            let cut = bytes.len() - (700 << 10);
+            let mut shrunk = Shrunk {
+                inner: Cursor::new(bytes[..cut].to_vec()),
+                claimed: bytes.len() as u64,
+            };
+            let (status, message) = convert_dicom(&args, &mut shrunk).expect_err("fails");
+            assert_eq!(status, 1, "{to}: {message}");
+            assert!(
+                message.starts_with("dcmkit conv: cannot convert in.dcm: "),
+                "{to}: {message}"
+            );
+        }
     }
 }
