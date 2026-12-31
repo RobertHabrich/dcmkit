@@ -418,6 +418,18 @@ pub fn limit(
             Some("GDCM 3.2.6 aborts on RLE of 1-bit cells (gdcmRLECodec.cxx asserts 8, 16 or 32)")
         }
         Reader::Pydicom if one_bit => Some("pydicom cannot decode RLE with 1 bit allocated"),
+        // PS3.5 Table 8.2.4-1 has cells of 1 bit too. The manifest records that it refuses the corpus's own
+        // such images, which the library did not write (pydicom-data/liver_j2k.dcm and
+        // pydicom-data/liver_nonbyte_aligned_j2k.dcm). Only this text is the limit.
+        Reader::Gdcm
+            if uid == uids::JPEG2000_LOSSLESS
+                && refused("GetBitsAllocated() == PF.GetBitsStored()")
+                && description.bits_allocated() == 1 =>
+        {
+            Some(
+                "GDCM 3.2.6 fails on JPEG 2000 of 1-bit cells, by its check of Bits Allocated and Bits Stored",
+            )
+        }
         // T.87 §4.3.2 has precisions from 2 bits on, and the presets are stated in the codestream; of 6
         // and 7 bits it decodes such an image.
         Reader::Dcmtk
@@ -815,6 +827,18 @@ mod tests {
             limit(Reader::Gdcm, rle, &Found::Beyond(Stats::default()), &one),
             None
         );
+        // In JPEG 2000 they are one by what GDCM says of them, and by nothing else.
+        let said = "An invalid logic behavior occurredPF.GetBitsAllocated() == PF.GetBitsStored()";
+        let j2k = uids::JPEG2000_LOSSLESS;
+        let of = |uid, found: &Found, image| limit(Reader::Gdcm, uid, found, image);
+        assert!(of(j2k, &refused(said), &one).is_some());
+        assert_eq!(of(j2k, &refused("x"), &one), None);
+        assert_eq!(of(j2k, &refused(said), &odd), None, "cells of 8 bits");
+        assert_eq!(of(uids::JPEG2000, &refused(said), &one), None);
+        assert_eq!(of(uids::JPEG_LOSSLESS, &refused(said), &one), None);
+        assert_eq!(of(j2k, &Found::Layout(said.to_owned()), &one), None);
+        assert_eq!(of(j2k, &Found::Beyond(Stats::default()), &one), None);
+        assert_eq!(limit(Reader::Dcmtk, j2k, &refused(said), &one), None);
         // Fewer than 8 bits in a cell of 8 are a limit in any transfer syntax.
         for stored in [7, 8] {
             let mut set = dcmkit::object::Dataset::new();

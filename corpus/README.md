@@ -572,7 +572,9 @@ middle and the last are encoded. There is no tolerance, as nothing is lost:
   must be the same samples. They are compared as numbers (`FrameSamples`), not as bytes: of a signed sample of
   fewer bits than its cell, the bits above are not the sample (PS3.5 §8.1.1), and DCMTK leaves
   them as the codestream has them, where GDCM fills them with the sign. DCMTK has no decoder of JPEG
-  2000, so GDCM is the one peer there.
+  2000, so GDCM is the one peer there. It refuses the frames in cells of 1 bit, as it does the corpus's
+  own; a refusal that is a known limit of the peer ([below](#decoding-what-the-library-encodes)) does not
+  fail the run, and the line of the codec counts it with the reason.
 - **What it cannot hold** (signed color, floating point, and but for JPEG 2000 32-bit cells and 1 bit stored) is checked to be
   refused by the encoder, as a typed `CodecError::Unsupported`, instead of changed. Whether a frame
   can be held is decided in the harness from the standard.
@@ -894,7 +896,9 @@ REQ-CODEC-0006, ADR 0008 decision 6), `harness/src/transcode_peers.rs`, as part 
   output of the same 3 by 3 image gets too); an image of fewer than 8 bits stored in cells of 8, on which
   GDCM aborts in any transfer syntax, native too; JPEG-LS of 2 to 5 bits a sample, whose parameters
   DCMTK's `dcmdjpls` does not support, though T.87 §4.3.2 has precisions from 2 bits on (no image of the
-  public corpus has so few); and pydicom's refusal of a
+  public corpus has so few); JPEG 2000 of 1-bit cells, which GDCM refuses for its Bits Allocated and Bits
+  Stored, as it refuses two images of the corpus that the library did not write (any other refusal of such
+  an image fails the run); and pydicom's refusal of a
   Photometric Interpretation that is not a defined term.
 - **Outcome:** any other refusal of an image the library encoded, and any difference beyond the
   tolerance, fails the run. A run over the whole corpus fails if a pair that the table says decodes a
