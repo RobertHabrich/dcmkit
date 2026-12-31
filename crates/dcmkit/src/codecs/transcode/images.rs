@@ -8,13 +8,13 @@ use crate::codecs::{
     CodecError, CodecRegistry, Compression, DecodeLimits, ImageFrame, ImageFrameError, ImageFrames,
     ImageTranscodeError, NativeFrames, PhotometricInterpretation, PixelDescription, TranscodeIssue,
 };
-use crate::dictionary::tags;
+use crate::dictionary::{tags, uids};
 use crate::encoding::TransferSyntax;
 use crate::object::{DataElement, Dataset, PathStep, TagPath, Value};
 
 use super::attributes::{check_overlays, describe, path_to, set_native};
 use super::budget::{Budget, Excess, Fragments, NativeValue, native_value_len};
-use super::cells::{repeat_chrominance, uses_unused_bits};
+use super::cells::{repeat_chrominance, separate_planes, uses_unused_bits};
 use super::derivation::{check_method, is_marked, state_loss};
 use super::issues::Issues;
 use super::no_source;
@@ -245,18 +245,23 @@ impl<'c> Work<'c> {
         })
     }
 
-    /// Encodes every frame of `image`, that of `dataset`, for `to`.
+    /// Encodes every frame of `image`, that of `dataset`, for `to`. `ultrasound` says that it is an
+    /// ultrasound image of more than one sample per pixel.
     pub(super) fn encode<S: Read + Seek>(
         &mut self,
         image: &mut Image<'_, '_, S>,
         dataset: &Dataset<'_>,
         to: TransferSyntax,
+        ultrasound: bool,
     ) -> Result<Encoded, ImageTranscodeError> {
         let uid = to.uid();
         let keeps = self
             .codecs
             .encoder(uid)
             .is_some_and(|encoder| encoder.keeps_unused_bits());
+        // An ultrasound image of YBR_FULL is color by plane under RLE Lossless, which is the one case
+        // where PS3.3 Table C.8-23 asks for 1; the RLE segments are planes anyway (PS3.5 Annex G.2).
+        let planes = ultrasound && uid == uids::RLE_LOSSLESS;
         let mut fragments = Fragments::new(image.len());
         // Before anything is encoded.
         let checked = self.budget.check(fragments.least_len());
@@ -276,18 +281,36 @@ impl<'c> Work<'c> {
                 frame: index,
                 source,
             };
-            let mut encoded = self.codecs.encode(uid, frame.data(), frame.description());
+            let (data, description) = if planes
+                && let Some(planar) =
+                    separate_planes(frame.data(), frame.description()).map_err(failed)?
+            {
+                (Cow::Owned(planar.0), Cow::Owned(planar.1))
+            } else {
+                (
+                    Cow::Borrowed(frame.data()),
+                    Cow::Borrowed(frame.description()),
+                )
+            };
+            let mut encoded = self.codecs.encode(uid, &data, &description);
             let mut taken = count(frame.data().len());
             if let Err(CodecError::Unsupported(_)) = &encoded
                 && *frame.description().photometric_interpretation()
                     == PhotometricInterpretation::YbrFull422
-                && let Some((full, description)) =
+                && let Some(mut shared) =
                     repeat_chrominance(frame.data(), frame.description()).map_err(failed)?
-                && let Ok(other) = self.codecs.encode(uid, &full, &description)
             {
-                encoded = Ok(other);
-                taken = len(&full);
-                repeated = true;
+                if planes
+                    && let Some(planar) = separate_planes(&shared.0, &shared.1).map_err(failed)?
+                {
+                    shared = planar;
+                }
+                let (full, description) = shared;
+                if let Ok(other) = self.codecs.encode(uid, &full, &description) {
+                    encoded = Ok(other);
+                    taken = len(&full);
+                    repeated = true;
+                }
             }
             let encoded = encoded.map_err(failed)?;
             native_len = native_len.saturating_add(taken);

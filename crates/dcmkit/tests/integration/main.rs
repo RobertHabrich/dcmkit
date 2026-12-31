@@ -47,6 +47,7 @@ mod codecs {
     mod transcode_lossless;
     mod transcode_lossy;
     mod transcode_reported_loss;
+    mod transcode_ultrasound;
     mod transcoded_images;
 }
 
