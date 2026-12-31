@@ -82,11 +82,11 @@ mse = 0.0
 max_abs = 0
 mse = 0.0
 
-# T.800 leaves the rounding of the irreversible transformation to the decoder, but the library's is a port
-# of GDCM's, OpenJPEG, and rounds as it does (#695).
+# T.800 leaves the arithmetic of the irreversible transformation to the decoder, so a sample may be off by
+# 1 (#951).
 [decoded_tolerance.JPEG2000]
-max_abs = 0
-mse = 0.0
+max_abs = 1
+mse = 0.02
 
 
 # --- pydicom ---------------------------------------------------------------------------------
@@ -4597,6 +4597,15 @@ gdcm = { outcome = "differs", nature = "samples", max_abs = 32768, why = "Signed
 [decoded."gdcm/JPEG_LS_InvalidEscapeSequence_COM_padding.dcm"]
 dcmtk = { outcome = "refuses", why = "The coded data is padded with two bits of 1, where T.87 §A.1 has 0. dcmdjpls 3.7.0 finds data left over and refuses the image; with the two bits made 0, and nothing else changed, it has the samples the library has" }
 gdcm = { outcome = "refuses", why = "As DCMTK: GDCM 3.2.6 refuses the two padding bits of 1, and has the samples the library has once they are 0" }
+
+[decoded."pydicom/693_J2KI.dcm"]
+gdcm = { outcome = "exact", why = "The codestream is reversible" }
+
+[decoded."pydicom/SC_rgb_gdcm_KY.dcm"]
+gdcm = { outcome = "exact", why = "The codestream is reversible" }
+
+[decoded."gdcm/OsirixFake16BitsStoredFakeSpacing.dcm"]
+gdcm = { outcome = "exact", why = "The codestream is reversible" }
 
 [decoded."pydicom/JPEG2000-embedded-sequence-delimiter.dcm"]
 ours = { outcome = "refuses", why = "The SIZ segment of the codestream is overwritten (see its expect.pixels); GDCM 3.2.6 refuses it as well" }
