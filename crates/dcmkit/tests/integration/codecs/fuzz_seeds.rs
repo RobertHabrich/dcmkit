@@ -38,6 +38,7 @@ const EXTENDED: TransferSyntax = compressed(uids::JPEG_EXTENDED12_BIT);
 const LOSSLESS: TransferSyntax = compressed(uids::JPEG_LOSSLESS);
 const LOSSLESS_SV1: TransferSyntax = compressed(uids::JPEG_LOSSLESS_SV1);
 const LS_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_LOSSLESS);
+const J2K_LOSSLESS: TransferSyntax = compressed(uids::JPEG2000_LOSSLESS);
 const LS_NEAR_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_NEAR_LOSSLESS);
 const DEFLATED_FRAMES: TransferSyntax = compressed(uids::DEFLATED_IMAGE_FRAME_COMPRESSION);
 const UNCOMPRESSED: TransferSyntax =
@@ -422,6 +423,21 @@ pub(crate) fn transcode_seeds() -> Vec<Seed> {
             "native-of-5-bits-to-jpeg-ls-lossless",
             of(EXPLICIT, LS_LOSSLESS, GRAY5, 3, 0),
             native(GRAY5, 3),
+        ),
+        (
+            "native-signed-to-jpeg-2000-lossless",
+            of(implicit, J2K_LOSSLESS, SIGNED12, 2, ICON),
+            native(SIGNED12, 2),
+        ),
+        (
+            "native-by-plane-to-jpeg-2000-lossless",
+            of(EXPLICIT, J2K_LOSSLESS, RGB_BY_PLANE, 0, UNREAD),
+            native(RGB_BY_PLANE, 0),
+        ),
+        (
+            "native-bits-to-jpeg-2000-lossless",
+            of(EXPLICIT, J2K_LOSSLESS, BITS, 2, 0),
+            bits.clone(),
         ),
         (
             "native-to-jpeg-baseline",

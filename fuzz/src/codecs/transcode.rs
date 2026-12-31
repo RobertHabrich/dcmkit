@@ -44,6 +44,10 @@ const MAX_REPEATED: u8 = 8;
 
 const MAX_FRAME_LEN: usize = 1024 * 1024;
 
+/// That of a frame of single bits that is encoded as JPEG 2000, which takes 4 bytes for each of them: so it
+/// takes 8 MiB at most, and not 32.
+const MAX_BITS_LEN: usize = 256 * 1024;
+
 /// What each compressed frame that is made counts beside its bytes, by the documentation of
 /// [`Transcoder`].
 const FRAGMENT_OVERHEAD: usize = 72;
@@ -419,7 +423,12 @@ fn convert<'i>(
 }
 
 fn decode_limits(input: &Input<'_>) -> DecodeLimits {
-    let max_frame_len = limit(input.max_frame_len).min(MAX_FRAME_LEN);
+    let most = if input.image.allocated == 1 && input.to.uid() == uids::JPEG2000_LOSSLESS {
+        MAX_BITS_LEN
+    } else {
+        MAX_FRAME_LEN
+    };
+    let max_frame_len = limit(input.max_frame_len).min(most);
     DecodeLimits::new().with_max_frame_len(max_frame_len)
 }
 
@@ -455,7 +464,20 @@ fn same_frames(source: &Dataset<'_>, result: &Dataset<'_>, input: &Input<'_>, to
         assert_eq!(size(&before), size(&after), "frame {index}");
         assert_eq!(after.contradictions(), [], "frame {index}");
         if lossless {
-            assert_eq!(after.description(), result.description(), "frame {index}");
+            let (is, says) = (after.description(), result.description());
+            if *says.photometric_interpretation() == PhotometricInterpretation::YbrRct {
+                // How JPEG 2000 encodes RGB (PS3.5 §8.2.4), which decoding undoes.
+                assert_eq!(to.uid(), uids::JPEG2000_LOSSLESS, "frame {index}");
+                let interpretation = is.photometric_interpretation();
+                assert_eq!(
+                    *interpretation,
+                    PhotometricInterpretation::Rgb,
+                    "frame {index}"
+                );
+                assert_eq!(cells(is), cells(says), "frame {index}");
+            } else {
+                assert_eq!(is, says, "frame {index}");
+            }
             assert!(same_samples(&before, &after), "frame {index} is another");
         } else {
             let (is, says) = (after.description(), result.description());
