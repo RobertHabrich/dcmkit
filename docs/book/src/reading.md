@@ -661,7 +661,7 @@ and decode again.
 
 ### Images in JPEG 2000
 
-JPEG 2000 is decoded with the feature `jpeg2000`, by the crate `openjp2`, all in Rust:
+JPEG 2000 is decoded with the feature `jpeg2000`:
 
 ```sh
 cargo add dcmkit --features jpeg2000
@@ -711,17 +711,15 @@ if let Err(ImageFrameError::Codec { source, .. }) = frames.get(0) {
 - **A wrong number of tile-parts is not an error** if all of the data is there. `frame.contradictions()`
   tells.
 - **Memory** beside the frame is at most 8 times the limit on a frame
-  (`DecodeLimits::with_max_frame_len`) and 1 MiB, and three copies of the codestream; a codestream that
-  would take more is refused before anything is decoded.
-- **Time** is bounded as well: a small codestream can state so many packets, or such an order of them,
-  that looking for them takes far longer than decoding does. That shows in its headers, and is
-  `Jpeg2000Error::TooManySteps`. A large image cut into code blocks of fewer than 16 by 16 samples can
-  take as long, and is `Jpeg2000Error::TooManyBlocks`. No limit changes either, and an image cut as is
-  usual is below both.
-- **One image is decoded at a time** in a process, as `openjp2` has a lock. Threads that decode JPEG 2000
-  wait for each other.
-- **`openjp2` can panic on a damaged codestream.** The library catches that and returns an error, which
-  takes `panic = "unwind"`, the default. In a program built with `panic = "abort"` it ends the program.
+  (`DecodeLimits::with_max_frame_len`) and 1 MiB, what is kept of the headers included. A codestream that
+  would take more is refused where it comes to that. An image cut as is usual takes 4 bytes for each
+  sample.
+- **Time** is bounded as well: a small codestream can state such an order of its packets, or so many code
+  blocks and layers, that looking for them takes far longer than decoding does. That is
+  `Jpeg2000Error::TooManySteps`. A large image cut into code blocks of fewer than 16 by 16 samples is
+  `Jpeg2000Error::TooManyBlocks`. No limit changes either, and an image cut as is usual is below both.
+- **An image of 15 or 16 bits with a loss** can differ from what other decoders make of it by a few units,
+  as the standard leaves the precision of the arithmetic open.
 
 High-Throughput JPEG 2000 is not decoded, nor is a codestream with a region of interest, and nothing is
 encoded in JPEG 2000 yet.
