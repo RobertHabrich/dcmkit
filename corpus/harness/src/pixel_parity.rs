@@ -928,7 +928,8 @@ fn why(stderr: &[u8], status: &std::process::ExitStatus) -> String {
     if line.is_empty() {
         return format!("exits with {status}, and says nothing");
     }
-    line.chars().take(200).collect()
+    // The assertion with which GDCM aborts names a whole function before its condition.
+    line.chars().take(500).collect()
 }
 
 /// DCMTK's decoder of `tool`, over `path`, against `ours`.

@@ -3,8 +3,8 @@
 //!
 //! Every file that parses is transcoded with `dcmkit::codecs::Transcoder` to each transfer syntax that
 //! the library has an encoder for ([`TARGETS`]: Encapsulated Uncompressed, RLE Lossless, JPEG Lossless
-//! `.57` and `.70`, JPEG-LS Lossless, and JPEG Baseline), from whatever transfer syntax it is in, and the result to
-//! Explicit VR Little Endian, all frames of it. A file is compared as what it is in Explicit VR
+//! `.57` and `.70`, JPEG-LS Lossless, JPEG 2000 Lossless, and JPEG Baseline), from whatever transfer syntax
+//! it is in, and the result to Explicit VR Little Endian, all frames of it. A file is compared as what it is in Explicit VR
 //! Little Endian: an uncompressed one is taken there by the parser's transcoding, which is checked by
 //! itself (`transcode`).
 //!
@@ -29,7 +29,7 @@
 //!
 //! Where there is no result, the reason has to be the one expected of the file, which is worked out here:
 //! no Pixel Data, one run of bytes in place of fragments, a Media Storage Directory, a frame that cannot be had, or one that the target cannot
-//! hold by PS3.5 Tables 8.2.1-1, 8.2.1-2, 8.2.2-1 and 8.2.3-1 (or §8.2, Annex A.4.11). Each is counted.
+//! hold by PS3.5 Tables 8.2.1-1, 8.2.1-2, 8.2.2-1, 8.2.3-1 and 8.2.4-1 (or §8.2, Annex A.4.11). Each is counted.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -53,7 +53,7 @@ const NATIVE: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 /// but for the one it writes as it reads (`target`). A test asserts that the default registry has an
 /// encoder for no other, so that one added there fails until its row is here; the peers that decode it
 /// are in `pixel_parity::SYNTAXES` (`transcode_peers`).
-pub const TARGETS: [(&str, &str); 6] = [
+pub const TARGETS: [(&str, &str); 7] = [
     (
         "Encapsulated Uncompressed",
         uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
@@ -62,6 +62,7 @@ pub const TARGETS: [(&str, &str); 6] = [
     ("JPEG Lossless", uids::JPEG_LOSSLESS),
     ("JPEG Lossless SV1", uids::JPEG_LOSSLESS_SV1),
     ("JPEG-LS Lossless", uids::JPEGLS_LOSSLESS),
+    ("JPEG 2000 Lossless", uids::JPEG2000_LOSSLESS),
     ("JPEG Baseline", uids::JPEG_BASELINE8_BIT),
 ];
 
@@ -517,7 +518,7 @@ fn refusal(
 
 /// Whether the transfer syntax `uid` can hold a frame that is native as `description` says, by PS3.5
 /// Tables 8.2.1-1 (JPEG Baseline), 8.2.1-2 (JPEG Lossless, whose precision is 2 to 16 bits), 8.2.2-1
-/// (RLE) and 8.2.3-1 (JPEG-LS, which is as JPEG Lossless). `YBR_FULL_422` is `YBR_FULL` where it cannot be itself.
+/// (RLE), 8.2.3-1 (JPEG-LS, which is as JPEG Lossless) and 8.2.4-1 (JPEG 2000). `YBR_FULL_422` is `YBR_FULL` where it cannot be itself.
 fn holds(uid: &str, description: &PixelDescription) -> bool {
     use PhotometricInterpretation::{
         Monochrome1, Monochrome2, Other, PaletteColor, Rgb, YbrFull, YbrFull422,
@@ -545,6 +546,10 @@ fn holds(uid: &str, description: &PixelDescription) -> bool {
         ),
         // The samples are what counts, not their cells, which a codestream does not have.
         uids::JPEG_BASELINE8_BIT => stored == 8 && !signed && (gray || color),
+        uids::JPEG2000_LOSSLESS => {
+            *interpretation == YbrFull422 && !signed && bytes
+                || crate::encoded::permitted_in_jpeg_2000(description)
+        }
         _ => bytes && (2..=16).contains(&stored) && (gray || (!signed && (color || palette))),
     }
 }
@@ -689,22 +694,33 @@ impl Trip<'_> {
     fn described(&self, dataset: &Dataset<'_>, frames: &[Frame]) -> Result<(), String> {
         // JPEG Baseline has color with half the chrominance, as the encoder of every registry makes it
         // (PS3.5 Table 8.2.1-1), and the decoder gives it back in full.
-        let color = self.is_lossy() && self.image.frames[0].description.samples_per_pixel() == 3;
-        let halved = color.then_some(PhotometricInterpretation::YbrFull422);
-        declared_as(dataset, frames, halved)?;
+        let first = &self.image.frames[0].description;
+        let encoded_as = match (self.to, first.photometric_interpretation()) {
+            (uids::JPEG_BASELINE8_BIT, _) if first.samples_per_pixel() == 3 => {
+                Some(PhotometricInterpretation::YbrFull422)
+            }
+            // JPEG 2000 transforms the colors (PS3.5 §8.2.4), which the decoder undoes.
+            (uids::JPEG2000_LOSSLESS, PhotometricInterpretation::Rgb) => {
+                Some(PhotometricInterpretation::YbrRct)
+            }
+            _ => None,
+        };
+        declared_as(dataset, frames, encoded_as)?;
         for (index, (source, frame)) in self.image.frames.iter().zip(frames).enumerate() {
             let (before, now) = (&source.description, &frame.description);
             let interpretation = interpretation_in(self.to, before.photometric_interpretation());
             if key(before) != key(now) || *now.photometric_interpretation() != interpretation {
                 return Err(format!("frame {index} was {before:?} and is {now:?}"));
             }
-            // RLE and the encapsulated native frame have the cells as they are; one of JPEG or JPEG-LS only
-            // the samples, which are then the low bits of the smallest cell for them.
+            // RLE and the encapsulated native frame have the cells as they are; one of JPEG, JPEG-LS or JPEG
+            // 2000 only the samples, which are then the low bits of the smallest cell for them. The single
+            // bits that JPEG 2000 can have stay so.
             let stored = now.bits_stored();
             let cell = match self.to {
                 uids::RLE_LOSSLESS | uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN => {
                     (before.bits_allocated(), before.high_bit())
                 }
+                uids::JPEG2000_LOSSLESS if before.bits_allocated() == 1 => (1, 0),
                 _ => (if stored > 8 { 16 } else { 8 }, stored - 1),
             };
             let is_cell = (now.bits_allocated(), now.high_bit()) == cell;
