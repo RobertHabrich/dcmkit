@@ -223,6 +223,12 @@ already in the target transfer syntax keeps its frames, and a lossy image conver
 syntax is decoded exactly. A target without an encoder, or one that cannot hold the image, is exit
 status 2 with the reason and no file.
 
+A large file is not read into memory whole: the frames of its Pixel Data are read, converted and
+dropped one at a time, so converting a big multi-frame image to a compressed syntax needs about
+what the result takes, twice, not the file as well. The Pixel Data of the result, as the library
+limits it to 2 GiB, and the finished file are still in memory, as is Pixel Data that stays as it is
+(between uncompressed transfer syntaxes); input that cannot seek, such as a pipe, is read whole.
+
 `dcmkit conv --from json` writes a Part-10 file from a DICOM JSON Model document (PS3.18 Annex F)
 instead, the inverse of `dcmkit dump --format json`: a JSON object, or an array of exactly one.
 

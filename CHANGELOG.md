@@ -313,6 +313,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
   SC Multi-frame Image Module no longer has that clause (#384).
 
 ### Changed
+- **tools:** `dcmkit conv` reads a Part-10 file from the file, not whole into memory first, and
+  converts the frames of the Pixel Data one at a time (`Transcoder::transcode_from`): a large
+  multi-frame image that compresses well, such as a 300 MiB native one converted to RLE Lossless,
+  peaked at about 10 MiB where it took 315 MiB. The output, the warnings, the notes, the messages
+  and the exit statuses are the same. What is still in memory: the Pixel Data that the conversion
+  makes (limited to the library's 2 GiB, as before), the finished file, and, as one piece each,
+  the other values longer than 1 MiB, Pixel Data that stays as it is (a conversion between
+  uncompressed transfer syntaxes, or to the same compressed one) and a deflated data set. Input
+  that cannot seek, such as a pipe, is read whole first, as before (#930).
 - **parser:** `transcode` and `transcode_dataset` write a `US or SS` element from Implicit VR with the
   VR PS3.3 selects, where they went by Pixel Representation (0028,0103) alone. Three attributes can
   get another VR in the explicit VR file: Real World Value First and Last Value Mapped are SS with
