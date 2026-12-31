@@ -817,10 +817,11 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   than T.87 has below 8 bits, and one whose coded data is padded with bits of 1 instead of 0. For
   one of signed samples of 15 bits, GDCM fills the bit above with the sign as it changes the transfer
   syntax.
-- Of the 37 **JPEG 2000 Lossless Only** and 27 **JPEG 2000** files the library decodes 62, and 58 of them
-  are exact against GDCM (#695). DCMTK has no decoder of it that is free. The tolerance is 0 also for
-  `JPEG2000`, whose rounding T.800 leaves to the decoder, as GDCM uses OpenJPEG and the library a port of
-  it. For the same reason GDCM would share a fault of both. Two differ: an image whose codestream says
+- Of the 37 **JPEG 2000 Lossless Only** and 27 **JPEG 2000** files the library decodes 62. DCMTK has no
+  decoder of it that is free. GDCM's, OpenJPEG, has the same samples in 35 of them, all whose codestream
+  is reversible, and in the 23 irreversible ones samples that are at most 1 from the library's, as T.800
+  leaves the arithmetic to the decoder; the largest mean squared error is 0.016, and the tolerance of
+  `JPEG2000` 1 and 0.02 (#951). Two differ: an image whose codestream says
   that the samples are unsigned and the data set that they are signed, as which the library reads them,
   the 13 bits of each sample the same; and one with 8 bits a sample in the codestream and 16 allocated, of
   which GDCM returns cells of 8 bits, with the same values. Two of 1 bit a sample crash GDCM; the corpus

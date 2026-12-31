@@ -64,8 +64,8 @@ pub struct Syntax {
     /// other peer. Used by the comparison of what the library encodes (`transcode_peers`).
     pub pydicom: bool,
     /// Whether the peers are to have the samples of the library, all of them: the syntax is lossless, or
-    /// defines its loss so that all decoders have the same samples, as JPEG-LS does, or the peer computes
-    /// as the library does, as for JPEG 2000. Its tolerance is (0, 0) (`manifest` checks it).
+    /// defines its loss so that all decoders have the same samples, as JPEG-LS does. Its tolerance
+    /// is (0, 0) (`manifest` checks it).
     pub lossless: bool,
 }
 
@@ -185,9 +185,8 @@ pub const SYNTAXES: &[Syntax] = &[
     // PS3.5 Annex A.4.4. DCMTK has no decoder of JPEG 2000 that is free. pydicom's is a plugin, of GDCM
     // with what is installed.
     // T.800 Annex F and Annex E leave the arithmetic of the irreversible transformation and the
-    // reconstruction of quantized coefficients to the decoder. GDCM's is OpenJPEG, of which `openjp2`,
-    // the library's, is a port, so they round alike, and there is no tolerance (#695). GDCM is so no
-    // independent witness of what is the same in both.
+    // reconstruction of quantized coefficients to the decoder, so an irreversible image has a tolerance.
+    // GDCM's decoder is OpenJPEG.
     Syntax {
         uid: uids::JPEG2000_LOSSLESS,
         dcmtk: None,
@@ -200,7 +199,7 @@ pub const SYNTAXES: &[Syntax] = &[
         dcmtk: None,
         gdcm: true,
         pydicom: false,
-        lossless: true,
+        lossless: false,
     },
 ];
 
