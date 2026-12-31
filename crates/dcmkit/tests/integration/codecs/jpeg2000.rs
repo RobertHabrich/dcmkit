@@ -1025,11 +1025,6 @@ fn what_is_not_decoded_is_unsupported() {
     let high_throughput = Jpeg2000Error::HighThroughput { offset };
     let extension = Jpeg2000Error::Extension { offset };
     let packed = Jpeg2000Error::PackedHeaders { offset };
-    let own = cut.coding.of_component(0);
-    let late = Jpeg2000Error::LateDefault {
-        marker: 0x52,
-        offset: offset + u64::try_from(own.len()).unwrap(),
-    };
     for (stream, expected) in [
         (
             with(&stream, 43, &[2]),
@@ -1063,7 +1058,6 @@ fn what_is_not_decoded_is_unsupported() {
             packed.clone(),
         ),
         (with_segment(&stream, &segment(0x61, &[0; 8])), packed),
-        (with_segment(&stream, &own), late),
     ] {
         assert_eq!(unsupported(&set, &stream), expected);
     }

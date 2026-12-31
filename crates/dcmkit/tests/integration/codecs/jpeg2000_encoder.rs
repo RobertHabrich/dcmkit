@@ -221,6 +221,32 @@ pub(crate) fn order_changes(progressions: &[Progression]) -> Vec<u8> {
     segment
 }
 
+/// A color image whose segments COD and QCD come after those for one component, COC and QCC.
+fn late_defaults() -> Vec<u8> {
+    let stream = Encoder {
+        levels: 1,
+        ..Encoder::new(6, 4, 8, planes(3, 6, 4, 8))
+    }
+    .encode();
+    let find = |marker| {
+        (stream.windows(2))
+            .position(|two| two == [0xFF, marker])
+            .unwrap()
+    };
+    let (style, steps) = (
+        &stream[find(0x52) + 9..][..5],
+        &stream[find(0x5C) + 4..][..5],
+    );
+    let own = [
+        &[0xFF, 0x53, 0, 9, 1, 0],
+        style,
+        &[0xFF, 0x5D, 0, 8, 1],
+        steps,
+    ];
+    let (before, after) = stream.split_at(find(0x52));
+    [before, &own.concat(), after].concat()
+}
+
 /// A color image in tiles, whose packets are in an order that each tile states of itself and that the
 /// main header states otherwise. One component has parameters of its own, and one a region of
 /// interest that is shifted by nothing, which is none.
@@ -318,6 +344,7 @@ pub(crate) fn seeds() -> Vec<(&'static str, bool, Vec<u8>)> {
             }
             .encode()
         }),
+        ("color-late-defaults", false, late_defaults()),
         ("color-irreversible-transformed", true, {
             Encoder {
                 transformed: true,
