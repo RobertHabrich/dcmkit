@@ -570,3 +570,55 @@ fn an_attribute_a_stopped_parse_may_have_left_unread_selects_nothing() {
     top.insert(DataElement::sequence(tags::ICON_IMAGE_SEQUENCE, vec![icon]));
     assert!(selected_stopped(&top, tags::BITS_ALLOCATED).is_empty());
 }
+
+/// A private sequence (0009,1110) of one item holding `elements`.
+fn private_sequence(elements: Vec<DataElement<'static>>) -> DataElement<'static> {
+    DataElement::sequence(Tag::new(0x0009, 0x1110), vec![dataset(elements)])
+}
+
+#[test]
+fn nothing_selects_a_vr_inside_a_private_sequence() {
+    // Covers: REQ-VAL-0004
+    // PS3.5 §7.8.2: the standard elements of a private sequence use the VRs PS3.6 defines, and
+    // their semantics and the definition of their attribute values are implementation dependent.
+    // The icon of a vendor: Pixel Data OB with Bits Allocated 16, which selects OW elsewhere.
+    let icon = [
+        element(tags::PIXEL_DATA, Vr::Ob, &[0; 8]),
+        element(tags::BITS_ALLOCATED, Vr::Us, &us(16)),
+        element(tags::PIXEL_PADDING_VALUE, Vr::Us, &us(0)),
+        element(tags::PIXEL_REPRESENTATION, Vr::Us, &us(1)),
+    ];
+    assert!(selected(&dataset(vec![private_sequence(icon.to_vec())])).is_empty());
+    // The same at the top level is checked: Pixel Data and Pixel Padding Value.
+    assert_eq!(selected(&dataset(icon.to_vec())).len(), 2);
+    // A standard sequence at the top level is still checked.
+    let standard = DataElement::sequence(tags::ICON_IMAGE_SEQUENCE, vec![native(Vr::Ob, Some(16))]);
+    assert_eq!(
+        paths(&selected(&dataset(vec![standard]))),
+        ["(0088,0200)[0].(7FE0,0010)"]
+    );
+    // A standard sequence nested in a private one is not, at any depth.
+    let nested = DataElement::sequence(tags::ICON_IMAGE_SEQUENCE, vec![native(Vr::Ob, Some(16))]);
+    let deeper = DataElement::sequence(
+        tags::REFERENCED_IMAGE_SEQUENCE,
+        vec![dataset(vec![nested.clone()])],
+    );
+    assert!(selected(&dataset(vec![private_sequence(vec![nested])])).is_empty());
+    assert!(selected(&dataset(vec![private_sequence(vec![deeper])])).is_empty());
+}
+
+#[test]
+fn a_vr_that_is_none_of_the_dictionary_s_is_still_reported_in_a_private_sequence() {
+    // Covers: REQ-VAL-0004
+    let found = validate_with(
+        &dataset(vec![private_sequence(vec![element(
+            tags::PIXEL_DATA,
+            Vr::Lo,
+            b"ab",
+        )])]),
+        &ValidateOptions::new().with_transfer_syntax(TransferSyntax::ExplicitVrLittleEndian),
+    )
+    .findings;
+    assert!(found.iter().any(|finding| finding.rule == Rule::VrMismatch
+        && finding.path.to_string() == "(0009,1110)[0].(7FE0,0010)"));
+}
