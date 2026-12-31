@@ -43,9 +43,7 @@ machine with the events all that stands for, as the driver of an association doe
   context.
 
 The targets of the codecs apply the checks in [`src/codecs/`](src/codecs/mod.rs), each to what the
-documentation promises. Nothing panics, every error is a typed one, and none is one that stands for a
-panic: the decoder of JPEG 2000 catches those of `openjp2` and gives an error, which libFuzzer's hook and
-`show` in `src/codecs/mod.rs` make a finding all the same. And:
+documentation promises. Nothing panics, and every error is a typed one that says something. And:
 
 - `codec`, of a frame that decodes: it is within the limit, and refused with a limit of one byte less;
   it is as long as its description says; its samples can be read; and a decoder told to fill what is

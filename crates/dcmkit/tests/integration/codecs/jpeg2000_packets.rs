@@ -37,7 +37,7 @@ const fn all(order: u8) -> Progression {
 }
 
 /// Where the main header and a tile both have progressions, those of the tile are its order, and those of
-/// the main header no part of it.
+/// the main header no part of it (T.800 §A.6.6; case 3 of ADR 0013).
 // Covers: REQ-CODEC-0004
 #[test]
 fn the_progressions_of_a_tile_replace_those_of_the_main_header() {
@@ -214,22 +214,30 @@ fn a_progression_that_cannot_be_is_an_error_with_its_place() {
     ] {
         assert_eq!(malformed(&set, &with_segment(&stream, &segment)), expected);
     }
+}
 
-    // What `openjp2` cannot read.
-    let not_read = Jpeg2000Error::Progressions { tile: 0 };
-    let many = with_segment(&stream, &order_changes(&[(0, 0, 1, 1, 1, 0); 32]));
-    assert_eq!(unsupported(&set, &many), not_read);
-    let components = Cut {
-        components: 256,
-        data_len: 256,
-        ..Cut::new(2, 2)
-    };
-    let set_256 = image(256, (2, 2), 8, 8);
-    let stream_256 = with_segment(&components.codestream(), &changes((0, 0, 1, 1, 0, 0)));
-    assert_eq!(unsupported(&set_256, &stream_256), not_read);
+/// There is no limit to the number of progressions but that of the segment, and 0 is 256 as the end of
+/// the components, where one byte has it (T.800 §A.6.6).
+// Covers: REQ-CODEC-0004
+#[test]
+fn any_number_of_progressions_and_components_is_read() {
+    let changes = |number| order_changes(&vec![(0, 0, 1, 1, 0, 0); number]);
+    let mut cases = vec![(1, 33), (256, 1)];
+    // Miri takes minutes for so many.
     if !cfg!(miri) {
-        let most = with_segment(&stream, &order_changes(&[(0, 0, 1, 1, 1, 0); 31]));
-        decode(LOSSLESS, &set, &most).unwrap();
+        cases.extend([(1, 31), (1, 32), (1, 9000), (256, 33)]);
+    }
+    for (components, progressions) in cases {
+        let cut = Cut {
+            components,
+            data_len: components.into(),
+            more: vec![changes(progressions)],
+            ..Cut::new(2, 2)
+        };
+        let set = image(components, (2, 2), 8, 8);
+        let (data, _, found) = decode(LOSSLESS, &set, &cut.codestream()).unwrap();
+        assert_eq!(data, vec![128; 4 * usize::from(components)]);
+        assert_eq!(found, []);
     }
 }
 
@@ -288,47 +296,40 @@ proptest! {
     }
 }
 
-/// Codestreams of up to a few thousand bytes, and one with a byte for each packet, that would have
-/// `openjp2` look for packets for seconds to minutes.
+/// Codestreams of up to a few hundred kilobytes that ask for far more to be looked for than there is: the
+/// same precincts in every progression, progressions of none, code blocks in layers that have none of them,
+/// and resolution levels without a sample.
 // Covers: REQ-CODEC-0004
 #[test]
 fn a_codestream_that_takes_too_long_to_find_its_packets_is_refused() {
-    let own = |component: u8, precincts: &[u8]| {
-        let levels = u8::try_from(precincts.len() - 1).unwrap();
-        let style = [&[component, 1, levels, 4, 4, 0, 1], precincts].concat();
-        segment(0x53, &style)
-    };
-    // One component has the narrowest precincts and one the lowest: the grid has every pixel.
-    let (narrow, low) = (own(0, &[0xF0]), own(1, &[0x0F]));
-    let two = |progressions: usize, order| Cut {
-        components: 2,
-        more: vec![
-            narrow.clone(),
-            low.clone(),
-            order_changes(&vec![(0, 0, 1, 255, 2, order); progressions]),
-        ],
-        data_len: 2 * 1024,
-        ..Cut::new(1024, 1024)
-    };
-    let levels = |order| {
-        let cut = Cut {
-            components: 3,
-            more: vec![narrow.clone(), low.clone(), own(2, &[0xFF; 33])],
-            data_len: 2 * 4096 + 33,
-            ..Cut::new(4096, 4096)
-        };
-        in_order(&cut, order)
-    };
+    // Which takes minutes there.
+    if cfg!(miri) {
+        return;
+    }
     let coding = Cut::new(1, 1).coding;
+    // The packets of the second component are in none of the progressions, so that there is always one to
+    // look for.
+    let progressions = |order| Cut {
+        components: 2,
+        coding: Coding {
+            precinct: Some(0),
+            ..coding
+        },
+        more: vec![order_changes(&[(0, 0, 1, 255, 1, order); 600])],
+        data_len: 2 * 64 * 64,
+        ..Cut::new(64, 64)
+    };
     let blocks = Cut {
         coding: Coding {
             block: 0,
             layers: 900,
             ..coding
         },
-        data_len: 900,
         ..Cut::new(1024, 1024)
     };
+    // Each packet has something, but no code block of any.
+    let data = tile_part(0, (0, 1), &[], &[0x80; 900]);
+    let blocks = [&blocks.main_header()[..], &data, &[0xFF, 0xD9]].concat();
     let tiles = Cut {
         tile: [2; 2],
         components: 4,
@@ -336,31 +337,81 @@ fn a_codestream_that_takes_too_long_to_find_its_packets_is_refused() {
             levels: 32,
             ..coding
         },
-        more: vec![order_changes(&[(0, 0, 1, 33, 4, 0); 31])],
         data_len: 4 * 33,
         ..Cut::new(400, 400)
     };
+    // Each tile of one sample goes through the progressions of the main header, of which only the last has
+    // a packet: the others are of resolution levels there are not.
+    let mut entries = vec![(9, 0, 1, 10, 1, 0); 9360];
+    entries.push((0, 0, 1, 1, 1, 0));
+    let nothing = Cut {
+        tile: [1; 2],
+        more: vec![order_changes(&entries)],
+        ..Cut::new(255, 257)
+    };
     let mut cases = vec![
-        ("31 progressions, RPCL", 2, 1024, two(31, 2).codestream()),
-        ("31 progressions, PCRL", 2, 1024, two(31, 3).codestream()),
-        ("31 progressions, CPRL", 2, 1024, two(31, 4).codestream()),
-        ("no progressions, RPCL", 3, 4096, levels(2)),
-        ("no progressions, PCRL", 3, 4096, levels(3)),
-        ("code blocks in many layers", 1, 1024, blocks.codestream()),
+        ("code blocks in many layers", 1, [1024, 1024], blocks),
+        (
+            "progressions of nothing",
+            1,
+            [255, 257],
+            nothing.codestream(),
+        ),
     ];
-    // Miri takes minutes for so many tiles.
-    if !cfg!(miri) {
-        let tiles = tiles.codestream();
-        cases.push(("resolution levels in many tiles", 4, 400, tiles));
+    for order in 0..5 {
+        cases.push((
+            "many progressions",
+            2,
+            [64, 64],
+            progressions(order).codestream(),
+        ));
     }
-    for (name, components, side, stream) in cases {
-        let error = unsupported(&image(components, (side, side), 8, 8), &stream);
+    cases.push(("levels in many tiles", 4, [400, 400], tiles.codestream()));
+    for (name, components, [columns, rows], stream) in cases {
+        let error = unsupported(&image(components, (rows, columns), 8, 8), &stream);
         let Jpeg2000Error::TooManySteps { steps, limit } = error else {
             panic!("{name}: {error:?}");
         };
-        let samples = u64::from(components) * u64::from(side).pow(2);
+        let samples = [components, columns, rows]
+            .map(u64::from)
+            .iter()
+            .product::<u64>();
         assert_eq!(limit, 16 * samples + 1024 * 1024, "{name}");
         assert!(steps > limit, "{name}");
+    }
+}
+
+/// Neither precincts whose sizes have nothing to do with each other nor many progressions take long by
+/// themselves: only the packets that there are count.
+// Covers: REQ-CODEC-0004
+#[test]
+fn precincts_of_any_shape_are_found_in_every_order() {
+    if cfg!(miri) {
+        return;
+    }
+    let own = |component: u8, precincts: &[u8]| {
+        let levels = u8::try_from(precincts.len() - 1).unwrap();
+        let style = [&[component, 1, levels, 4, 4, 0, 1], precincts].concat();
+        segment(0x53, &style)
+    };
+    // One component has the narrowest precincts, one the lowest, and one the most levels.
+    let cut = Cut {
+        components: 3,
+        more: vec![own(0, &[0xF0]), own(1, &[0x0F]), own(2, &[0xFF; 33])],
+        data_len: 2 * 1024 + 33,
+        ..Cut::new(1024, 1024)
+    };
+    let set = image(3, (1024, 1024), 8, 8);
+    for order in 0..5 {
+        let mut divided = cut.clone();
+        divided
+            .more
+            .push(order_changes(&[(0, 0, 1, 255, 3, order); 31]));
+        for stream in [in_order(&cut, order), divided.codestream()] {
+            let (data, _, found) = decode(LOSSLESS, &set, &stream).unwrap();
+            assert!(data.iter().all(|sample| *sample == 128), "order {order}");
+            assert_eq!(found, [], "order {order}");
+        }
     }
 }
 
@@ -514,8 +565,8 @@ fn a_region_of_interest_is_unsupported() {
     }
 }
 
-/// `openjp2` can take a time for each code block that a few bytes of data ask for. So an image of many
-/// samples cannot be cut into the smallest ones, and a small one can.
+/// A few bytes of data can ask for many coding passes over a code block. So an image of
+/// many samples cannot be cut into the smallest ones, and a small one can.
 // Covers: REQ-CODEC-0004
 #[test]
 fn an_image_of_too_many_code_blocks_is_refused() {

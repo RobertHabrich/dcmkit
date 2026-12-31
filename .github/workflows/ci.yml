@@ -21,8 +21,6 @@
 #     feature only adds items, so the suite does not run once per feature: without any, the
 #     tests of `net` run, whose protocol must work without tokio (#587), those of `codecs`, of
 #     which `jpeg2000` adds one (#695), and the doc tests.
-#   - `check` also builds `openjp2` for wasm32-unknown-unknown: every codec has to build there
-#     (ADR 0008). Not `dcmkit` yet, whose `getrandom` needs a backend for it (#837).
 #   - `test` runs the test suite once, on Linux, instrumented by cargo-llvm-cov under nextest, then
 #     the doc tests, which nextest does not run. From that run it produces an lcov artifact (wire
 #     up Codecov later if desired) and fails below a line-coverage floor, ratcheted up by hand as
@@ -85,7 +83,8 @@ jobs:
         run: .github/scripts/check-workflows.sh
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
-      # A use of tokio, jiff or openjp2, or of what needs one of them, outside its feature fails here.
+      # A use of tokio or jiff, or of what needs one of them, or of the decoder of JPEG 2000, outside
+      # its feature fails here.
       - name: Clippy, dcmkit without features and with each alone
         run: |
           cargo clippy -p dcmkit --all-targets -- -D warnings
@@ -116,12 +115,6 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/packages-${{ github.run_id }}-${{ github.run_attempt }}
         run: cargo publish --workspace --dry-run --locked
-      # Not a step of the gate, which would need the target installed. The other codecs are Rust
-      # of this library; what builds them there is the build of `dcmkit` (#837).
-      - name: openjp2 builds for wasm32-unknown-unknown
-        run: |
-          rustup target add wasm32-unknown-unknown
-          cargo build -p openjp2 --target wasm32-unknown-unknown --locked
       # Before the API docs below, as in the gate.
       - name: API docs, dcmkit without features
         env:

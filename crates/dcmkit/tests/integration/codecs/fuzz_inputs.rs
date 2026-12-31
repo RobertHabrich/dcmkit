@@ -52,18 +52,24 @@ fn regressions(target: &str) -> Vec<Seed> {
     files
 }
 
-/// Whether the seeds of JPEG 2000, whose names start with `jpeg2000-`, can be made: with the feature,
-/// and not under Miri, which takes minutes for `openjp2`.
-const JPEG_2000: bool = cfg!(all(feature = "jpeg2000", not(miri)));
+/// Whether the seeds of JPEG 2000, whose names start with `jpeg2000-`, can be decoded.
+const JPEG_2000: bool = cfg!(feature = "jpeg2000");
 
-/// Checks that the files in `dir` are `seeds`, and gives them. Those of JPEG 2000 are left out where they
-/// cannot be made.
+/// Checks that the files in `dir` are `seeds`, and gives them. Those of JPEG 2000 are left out without its
+/// decoder, and given as they are under Miri, which takes minutes to make them with `openjp2`.
 fn committed(dir: &str, mut seeds: Vec<Seed>) -> Vec<Seed> {
     seeds.sort();
     let names =
         |seeds: &[Seed]| -> Vec<String> { seeds.iter().map(|(name, _)| name.clone()).collect() };
     let mut files = files(dir);
     files.retain(|(name, _)| JPEG_2000 || !name.starts_with("jpeg2000-"));
+    if cfg!(miri) {
+        let not_made = files
+            .iter()
+            .filter(|(name, _)| name.starts_with("jpeg2000-"));
+        seeds.extend(not_made.cloned());
+        seeds.sort();
+    }
     assert_eq!(names(&files), names(&seeds), "run `cargo xtask fuzz-seeds`");
     for ((name, file), (_, seed)) in files.iter().zip(&seeds) {
         assert!(file == seed, "{name}: run `cargo xtask fuzz-seeds`");

@@ -103,15 +103,6 @@ pub enum Jpeg2000Error {
         len: u64,
     },
 
-    /// The coded data cannot be decoded, in the words of `openjp2`, which decodes it. If that panicked,
-    /// the text starts with `internal decoder panic`. In
-    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
-    #[error("the coded data cannot be decoded: {message}")]
-    Undecodable {
-        /// What is wrong.
-        message: String,
-    },
-
     /// The coded data are not as an encoder can have made them: a packet header states what cannot be, or a
     /// code block has a wrong segmentation symbol, by which some encoders make damage show (T.800 §D.5).
     /// So the samples would be wrong. In
@@ -203,28 +194,6 @@ pub enum Jpeg2000Error {
         components: u16,
     },
 
-    /// A tile has more packets than are counted to see that none is missing, 1048576: in
-    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
-    #[error("the tile {tile} has {packets} packets, over 1048576")]
-    TooManyPackets {
-        /// The tile, counted from 0.
-        tile: u32,
-        /// Its packets.
-        packets: u64,
-    },
-
-    /// The order of the packets of a tile changes more than 31 times, or up to the last of 256
-    /// components, which `openjp2` cannot read: in
-    /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
-    #[error(
-        "the changes of the progression order (POC) in the tile {tile} are more than 31 or up to the \
-         last of 256 components, which is not supported"
-    )]
-    Progressions {
-        /// The tile, counted from 0.
-        tile: u32,
-    },
-
     /// The codestream has a region of interest, whose coefficients are shifted above all others (T.800
     /// Annex H): in [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
     #[error(
@@ -238,8 +207,8 @@ pub enum Jpeg2000Error {
         offset: u64,
     },
 
-    /// By the headers, finding the packets and the code blocks in them would take far longer than
-    /// decoding an image of this size does: in
+    /// Finding the packets and the code blocks in them, by how the headers cut the image, takes far
+    /// longer than decoding an image of this size does: in
     /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
     ///
     /// No image cut as is usual is near that.
@@ -307,8 +276,6 @@ impl From<Jpeg2000Error> for CodecError {
             | Jpeg2000Error::Precision { .. }
             | Jpeg2000Error::DifferingComponents { .. }
             | Jpeg2000Error::ColorTransform { .. }
-            | Jpeg2000Error::TooManyPackets { .. }
-            | Jpeg2000Error::Progressions { .. }
             | Jpeg2000Error::Region { .. }
             | Jpeg2000Error::TooManySteps { .. }
             | Jpeg2000Error::TooManyBlocks { .. }

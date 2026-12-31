@@ -161,19 +161,18 @@ Each release names the edition of the DICOM standard its tables are generated fr
   ends too early, register `JpegLsDecoder::new().with_missing_filled(true)` (#693).
 - **codecs:** JPEG 2000 Lossless Only (1.2.840.10008.1.2.4.90) and JPEG 2000 (1.2.840.10008.1.2.4.91)
   are decoded, by `Jpeg2000Decoder`, which every `CodecRegistry` has with the new Cargo feature
-  `jpeg2000`. It is off by default, as it brings the crate `openjp2` (BSD-2-Clause, all Rust, with five
-  more crates); `dcmkit-cli` has it on. Without it, the `CodecError::NoDecoder` of these two names the
-  feature. Samples of 1 to 16 bits are decoded, signed or not, gray or color, and color that the
-  codestream transformed comes as `RGB`. A codestream that is cut short is an error, never an image with
-  a part made up. Its headers are read before `openjp2` runs, and one that would take more memory than 8
-  times `DecodeLimits::max_frame_len` and 1 MiB is refused, and so is one in which there is far more to
-  look for than to decode (`Jpeg2000Error::TooManySteps`) or that cuts a large image into very small code
-  blocks (`Jpeg2000Error::TooManyBlocks`). Samples are signed if the codestream or Pixel
-  Representation says so. That, an irreversible codestream in the lossless transfer syntax, a JP2 file
+  `jpeg2000`. It is off by default; `dcmkit-cli` has it on. Without it, the `CodecError::NoDecoder` of
+  these two names the feature. Samples of 1 to 16 bits are decoded, signed or not, gray or color, and
+  color that the codestream transformed comes as `RGB`. A codestream that is cut short is an error, never
+  an image with a part made up, and so is one whose data show that they are damaged. One that would take
+  more memory than 8 times `DecodeLimits::max_frame_len` and 1 MiB is refused, and so is one in which
+  there is far more to look for than to decode (`Jpeg2000Error::TooManySteps`) or that cuts a large image
+  into very small code blocks (`Jpeg2000Error::TooManyBlocks`). Samples are signed if the codestream or
+  Pixel Representation says so. That, an irreversible codestream in the lossless transfer syntax, a JP2 file
   around it, a wrong number of tile-parts and other departures are reported as a `Contradiction`. Errors
   carry a `Jpeg2000Error`.
   High-Throughput JPEG 2000, codestreams with packed packet headers (PPM, PPT), subsampled components,
-  components that differ and regions of interest are not decoded (#695).
+  components that differ and regions of interest are not decoded (#695, #951).
 - **tools:** `dcmkit conv` and `render` decode JPEG 2000 images, and so does `store` to send them in another
   transfer syntax (#695).
 - **codecs:** Deflated Image Frame Compression (1.2.840.10008.1.2.8.1), which 1-bit Segmentation
