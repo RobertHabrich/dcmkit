@@ -104,7 +104,7 @@ impl Findings {
         if !held.iter().any(|tag| dataset.get(*tag).is_some()) {
             return;
         }
-        let Ok(frames) = ImageFrames::of(dataset, syntax, codecs) else {
+        let Ok(frames) = ImageFrames::of_item(dataset, syntax, codecs) else {
             return;
         };
         let renderer = Renderer::of(dataset);

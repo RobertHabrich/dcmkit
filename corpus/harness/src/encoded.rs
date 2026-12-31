@@ -272,9 +272,10 @@ impl Findings {
         if let Value::Encapsulated(_) | Value::DeferredEncapsulated(_) = pixels.value {
             return;
         }
-        // What has no description or no frames is for `pixels`.
+        // What has no description or no frames is for `pixels`. The data set is an image at any depth,
+        // whose bytes are native as `NativeFrames` takes them, whatever the transfer syntax.
         let codecs = CodecRegistry::new();
-        let Ok(frames) = ImageFrames::of(dataset, syntax, &codecs) else {
+        let Ok(frames) = ImageFrames::of_item(dataset, syntax, &codecs) else {
             return;
         };
         let mut chosen = vec![0, frames.len() / 2, frames.len() - 1];
