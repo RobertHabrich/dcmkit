@@ -17,8 +17,8 @@ A correctness-first DICOM library in Rust, implemented from the standard.
   with your own async handlers.
 - **Images:** the frames of uncompressed Pixel Data, of RLE Lossless, JPEG, JPEG-LS, JPEG 2000 and
   Deflated Image Frame Compression are decoded, and rendered for
-  display; no other compression yet. Encoded are RLE Lossless, JPEG Baseline, JPEG Lossless and JPEG-LS
-  Lossless.
+  display; no other compression yet. Encoded are RLE Lossless, JPEG Baseline, JPEG Lossless, JPEG-LS
+  Lossless and JPEG 2000 Lossless.
 
 Before 1.0 a release may break the API; the
 [changelog](https://github.com/RobertHabrich/dcmkit/blob/main/CHANGELOG.md) lists each break.

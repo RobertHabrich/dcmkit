@@ -139,7 +139,8 @@ the image in an item as it is. `CodecRegistry::new()` has these:
 | JPEG Lossless (Process 14), and with Selection Value 1 | yes | yes |
 | JPEG-LS Lossless | yes | yes |
 | JPEG-LS Near-Lossless | yes | no |
-| JPEG 2000, JPEG 2000 Lossless Only | yes | no |
+| JPEG 2000 Lossless Only | yes | yes |
+| JPEG 2000 | yes | no |
 | HTJ2K | no | no |
 
 A transfer syntax without a codec is an
@@ -153,10 +154,11 @@ use dcmkit::dictionary::uids;
 let codecs = CodecRegistry::new();
 assert_eq!(codecs.is_lossy(uids::RLE_LOSSLESS), Some(false));
 assert_eq!(codecs.is_lossy(uids::JPEGLS_LOSSLESS), Some(false));
+assert_eq!(codecs.is_lossy(uids::JPEG2000_LOSSLESS), Some(false));
 assert_eq!(codecs.is_lossy(uids::JPEG_LOSSLESS_SV1), Some(false));
 assert_eq!(codecs.is_lossy(uids::JPEG_BASELINE8_BIT), Some(true));
 assert_eq!(codecs.is_lossy(uids::DEFLATED_IMAGE_FRAME_COMPRESSION), None, "decoded only");
-assert_eq!(codecs.is_lossy(uids::JPEG2000), None);
+assert_eq!(codecs.is_lossy(uids::JPEG2000), None, "decoded only");
 ```
 
 The frame that comes back says what the codestream said. Where the codestream and the attributes of the
