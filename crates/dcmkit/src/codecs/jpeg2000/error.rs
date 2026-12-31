@@ -92,7 +92,8 @@ pub enum Jpeg2000Error {
     },
 
     /// The data of a tile ends before its last packet, or has not even a byte for each: in
-    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed).
+    /// [`CodecError::Malformed`](crate::codecs::CodecError::Malformed). A 0 at the end that may be padding is
+    /// not counted, as [`Jpeg2000Decoder`](crate::codecs::Jpeg2000Decoder) says.
     #[error("the {len} bytes of the tile {tile} do not hold its {packets} packets")]
     MissingPackets {
         /// The tile, counted from 0.
