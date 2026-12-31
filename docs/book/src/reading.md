@@ -689,8 +689,8 @@ them:
 - **An image of 15 or 16 bits with a loss** can differ from what other decoders make of it by a few units,
   as the standard leaves the precision of the arithmetic open.
 
-High-Throughput JPEG 2000 and subsampled components are not decoded, and nothing is encoded in JPEG 2000
-yet.
+High-Throughput JPEG 2000 and subsampled components are not decoded. Frames are encoded in JPEG 2000
+[without a loss](writing.md#compressing-a-frame-as-jpeg-2000) only.
 
 ## Showing an image
 

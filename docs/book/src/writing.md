@@ -202,8 +202,8 @@ writes them.
 ## Compressing and decompressing the images of a file
 
 `dcmkit::codecs::Transcoder` converts a file from any transfer syntax the library decodes to any it
-writes, the uncompressed ones and those with an encoder: RLE Lossless, JPEG Lossless, JPEG-LS Lossless
-and JPEG Baseline, or that of an encoder of your own. It writes the attributes that describe the pixel
+writes, the uncompressed ones and those with an encoder: RLE Lossless, JPEG Lossless, JPEG-LS Lossless,
+JPEG 2000 Lossless and JPEG Baseline, or that of an encoder of your own. It writes the attributes that describe the pixel
 data to match, and leaves every other element as it was:
 
 ```rust
@@ -301,6 +301,7 @@ input may be compressed too:
 dcmkit conv --ts RLELossless in.dcm out.dcm
 dcmkit conv --ts JPEGLossless in.dcm out.dcm
 dcmkit conv --ts JPEGLSLossless in.dcm out.dcm
+dcmkit conv --ts JPEG2000Lossless in.dcm out.dcm
 dcmkit conv --ts ExplicitVRLittleEndian compressed.dcm native.dcm
 dcmkit conv --ts JPEGBaseline8Bit --allow-lossy --jpeg-quality 85 in.dcm out.dcm
 dcmkit conv --ts JPEGBaseline8Bit --allow-lossy --lossy-uid keep in.dcm out.dcm
@@ -313,7 +314,7 @@ PS3.3 §C.7.6.1.1.5, for a file that never leaves your system. `--jpeg-quality` 
 quality of JPEG Baseline output. A file already in the target transfer syntax keeps its frames byte
 for byte, and its UID, so no `--allow-lossy` is needed. Converting a lossy image to a lossless
 syntax decodes it exactly and adds no loss, so nothing is asked for either. A target without an
-encoder, such as JPEG 2000, and an image the target cannot hold, such as 16-bit samples in JPEG
+encoder, such as JPEG 2000 with a loss, and an image the target cannot hold, such as 16-bit samples in JPEG
 Baseline, are also exit status 2 with the reason and no file; a file that cannot be read or decoded
 is exit status 1.
 
@@ -435,6 +436,24 @@ every sample back too. Every registry has a `JpegLsEncoder` for it, which takes 
 frames as `JpegLosslessEncoder` (PS3.5 Table 8.2.3-1), has nothing to set either, and describes the
 result the same way. The components of a color frame are line-interleaved in one scan. Files in JPEG-LS
 Near-Lossless are only read: there is no encoder for it.
+
+## Compressing a frame as JPEG 2000
+
+JPEG 2000 Lossless (`uids::JPEG2000_LOSSLESS`) gives every sample back too, and every registry has a
+`Jpeg2000Encoder` for it, with nothing to set. It differs from the two above in what it takes and in what it
+says of color:
+
+- It takes more images (PS3.5 Table 8.2.4-1): grayscale from 1 bit stored on, also in cells of 1 bit, as a
+  segmentation has them, and grayscale, `RGB` and `YBR_FULL` in cells of up to 40 bits, as long as no more
+  than 16 are stored. The result describes the samples in cells of 8 bits or 16, but single bits as single
+  bits.
+- An `RGB` frame is encoded with the color transformation of JPEG 2000 that loses nothing, and its
+  Photometric Interpretation is `YBR_RCT` from then on, as PS3.5 §8.2.4 asks for. Take it from the
+  description of the result, as the other attributes. Decoding gives `RGB` again. `YBR_FULL` stays as it is.
+
+Every image has 5 decomposition levels, or as many as its shorter side permits, code blocks of 64 by 64,
+and one tile and layer. Beside the codestream, encoding takes 4 bytes for each pixel, or 12 for `RGB`.
+Files in JPEG 2000 with a loss are only read: there is no encoder for `uids::JPEG2000`.
 
 ## Making a DICOM file from a JPEG file
 
