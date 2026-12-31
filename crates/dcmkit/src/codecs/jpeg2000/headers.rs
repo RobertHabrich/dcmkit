@@ -8,6 +8,7 @@ use crate::codecs::CodecError;
 use crate::codecs::decode::count;
 use crate::codecs::jpeg2000::Jpeg2000Error;
 use crate::codecs::jpeg2000::budget::Budget;
+use crate::codecs::jpeg2000::packed::{Packed, Segments};
 
 /// The second bytes of the markers (T.800 Table A.2; CAP: T.814).
 pub(super) mod marker {
@@ -20,8 +21,8 @@ pub(super) mod marker {
     pub(super) const QCC: u8 = 0x5D;
     pub(super) const RGN: u8 = 0x5E;
     pub(super) const POC: u8 = 0x5F;
-    pub(super) const PPM: u8 = 0x60;
-    pub(super) const PPT: u8 = 0x61;
+    pub(in crate::codecs::jpeg2000) const PPM: u8 = 0x60;
+    pub(in crate::codecs::jpeg2000) const PPT: u8 = 0x61;
     pub(super) const SOT: u8 = 0x90;
     pub(in crate::codecs::jpeg2000) const SOP: u8 = 0x91;
     pub(in crate::codecs::jpeg2000) const EPH: u8 = 0x92;
@@ -728,7 +729,8 @@ impl<'c> Parameters<'c> {
                 self.progressions = Progression::read_all(segment, components, budget)?;
                 return Ok(false);
             }
-            marker::PPM | marker::PPT => return Err(Jpeg2000Error::PackedHeaders { offset }.into()),
+            // The header that has such a segment takes it by itself.
+            marker::PPM | marker::PPT => return Err(segment.unexpected().into()),
             marker::CAP => {
                 /// The bit for Part 15, High-Throughput JPEG 2000: the 15th from the highest.
                 const HIGH_THROUGHPUT: u32 = 1 << (32 - 15);
@@ -772,6 +774,8 @@ pub(super) struct MainHeader<'c> {
     pub(super) coding: Coding,
     pub(super) quantization: Quantization<'c>,
     pub(super) parameters: Parameters<'c>,
+    /// The segments PPM.
+    packed: Segments<'c>,
     /// The codestream, and where its first tile-part starts.
     codestream: Range<usize>,
     tile_parts_at: usize,
@@ -801,6 +805,7 @@ impl<'c> MainHeader<'c> {
         }
         let size = Size::read(&mut markers.segment(first)?, budget)?;
         let mut parameters = Parameters::default();
+        let mut packed = Segments::default();
         loop {
             let at = markers.at;
             let marker = markers.peek()?;
@@ -815,6 +820,10 @@ impl<'c> MainHeader<'c> {
                 return Err(unexpected(marker, at).into());
             }
             let mut segment = markers.segment(marker)?;
+            if marker == marker::PPM {
+                packed.push(marker, segment.rest, segment.at, budget)?;
+                continue;
+            }
             parameters.read(&mut segment, size.components.len(), budget)?;
         }
         parameters.finish()?;
@@ -824,6 +833,7 @@ impl<'c> MainHeader<'c> {
             quantization: parameters.quantization.ok_or(missing(marker::QCD))?,
             coding: (parameters.coding.clone()).ok_or(missing(marker::COD))?,
             parameters,
+            packed,
             codestream,
             tile_parts_at: markers.at,
         })
@@ -831,7 +841,7 @@ impl<'c> MainHeader<'c> {
 
     /// The headers of all tile-parts, and what follows them.
     pub(super) fn tile_parts(
-        &self,
+        &mut self,
         bytes: &'c [u8],
         budget: &mut Budget,
     ) -> Result<TileParts<'c>, CodecError> {
@@ -844,6 +854,7 @@ impl<'c> MainHeader<'c> {
         let mut found = TileParts {
             tiles: budget.list(tiles as usize, Tile::default())?,
             parts: Vec::new(),
+            packed: Packed::default(),
             has_end: false,
             is_open: false,
             surplus: 0,
@@ -852,7 +863,8 @@ impl<'c> MainHeader<'c> {
             let next = markers.bytes.get(markers.at..).unwrap_or_default();
             match next {
                 [0xFF, marker::SOT, ..] => {
-                    found.read(&mut markers, self.size.components.len(), budget)?;
+                    let is_packed = !self.packed.is_empty();
+                    found.read(&mut markers, self.size.components.len(), is_packed, budget)?;
                 }
                 [0xFF, marker::EOC, rest @ ..] => {
                     found.has_end = true;
@@ -865,6 +877,10 @@ impl<'c> MainHeader<'c> {
                 }
             }
         }
+        if !self.packed.is_empty() {
+            (found.packed).add_main(&mut self.packed, &found.parts, budget)?;
+        }
+        found.packed.finish();
         // Whether a tile has all of its data its packets show, not the number of tile-parts it states.
         match (0..).zip(&found.tiles).find(|(_, tile)| tile.parts == 0) {
             Some((tile, _)) => Err(Jpeg2000Error::MissingTile { tile, tiles }.into()),
@@ -879,6 +895,8 @@ pub(super) struct TileParts<'c> {
     pub(super) tiles: Vec<Tile<'c>>,
     /// As they are in the codestream.
     pub(super) parts: Vec<TilePart>,
+    /// The packet headers that are apart from the packets.
+    pub(super) packed: Packed<'c>,
     /// Whether the marker EOC is there.
     pub(super) has_end: bool,
     /// Whether the last tile-part does not state its length, and so goes to the end.
@@ -924,11 +942,13 @@ impl<'c> TileParts<'c> {
         (self.is_open && !self.has_end && data.last() == Some(&0)).then_some(last.tile)
     }
 
-    /// Reads the tile-part that comes next, and goes past it (T.800 §A.4.2).
+    /// Reads the tile-part that comes next, and goes past it (T.800 §A.4.2). `is_packed` is whether the main
+    /// header has segments PPM, by which no other place has packet headers.
     fn read(
         &mut self,
         markers: &mut Markers<'c>,
         components: usize,
+        is_packed: bool,
         budget: &mut Budget,
     ) -> Result<(), CodecError> {
         let start = markers.at;
@@ -970,6 +990,7 @@ impl<'c> TileParts<'c> {
             ..*markers
         };
         let mut parameters = Parameters::default();
+        let mut packed = Segments::default();
         loop {
             let at = header.at;
             let marker = header.peek()?;
@@ -984,6 +1005,10 @@ impl<'c> TileParts<'c> {
                 return Err(unexpected(marker, at).into());
             }
             let mut segment = header.segment(marker)?;
+            if marker == marker::PPT && !is_packed {
+                packed.push(marker, segment.rest, segment.at, budget)?;
+                continue;
+            }
             if parameters.read(&mut segment, components, budget)? {
                 // Only the order of the packets can change after the first one.
                 if index > 0 {
@@ -1001,6 +1026,7 @@ impl<'c> TileParts<'c> {
             }
         }
         parameters.finish()?;
+        self.packed.add_tile_part(number, packed, budget)?;
         if let Some(whole) = &mut tile.parameters {
             // Only their order was read, as `index` is above 0.
             for progression in &parameters.progressions {

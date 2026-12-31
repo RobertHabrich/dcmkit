@@ -6,6 +6,7 @@ use crate::codecs::jpeg2000::budget::Budget;
 use crate::codecs::jpeg2000::headers::{
     Coding, MainHeader, Order, Parameters, Progression, Quantization, Style, Tile, TileParts,
 };
+use crate::codecs::jpeg2000::packed::{Packed, Pieces};
 use crate::codecs::jpeg2000::structure::{Area, Level};
 
 /// The steps that a resolution level of a component of a tile takes, to work out how it is cut and to put
@@ -19,15 +20,23 @@ pub(super) struct TileCoding<'h> {
     pub(super) area: Area,
     header: &'h MainHeader<'h>,
     tile: &'h Tile<'h>,
+    /// Its packet headers, if they are apart from the packets.
+    pub(super) packed: Option<Pieces<'h>>,
 }
 
 impl<'h> TileCoding<'h> {
-    pub(super) fn new(header: &'h MainHeader<'_>, tile: &'h Tile<'_>, number: u32) -> Self {
+    pub(super) fn new(
+        header: &'h MainHeader<'_>,
+        tile: &'h Tile<'_>,
+        packed: &'h Packed<'_>,
+        number: u32,
+    ) -> Self {
         Self {
             number,
             area: Area::of_tile(&header.size, number),
             header,
             tile,
+            packed: packed.of_tile(number),
         }
     }
 
@@ -99,6 +108,19 @@ impl<'h> TileCoding<'h> {
         u16::try_from(self.header.size.components.len()).unwrap_or(u16::MAX)
     }
 
+    /// The bytes that its packet headers can have at most.
+    fn headers_len(&self) -> u64 {
+        count(self.packed.map_or(self.tile.len, Pieces::len))
+    }
+
+    /// The error for packet headers that end before the last of its `packets`.
+    pub(super) fn missing_headers(&self, packets: u64) -> Jpeg2000Error {
+        match self.packed {
+            Some(pieces) => pieces.wrong(None),
+            None => self.missing(packets),
+        }
+    }
+
     /// The error for data that end before the last of its `packets`.
     pub(super) fn missing(&self, packets: u64) -> Jpeg2000Error {
         Jpeg2000Error::MissingPackets {
@@ -133,8 +155,8 @@ impl<'h> TileCoding<'h> {
     }
 }
 
-/// Goes through all tiles, before any is decoded: an error if one has fewer bytes than packets, as each of
-/// these takes one at least, or if the image is cut too finely.
+/// Goes through all tiles, before any is decoded: an error if one has fewer bytes than packets, as the header
+/// of each takes one at least, or if the image is cut too finely.
 pub(super) fn check(
     header: &MainHeader<'_>,
     parts: &TileParts<'_>,
@@ -143,14 +165,14 @@ pub(super) fn check(
     let tiles = || {
         (0..)
             .zip(&parts.tiles)
-            .map(|(number, tile)| TileCoding::new(header, tile, number))
+            .map(|(number, tile)| TileCoding::new(header, tile, &parts.packed, number))
     };
     for coding in tiles() {
         // There is a packet of each component at least, so that no more of them are looked at below than
         // the codestream has bytes.
         let components = u64::from(coding.components());
-        if count(coding.tile.len) < components {
-            return Err(coding.missing(components));
+        if coding.headers_len() < components {
+            return Err(coding.missing_headers(components));
         }
     }
     for coding in tiles() {
@@ -166,8 +188,8 @@ pub(super) fn check(
             }
         }
         let packets = precincts.saturating_mul(coding.layers().into());
-        if count(coding.tile.len) < packets {
-            return Err(coding.missing(packets));
+        if coding.headers_len() < packets {
+            return Err(coding.missing_headers(packets));
         }
     }
     budget.check_blocks()

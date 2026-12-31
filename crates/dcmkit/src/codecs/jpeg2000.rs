@@ -3,7 +3,7 @@
 //! The headers are read first, all of them ([`headers`]). They say how the image is cut
 //! ([`structure`]) and coded ([`coding`]), and so whether decoding it is within the limits ([`budget`]).
 //! Then each tile is decoded ([`tile`]): its packets are read in their order ([`progression`]), and say
-//! which data belong to which code block ([`packets`], [`tag_tree`]). From these come the coefficients
+//! which data belong to which code block ([`packets`], [`packed`], [`tag_tree`]). From these come the coefficients
 //! ([`block`], [`contexts`], [`mq`]), and from the coefficients the samples ([`wavelet`], [`samples`]).
 
 mod block;
@@ -14,6 +14,7 @@ mod contexts;
 mod error;
 mod headers;
 mod mq;
+mod packed;
 mod packets;
 mod progression;
 mod samples;
@@ -42,8 +43,7 @@ use crate::dictionary::uids;
 /// It goes by the codestream, not by the transfer syntax, and decodes images of components of 1 to 16
 /// bits, all of the same precision and sign, with any number of tiles, tile-parts, layers and resolution
 /// levels, and either wavelet transformation. Not decoded are High-Throughput JPEG 2000, extensions of
-/// Part 2, subsampled components, packet headers apart from the packets (segments PPM and PPT), and
-/// regions of interest.
+/// Part 2, subsampled components, and regions of interest.
 ///
 /// # The frame
 /// The size of the frame is the codestream's, at most 65535 a side. A color image is always
@@ -239,7 +239,7 @@ impl Decoder for Jpeg2000Decoder {
         let wrapped = place.start > 0;
         let limits = request.limits();
         let mut budget = Budget::new(limits.max_frame_len);
-        let header = MainHeader::read(codestream, place, &mut budget)?;
+        let mut header = MainHeader::read(codestream, place, &mut budget)?;
         let [columns, rows] = header.size.image();
         let (Ok(height), Ok(width)) = (u16::try_from(rows), u16::try_from(columns)) else {
             return Err(CodecError::ImageSize { rows, columns });

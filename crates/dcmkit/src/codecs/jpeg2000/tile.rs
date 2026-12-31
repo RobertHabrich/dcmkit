@@ -31,13 +31,16 @@ pub(super) fn decode(
     let mut decoder = BlockDecoder::default();
     let mut surplus = 0;
     let padded = parts.padded(bytes).map(u32::from);
+    let packed = &parts.packed;
     let of_tiles = of_tiles.chunk_by(|one, next| one.tile == next.tile);
     for ((number, tile), parts) in (0..).zip(&parts.tiles).zip(of_tiles) {
         let in_use = budget.in_use();
         let data = joined(bytes, parts, tile.len, budget)?;
-        let coding = TileCoding::new(header, tile, number);
+        let coding = TileCoding::new(header, tile, packed, number);
         let mut packets = Packets::new(&coding, budget)?;
-        let read = progression::read(&mut packets, &coding, &data, budget)?;
+        let headers = coding.packed.map(|pieces| pieces.joined(budget));
+        let headers = headers.transpose()?;
+        let read = progression::read(&mut packets, &coding, &data, headers.as_deref(), budget)?;
         if padded == Some(number) && read == data.len() {
             // A packet took the 0. It may stand for a byte that is missing, or for more: as a packet header,
             // it says that there are no data.

@@ -1024,7 +1024,6 @@ fn what_is_not_decoded_is_unsupported() {
     let offset = u64::try_from(cod).unwrap();
     let high_throughput = Jpeg2000Error::HighThroughput { offset };
     let extension = Jpeg2000Error::Extension { offset };
-    let packed = Jpeg2000Error::PackedHeaders { offset };
     for (stream, expected) in [
         (
             with(&stream, 43, &[2]),
@@ -1053,11 +1052,6 @@ fn what_is_not_decoded_is_unsupported() {
                 offset: u64::try_from(qcd).unwrap(),
             },
         ),
-        (
-            with_segment(&stream, &segment(0x60, &[0; 8])),
-            packed.clone(),
-        ),
-        (with_segment(&stream, &segment(0x61, &[0; 8])), packed),
     ] {
         assert_eq!(unsupported(&set, &stream), expected);
     }

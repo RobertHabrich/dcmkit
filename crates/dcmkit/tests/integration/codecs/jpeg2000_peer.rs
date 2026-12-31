@@ -17,7 +17,7 @@ use super::jpeg2000_encoder::{Encoder, planes};
 use dcmkit::dictionary::uids;
 
 /// The samples that `openjp2` decodes, color by pixel.
-fn peer(stream: &[u8]) -> Vec<i32> {
+pub(super) fn peer(stream: &[u8]) -> Vec<i32> {
     let mut decoder = Decoder::new(J2KFormat::J2K).unwrap();
     decoder.set_strict(true).unwrap();
     decoder.set_limits(DecodeLimits::new()).unwrap();
@@ -31,7 +31,7 @@ fn peer(stream: &[u8]) -> Vec<i32> {
 }
 
 /// Those of the library, for an image of up to 16 bits.
-fn ours(encoder: &Encoder, stream: &[u8]) -> Vec<i32> {
+pub(super) fn ours(encoder: &Encoder, stream: &[u8]) -> Vec<i32> {
     let mut set = image_of(encoder);
     // Cells of 16 bits for all.
     for (tag, value) in [

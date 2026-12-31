@@ -5,7 +5,7 @@ use crate::codecs::decode::count;
 use crate::codecs::jpeg2000::budget::Budget;
 use crate::codecs::jpeg2000::coding::TileCoding;
 use crate::codecs::jpeg2000::headers::{Order, Progression};
-use crate::codecs::jpeg2000::packets::{Packets, Place};
+use crate::codecs::jpeg2000::packets::{Packets, Place, Source};
 
 /// A precinct in a progression.
 #[derive(Debug, Clone, Copy)]
@@ -17,18 +17,24 @@ struct Stop {
 }
 
 /// Reads the packets of the tile from its `data`, in the order that `coding` says, and gives how many
-/// bytes they take. An error if one is missing.
+/// bytes they take. `headers` are their headers, if these are apart. An error if a packet is missing, or if
+/// there is more in `headers`.
 pub(super) fn read<'h>(
     packets: &mut Packets<'h>,
     coding: &TileCoding<'h>,
     data: &[u8],
+    headers: Option<&[u8]>,
     budget: &mut Budget,
 ) -> Result<usize, CodecError> {
     let mut reader = Reader {
         packets,
         coding,
-        data,
-        at: 0,
+        source: Source {
+            data,
+            at: 0,
+            headers,
+            header_at: 0,
+        },
         budget,
     };
     let progressions = coding.progressions();
@@ -48,16 +54,21 @@ pub(super) fn read<'h>(
     }
     if reader.packets.left > 0 {
         // Some are in none of the progressions.
-        return Err(coding.missing(reader.packets.all).into());
+        return Err(coding.missing_headers(reader.packets.all).into());
     }
-    Ok(reader.at)
+    let source = reader.source;
+    if let Some(pieces) = coding.packed
+        && source.has_headers_left()
+    {
+        return Err(pieces.wrong(Some(source.header_at)).into());
+    }
+    Ok(source.at)
 }
 
 struct Reader<'t, 'h> {
     packets: &'t mut Packets<'h>,
     coding: &'t TileCoding<'h>,
-    data: &'t [u8],
-    at: usize,
+    source: Source<'t>,
     budget: &'t mut Budget,
 }
 
@@ -181,12 +192,6 @@ impl Reader<'_, '_> {
     }
 
     fn read(&mut self, stop: &Stop) -> Result<(), CodecError> {
-        self.packets.read(
-            self.coding,
-            stop.place,
-            self.data,
-            &mut self.at,
-            self.budget,
-        )
+        (self.packets).read(self.coding, stop.place, &mut self.source, self.budget)
     }
 }
