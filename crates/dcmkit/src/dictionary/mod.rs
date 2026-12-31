@@ -68,6 +68,7 @@ mod vm;
 pub use dic::{DicError, DicErrorKind, DicPrivateDictionary, DicTagError};
 pub use generated::EDITION;
 pub use generated::{tags, uids};
+pub(crate) use pixel_data::pixel_data_constraints;
 pub use private::{PrivateDictionary, PrivateEntry};
 pub use uid::{
     UidEntry, UidType, sop_class, sop_classes, transfer_syntax, transfer_syntaxes, uid,

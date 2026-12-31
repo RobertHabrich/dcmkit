@@ -35,9 +35,8 @@ pub(in crate::validate) struct Collector<'a> {
     explicit_vr: bool,
     /// The tag the reading of the data set stopped before, if it did.
     stopped_before: Option<Tag>,
-    /// Whether the data set's transfer syntax is known to be encapsulated (PS3.5 §A.4), and
-    /// `None` where the transfer syntax is not known.
-    encapsulated: Option<bool>,
+    /// The data set's transfer syntax, where it is known.
+    transfer_syntax: Option<TransferSyntax>,
     list: Vec<Finding>,
     /// The index in `list` of the finding about each attribute.
     by_attribute: HashMap<AttributeKey, usize>,
@@ -57,7 +56,7 @@ impl<'a> Collector<'a> {
             in_band_private_dictionary: options.in_band_private_dictionary,
             explicit_vr: options.is_explicit_vr(),
             stopped_before: options.stopped_before,
-            encapsulated: options.transfer_syntax.map(TransferSyntax::is_encapsulated),
+            transfer_syntax: options.transfer_syntax,
             list: Vec::new(),
             by_attribute: HashMap::new(),
             items: HashMap::new(),
@@ -94,8 +93,13 @@ impl<'a> Collector<'a> {
     /// Whether the options say the data set was encoded in an encapsulated transfer syntax
     /// (PS3.5 §A.4), whose top-level Pixel Data is encapsulated; `None` where they give no
     /// transfer syntax.
-    pub(in crate::validate) const fn is_encapsulated(&self) -> Option<bool> {
-        self.encapsulated
+    pub(in crate::validate) fn is_encapsulated(&self) -> Option<bool> {
+        self.transfer_syntax.map(TransferSyntax::is_encapsulated)
+    }
+
+    /// The transfer syntax the options give the data set, or `None` where they give none.
+    pub(in crate::validate) const fn transfer_syntax(&self) -> Option<TransferSyntax> {
+        self.transfer_syntax
     }
 
     /// Whether the bound was reached: nothing more is collected, and the validation stops.

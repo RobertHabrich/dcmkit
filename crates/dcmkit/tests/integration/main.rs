@@ -134,6 +134,7 @@ mod validate {
     mod file_meta;
     mod in_band_private;
     mod miri_smoke;
+    mod photometric;
     mod placement;
     mod presence;
     mod present_condition_false;

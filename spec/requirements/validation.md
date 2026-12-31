@@ -50,3 +50,9 @@ the same way the dictionary is generated from PS3.6.
 - milestone: 0.3
 - reference: PS3.10 §7.1, Table 7.1-1; PS3.5 §7.2
 - statement: For a Part-10 file read from bytes, the validator shall report as an error a File Meta Information not encoded in Explicit VR Little Endian, and a File Meta Information Group Length (0002,0000) whose value is not the byte count of the group after it.
+
+## REQ-VAL-0009 — Photometric Interpretation by transfer syntax
+- status: implemented
+- milestone: 0.6
+- reference: PS3.5 §8.2; PS3.3 §C.8.5.6.1.2, §C.8.5.6.1.16
+- statement: The validator shall report as an error a standard Photometric Interpretation (0028,0004) that PS3.5 §8.2 does not allow: in native Pixel Data, one that is not encodable uncompressed; in encapsulated Pixel Data, where the transfer syntax is known, one not allowed for it; and, where the transfer syntax is known, one that the US Image Module does not allow for it in a color ultrasound image.
