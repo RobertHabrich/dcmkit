@@ -151,19 +151,6 @@ pub enum Jpeg2000Error {
         offset: u64,
     },
 
-    /// The parameters of one component, in a segment COC or QCC, come before those of all, in COD or
-    /// QCD: in [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
-    #[error(
-        "the segment of the marker FF{marker:02X} at byte {offset} comes after that of one \
-         component, which is not supported"
-    )]
-    LateDefault {
-        /// The second byte of the marker of the segment for all.
-        marker: u8,
-        /// Where that marker is.
-        offset: u64,
-    },
-
     /// A component is not sampled at each pixel: in
     /// [`CodecError::Unsupported`](crate::codecs::CodecError::Unsupported).
     #[error("the component {component} is subsampled")]
@@ -273,7 +260,6 @@ impl From<Jpeg2000Error> for CodecError {
             Jpeg2000Error::HighThroughput { .. }
             | Jpeg2000Error::Extension { .. }
             | Jpeg2000Error::PackedHeaders { .. }
-            | Jpeg2000Error::LateDefault { .. }
             | Jpeg2000Error::Subsampled { .. }
             | Jpeg2000Error::Precision { .. }
             | Jpeg2000Error::DifferingComponents { .. }

@@ -598,10 +598,6 @@ impl<T> Default for ByComponent<T> {
 }
 
 impl<T> ByComponent<T> {
-    pub(super) const fn is_empty(&self) -> bool {
-        self.list.is_empty()
-    }
-
     pub(super) fn get(&self, component: u16) -> Option<&T> {
         let at = self
             .list
@@ -661,6 +657,8 @@ pub(super) struct Parameters<'c> {
 impl<'c> Parameters<'c> {
     /// Reads `segment` if decoding needs it, and says whether it changes how the samples are coded, and
     /// not only the order of the packets.
+    ///
+    /// The segments can be in any order: which one counts for a component goes by what they are.
     fn read(
         &mut self,
         segment: &mut Segment<'c>,
@@ -668,17 +666,10 @@ impl<'c> Parameters<'c> {
         budget: &mut Budget,
     ) -> Result<bool, CodecError> {
         let offset = count(segment.offset);
-        let late = Jpeg2000Error::LateDefault {
-            marker: segment.marker,
-            offset,
-        };
         match segment.marker {
             marker::COD => {
                 if self.coding.is_some() {
                     return Err(segment.unexpected().into());
-                }
-                if !self.components.is_empty() {
-                    return Err(late.into());
                 }
                 self.coding = Some(Coding::read(segment, components)?);
                 segment.end()?;
@@ -703,9 +694,6 @@ impl<'c> Parameters<'c> {
             marker::QCD => {
                 if self.quantization.is_some() {
                     return Err(segment.unexpected().into());
-                }
-                if !self.quantized_components.is_empty() {
-                    return Err(late.into());
                 }
                 self.quantization = Some(Quantization::read(segment)?);
             }

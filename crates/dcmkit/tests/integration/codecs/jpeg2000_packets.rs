@@ -4,6 +4,7 @@
 //! interest.
 
 use dcmkit::codecs::Jpeg2000Error;
+use dcmkit::dictionary::uids;
 use dcmkit_test_support::proptest_config;
 use openjp2::ProgressionOrder;
 use proptest::prelude::*;
@@ -653,5 +654,105 @@ fn the_defaults_of_a_tile_come_before_those_of_a_component_in_the_main_header() 
         // Without it, what the main header says for the component counts.
         let other = decode(LOSSLESS, &set, &stream_with(&[]));
         assert!(other.is_err() || other.unwrap().0 != expected, "{name}");
+    }
+}
+
+/// The bytes between the start of data in the only tile-part and the end of the codestream.
+fn data_of(stream: &[u8]) -> &[u8] {
+    &stream[find(stream, 0x93) + 2..stream.len() - 2]
+}
+
+/// The segments of an image whose three components are coded each in its own way, and their packets, component
+/// by component: `of` are codestreams of one component each. The defaults, COD and QCD, are those of the last
+/// one, and the others have a COC and a QCC.
+fn joined(of: &[Vec<u8>; 3]) -> ([Vec<u8>; 6], Vec<u8>) {
+    let content = |stream: &[u8], marker| segment_of(stream, marker)[4..].to_vec();
+    let [first, second, last] = of;
+    let own = |component: u8, stream: &[u8]| {
+        [
+            // After the style, the order, the layers and the color transformation.
+            segment(
+                0x53,
+                &[&[component, 0], &content(stream, 0x52)[5..]].concat(),
+            ),
+            segment(0x5D, &[&[component], &content(stream, 0x5C)[..]].concat()),
+        ]
+    };
+    let [first_coding, first_steps] = own(0, first);
+    let [second_coding, second_steps] = own(1, second);
+    let mut coding = content(last, 0x52);
+    // By component first.
+    coding[1] = 4;
+    let segments = [
+        segment(0x52, &coding),
+        first_coding,
+        second_coding,
+        segment(0x5C, &content(last, 0x5C)),
+        first_steps,
+        second_steps,
+    ];
+    let data = of.iter().flat_map(|stream| data_of(stream)).copied();
+    (segments, data.collect())
+}
+
+proptest! {
+    #![proptest_config(proptest_config(256, 1))]
+
+    /// Which of the segments COD, COC, QCD and QCC counts for a component does not go by their order, in the
+    /// main header or that of a tile (T.800 §A.6.1, §A.6.2, §A.6.4, §A.6.5): the defaults can be the last.
+    // Covers: REQ-CODEC-0008
+    #[test]
+    fn the_order_of_the_segments_for_one_and_for_all_components_does_not_matter(
+        order in Just([0_usize, 1, 2, 3, 4, 5]).prop_shuffle(),
+        other in Just([0_usize, 1, 2, 3, 4, 5]).prop_shuffle(),
+        in_tile in any::<bool>(),
+        ways in prop::array::uniform3((0_i32..4, 0_i32..64, any::<bool>())),
+    ) {
+        if cfg!(miri) {
+            return Ok(());
+        }
+        let of = |component: usize| {
+            let (levels, modes, reversible) = ways[component];
+            let mut plane = color().planes;
+            Encoder {
+                levels,
+                modes,
+                reversible,
+                block: 16,
+                planes: vec![plane.swap_remove(component)],
+                ..gray()
+            }
+        };
+        let encoders = [0, 1, 2].map(of);
+        let streams = encoders.each_ref().map(Encoder::encode);
+        let (segments, data) = joined(&streams);
+        let set = image_of(&color());
+        let size = Cut { components: 3, ..Cut::new(24, 20) }.main_header();
+        let size = &size[..find(&size, 0x52)];
+        let in_order = |segments: &[Vec<u8>], order: [usize; 6]| {
+            order.map(|at| segments[at].clone()).concat()
+        };
+        let stream = if in_tile {
+            // The main header says of each component what is right for another.
+            let [first, second, last] = streams.clone();
+            let (wrong, _) = joined(&[second, last, first]);
+            [
+                size,
+                &in_order(&wrong, other),
+                &tile_part(0, (0, 1), &in_order(&segments, order), &data),
+                &[0xFF, 0xD9],
+            ]
+            .concat()
+        } else {
+            let part = tile_part(0, (0, 1), &[], &data);
+            [size, &in_order(&segments, order), &part, &[0xFF, 0xD9]].concat()
+        };
+        let (frame, _, _) = decode(uids::JPEG2000, &set, &stream).unwrap();
+        for (component, (encoder, stream)) in encoders.iter().zip(&streams).enumerate() {
+            let (alone, _, _) = decode(uids::JPEG2000, &image_of(encoder), stream).unwrap();
+            let samples: Vec<u8> = frame.iter().skip(component).step_by(3).copied().collect();
+            prop_assert_eq!(&samples, &alone, "component {}", component);
+            prop_assert!(!encoder.reversible || alone == frame_of(encoder));
+        }
     }
 }
