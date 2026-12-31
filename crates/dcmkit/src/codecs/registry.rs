@@ -10,8 +10,8 @@ use crate::codecs::native::clear_unused_bits;
 use crate::codecs::start::STARTS;
 use crate::codecs::{
     CodecError, Compression, Decoder, DeflatedImageFrame, EncapsulatedUncompressed, Encoder,
-    Jpeg2000Decoder, JpegBaselineEncoder, JpegDecoder, JpegLosslessEncoder, JpegLsDecoder,
-    JpegLsEncoder, PixelDescription, RleLossless,
+    Jpeg2000Decoder, Jpeg2000Encoder, JpegBaselineEncoder, JpegDecoder, JpegLosslessEncoder,
+    JpegLsDecoder, JpegLsEncoder, PixelDescription, RleLossless,
 };
 use crate::dictionary::uids;
 
@@ -31,7 +31,7 @@ use crate::dictionary::uids;
 /// | JPEG Lossless SV1 (Process 14, Selection Value 1), `1.2.840.10008.1.2.4.70` | [`JpegDecoder`] | [`JpegLosslessEncoder`] | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG-LS Lossless, `1.2.840.10008.1.2.4.80` | [`JpegLsDecoder`] | [`JpegLsEncoder`] | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG-LS Near-Lossless, `1.2.840.10008.1.2.4.81` | [`JpegLsDecoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
-/// | JPEG 2000 Lossless Only, `1.2.840.10008.1.2.4.90` | [`Jpeg2000Decoder`] | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+/// | JPEG 2000 Lossless Only, `1.2.840.10008.1.2.4.90` | [`Jpeg2000Decoder`] | [`Jpeg2000Encoder`] | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
 /// | JPEG 2000, `1.2.840.10008.1.2.4.91` | [`Jpeg2000Decoder`] | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
 /// | HTJ2K Lossless Only, `1.2.840.10008.1.2.4.201` | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
 /// | HTJ2K Lossless Only, RPCL, `1.2.840.10008.1.2.4.202` | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
@@ -143,6 +143,7 @@ impl CodecRegistry {
             .with_encoder(uids::JPEGLS_LOSSLESS, JpegLsEncoder::new())
             .with_decoder(uids::JPEGLS_NEAR_LOSSLESS, JpegLsDecoder::new())
             .with_decoder(uids::JPEG2000_LOSSLESS, Jpeg2000Decoder::new())
+            .with_encoder(uids::JPEG2000_LOSSLESS, Jpeg2000Encoder::new())
             .with_decoder(uids::JPEG2000, Jpeg2000Decoder::new())
     }
 

@@ -222,6 +222,15 @@ Each release names the edition of the DICOM standard its tables are generated fr
   mostly makes a shorter codestream. A color frame is in one line-interleaved scan. Any other frame is a
   `CodecError::Unsupported` with a `JpegLsError`, the new `Precision` where it is the samples that do not
   fit, and the new `NotPermitted` where it is the Photometric Interpretation (#694).
+- **codecs:** JPEG 2000 Lossless Only (1.2.840.10008.1.2.4.90) is encoded, by `Jpeg2000Encoder`, which
+  every `CodecRegistry` has for it, so `Transcoder`, `dcmkit conv` and `dcmkit store --transfer-syntaxes`
+  write it too. It gives every sample back, and takes grayscale, signed or unsigned, of 1 to 16 bits
+  stored in cells of 1, 8, 16, 24, 32 or 40 bits, so also the single bits of a segmentation; unsigned
+  `RGB` and `YBR_FULL` in cells of 8 or more; and unsigned `PALETTE COLOR` in cells of 8 or 16. An `RGB`
+  image is encoded with the reversible color transformation, and its Photometric Interpretation becomes
+  `YBR_RCT` (PS3.5 §8.2.4); decoded, it is `RGB` again. Any other frame is a `CodecError::Unsupported`
+  with a `Jpeg2000Error`, the new `SampleSize` where it is the samples that do not fit, and the new
+  `NotPermitted` where it is the Photometric Interpretation. JPEG 2000 (.91) is only decoded (#697).
 - **codecs:** `to_rgb` converts the bytes of a `YBR_FULL` or `YBR_FULL_422` frame, native or decoded,
   to RGB, color-by-pixel, by the equations of PS3.3 §C.7.6.3.1.2, for up to 16 bits a sample. It
   returns the `PixelDescription` of the result with it, and an `RGB` frame as it is, without a copy.
@@ -253,8 +262,8 @@ Each release names the edition of the DICOM standard its tables are generated fr
   written only once the picture is complete (#706).
 - **codecs:** `Transcoder` converts a file (`transcode`, or `transcode_from` with a source for values
   left unread) or a data set (`transcode_dataset`) from any transfer syntax the library decodes to any
-  it writes: the uncompressed ones, RLE Lossless, JPEG Lossless, JPEG-LS Lossless and JPEG Baseline, or
-  that of your own `Encoder`. The attributes that describe the pixel data are written to match, and
+  it writes: the uncompressed ones, RLE Lossless, JPEG Lossless, JPEG-LS Lossless, JPEG 2000 Lossless and
+  JPEG Baseline, or that of your own `Encoder`. The attributes that describe the pixel data are written to match, and
   every other element stays. A lossless result keeps the SOP Instance UID. A lossy one is a new instance: it has a new
   UID, unless `LossyUid` says otherwise, `DERIVED` in Image Type, Lossy Image Compression 01 with the
   method and ratio appended, a Derivation Description, and the original in Source Image Sequence. To
@@ -286,13 +295,13 @@ Each release names the edition of the DICOM standard its tables are generated fr
 - **codecs:** `Encoder::keeps_unused_bits` tells whether an encoder keeps the bits of a cell outside
   Bits Stored, where older images have overlays. It is `false` unless an encoder says otherwise (#699).
 - **tools:** `dcmkit conv` writes the compressed transfer syntaxes the library has an encoder for,
-  Encapsulated Uncompressed, RLE Lossless, JPEG Lossless, JPEG-LS Lossless and JPEG Baseline, and reads
-  compressed files for any target, by `Transcoder` (#701). A lossy target, JPEG Baseline, needs
+  Encapsulated Uncompressed, RLE Lossless, JPEG Lossless, JPEG-LS Lossless, JPEG 2000 Lossless and JPEG
+  Baseline, and reads compressed files for any target, by `Transcoder` (#701). A lossy target, JPEG Baseline, needs
   `--allow-lossy`: without it exit status 2, nothing written. The result is a new instance with a new SOP Instance UID,
   which stderr gives with the original, unless `--lossy-uid keep` keeps the old one;
   `--jpeg-quality 1-100` sets the quality. A file already in the target syntax keeps its frames; a lossy
   image converted to a lossless target is decoded exactly, with no new loss and no new UID. A target
-  without an encoder, such as JPEG 2000, and an image the target cannot hold, such as 16-bit samples in
+  without an encoder, such as JPEG 2000 with a loss, and an image the target cannot hold, such as 16-bit samples in
   JPEG Baseline, are exit status 2 with the reason; before, `--ts` named uncompressed transfer syntaxes
   only for a DICOM file.
 - **codecs:** `Encoder::is_lossy`, which every encoder has to implement, tells whether it changes

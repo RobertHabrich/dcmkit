@@ -1,5 +1,6 @@
-//! Native images for the tests of the lossless encoders, JPEG Lossless and JPEG-LS: PS3.5 Table 8.2.1-2
-//! and Table 8.2.3-1 permit the same ones, and what the encoded ones are is described the same way.
+//! Native images for the tests of the lossless encoders, JPEG Lossless, JPEG-LS and JPEG 2000. PS3.5 Table
+//! 8.2.1-2 and Table 8.2.3-1 permit the same ones for the first two. Table 8.2.4-1 permits more for the third:
+//! 1 bit stored, and other cells.
 
 use std::error::Error;
 use std::fmt::Write as _;
@@ -9,7 +10,7 @@ use dcmkit::codecs::{
     PlanarConfiguration, SampleType,
 };
 use dcmkit::core::Vr;
-use dcmkit::dictionary::tags;
+use dcmkit::dictionary::{tags, uids};
 use dcmkit::object::{DataElement, Dataset, Value};
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -77,6 +78,7 @@ impl Image {
                 "PALETTE COLOR" => "PALETTE COLOR",
                 "RGB" => "RGB",
                 "YBR_FULL" => "YBR_FULL",
+                "YBR_RCT" => "YBR_RCT",
                 other => panic!("{other}"),
             },
             planar: u16::from(planar == Some(PlanarConfiguration::ColorByPlane)),
@@ -105,15 +107,22 @@ impl Image {
             samples.to_vec()
         };
         let shift = self.high_bit + 1 - self.stored;
-        let field = (u16::MAX >> (16 - self.stored)) << shift;
-        let cells = ordered
-            .iter()
-            .map(|sample| (sample << shift & field) | (filler & !field));
-        if self.allocated == 8 {
-            cells.map(|cell| cell.to_le_bytes()[0]).collect()
-        } else {
-            cells.flat_map(u16::to_le_bytes).collect()
+        let field = u64::from(u16::MAX >> (16 - self.stored)) << shift;
+        let filler = u64::from(filler) * 0x0001_0001_0001_0001;
+        let cells = (ordered.iter())
+            .map(|sample| (u64::from(*sample) << shift & field) | (filler & !field));
+        if self.allocated == 1 {
+            // The first sample is in the lowest bit (PS3.5 §8.1.1).
+            let bits: Vec<u8> = cells.map(|cell| cell.to_le_bytes()[0]).collect();
+            let bytes = bits.chunks(8);
+            return bytes
+                .map(|bits| bits.iter().rev().fold(0, |byte, bit| byte << 1 | bit))
+                .collect();
         }
+        let len = usize::from(self.allocated / 8);
+        cells
+            .flat_map(|cell| cell.to_le_bytes().into_iter().take(len))
+            .collect()
     }
 }
 
@@ -134,7 +143,7 @@ pub(super) fn try_encode(
 
 /// The frame encoded as `syntax` and decoded: the numbers of its samples, color by pixel, and the
 /// codestream. Checks the description that the encoder gives, and that the decoder finds nothing
-/// wrong with it.
+/// wrong with it, and returns the interpretation that the frame had.
 pub(super) fn round_trip(
     syntax: &str,
     decoder: impl Decoder + 'static,
@@ -146,17 +155,31 @@ pub(super) fn round_trip(
     let of = encoded.description();
     let expected = Image {
         planar: 0,
-        allocated: if image.stored <= 8 { 8 } else { 16 },
+        allocated: match (image.allocated, image.stored) {
+            (1, _) => 1,
+            (_, ..=8) => 8,
+            _ => 16,
+        },
         high_bit: image.stored - 1,
         ..image.clone()
     };
-    assert_eq!(Image::of(of).term, image.term);
-    assert_eq!(*of, PixelDescription::of(&expected.set()).unwrap());
+    // JPEG 2000 transforms the colors (PS3.5 §8.2.4).
+    let transformed = Image {
+        term: match image.term {
+            "RGB" if syntax == uids::JPEG2000_LOSSLESS => "YBR_RCT",
+            term => term,
+        },
+        ..expected.clone()
+    };
+    assert_eq!(Image::of(of).term, transformed.term);
+    let described = transformed.set();
+    assert_eq!(*of, PixelDescription::of(&described).unwrap());
 
     let stream = encoded.fragments().concat();
-    let (data, returned, found) = decode_as(syntax, decoder, &expected.set(), &stream).unwrap();
+    let (data, returned, found) = decode_as(syntax, decoder, &described, &stream).unwrap();
     assert_eq!(found, []);
-    assert_eq!(returned, *of, "the decoder returns the frame as described");
+    let expected_set = expected.set();
+    assert_eq!(returned, PixelDescription::of(&expected_set).unwrap());
     (numbers(&data, &expected), stream)
 }
 

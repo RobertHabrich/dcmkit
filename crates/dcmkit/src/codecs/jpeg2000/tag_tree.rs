@@ -82,6 +82,56 @@ impl Shape {
         }
         Ok(found)
     }
+
+    /// Fills the numbers of the nodes above the grid in `numbers`, which has those of the grid first: each is
+    /// the least of those below it.
+    pub(super) fn fill(&self, numbers: &mut [u16]) {
+        for two in self.levels[..self.depth].windows(2) {
+            let &[(width, start), (wide, start_above)] = two else {
+                return;
+            };
+            let Some((below, above)) = numbers.split_at_mut_checked(start_above as usize) else {
+                return;
+            };
+            above.fill(u16::MAX);
+            let rows = below[start as usize..].chunks(width as usize);
+            for (row, numbers) in rows.enumerate() {
+                for (column, number) in numbers.iter().enumerate() {
+                    if let Some(least) = above.get_mut(row / 2 * wide as usize + column / 2) {
+                        *least = (*least).min(*number);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The way back from [`decode`](Self::decode): writes the bits that say whether the number at `column` and
+    /// `row` of the grid is below `bound`, and which one it is, and none that were written before.
+    ///
+    /// `numbers` are those of all nodes, by [`fill`](Self::fill), and `nodes` what the bits so far say of them.
+    pub(super) fn encode(
+        &self,
+        numbers: &[u16],
+        nodes: &mut [Node],
+        (column, row): (u32, u32),
+        bound: u16,
+        mut put: impl FnMut(bool),
+    ) {
+        let mut least = 0;
+        for (level, (width, start)) in self.levels[..self.depth].iter().enumerate().rev() {
+            let at = (start + (row >> level) * width + (column >> level)) as usize;
+            let (Some(node), Some(number)) = (nodes.get_mut(at), numbers.get(at)) else {
+                return;
+            };
+            node.least = node.least.max(least);
+            while !node.is_known && node.least < bound {
+                node.is_known = node.least == *number;
+                put(node.is_known);
+                node.least += u16::from(!node.is_known);
+            }
+            least = node.least;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -161,6 +211,23 @@ mod tests {
 
     // Covers: REQ-CODEC-0008
     #[test]
+    fn the_example_of_the_standard_is_encoded() {
+        let shape = Shape::of(6, 3);
+        // T.800 Figure B.12 a), and the numbers of the nodes above that b) to d) have.
+        let grid = [1, 3, 2, 3, 2, 3, 2, 2, 1, 4, 3, 2, 2, 2, 2, 2, 1, 2];
+        let mut numbers = [&grid[..], &[0; 9]].concat();
+        shape.fill(&mut numbers);
+        assert_eq!(numbers[18..], [1, 1, 2, 2, 2, 1, 1, 1, 1]);
+        let (mut nodes, mut bits) = (vec![Node::default(); 27], vec![]);
+        for column in 0..3 {
+            let put = |bit| bits.push(u8::from(bit));
+            shape.encode(&numbers, &mut nodes, (column, 0), u16::MAX, put);
+        }
+        assert_eq!(bits, [0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1]);
+    }
+
+    // Covers: REQ-CODEC-0008
+    #[test]
     fn a_grid_without_a_number_has_no_node() {
         assert_eq!(Shape::of(0, 5).len(), 0);
         let whole = Shape::of(8192, 8192);
@@ -183,12 +250,19 @@ mod tests {
             let mut encoder = Encoder::new(width, height, &numbers);
             let shape = Shape::of(width.try_into().unwrap(), height.try_into().unwrap());
             let mut nodes = vec![Node::default(); shape.len() as usize];
+            let mut all = numbers.clone();
+            all.resize(nodes.len(), 0);
+            shape.fill(&mut all);
+            let mut said = nodes.clone();
             for bound in bounds {
                 for (at, number) in numbers.iter().enumerate() {
                     let mut bits = Vec::new();
                     encoder.encode(at % width, at / width, bound, &mut bits);
-                    let mut bits = bits.into_iter();
                     let place = ((at % width).try_into().unwrap(), (at / width).try_into().unwrap());
+                    let mut ours = Vec::new();
+                    shape.encode(&all, &mut said, place, bound, |bit| ours.push(bit));
+                    prop_assert_eq!(&ours, &bits, "the encoder of the library");
+                    let mut bits = bits.into_iter();
                     let found = shape.decode(&mut nodes, place, bound, || bits.next().ok_or(()));
                     prop_assert_eq!(found, Ok(Some(*number).filter(|number| *number < bound)));
                     prop_assert_eq!(bits.next(), None);

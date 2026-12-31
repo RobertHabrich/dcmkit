@@ -14,20 +14,20 @@ use crate::codecs::jpeg2000::packed::{Packed, Segments};
 pub(super) mod marker {
     pub(in crate::codecs::jpeg2000) const SOC: u8 = 0x4F;
     pub(super) const CAP: u8 = 0x50;
-    pub(super) const SIZ: u8 = 0x51;
-    pub(super) const COD: u8 = 0x52;
+    pub(in crate::codecs::jpeg2000) const SIZ: u8 = 0x51;
+    pub(in crate::codecs::jpeg2000) const COD: u8 = 0x52;
     pub(super) const COC: u8 = 0x53;
-    pub(super) const QCD: u8 = 0x5C;
+    pub(in crate::codecs::jpeg2000) const QCD: u8 = 0x5C;
     pub(super) const QCC: u8 = 0x5D;
     pub(super) const RGN: u8 = 0x5E;
     pub(super) const POC: u8 = 0x5F;
     pub(in crate::codecs::jpeg2000) const PPM: u8 = 0x60;
     pub(in crate::codecs::jpeg2000) const PPT: u8 = 0x61;
-    pub(super) const SOT: u8 = 0x90;
+    pub(in crate::codecs::jpeg2000) const SOT: u8 = 0x90;
     pub(in crate::codecs::jpeg2000) const SOP: u8 = 0x91;
     pub(in crate::codecs::jpeg2000) const EPH: u8 = 0x92;
-    pub(super) const SOD: u8 = 0x93;
-    pub(super) const EOC: u8 = 0xD9;
+    pub(in crate::codecs::jpeg2000) const SOD: u8 = 0x93;
+    pub(in crate::codecs::jpeg2000) const EOC: u8 = 0xD9;
 }
 
 /// The bits of the code-block style (T.800 Table A.19), and what goes with them.
@@ -55,8 +55,8 @@ const MOST_LEVELS: u8 = 32;
 const MOST_RESOLUTIONS: usize = MOST_LEVELS as usize + 1;
 
 /// The bytes of a segment SOT with its marker, and of the marker SOD.
-const SOT_LEN: usize = 12;
-const SOD_LEN: usize = 2;
+pub(super) const SOT_LEN: usize = 12;
+pub(super) const SOD_LEN: usize = 2;
 
 /// A marker segment, whose content is read from the front.
 struct Segment<'c> {
@@ -313,12 +313,24 @@ pub(super) struct Style {
     pub(super) precincts: [u8; MOST_RESOLUTIONS],
 }
 
+/// The size of a precinct where none is stated: the largest one.
+const WHOLE: u8 = 0xFF;
+
 impl Style {
+    /// That of the encoder: the reversible transformation, code blocks of 64 by 64, and the largest precincts.
+    pub(super) const fn reversible(levels: u8) -> Self {
+        Self {
+            levels,
+            block: [6; 2],
+            modes: 0,
+            reversible: true,
+            precincts: [WHOLE; MOST_RESOLUTIONS],
+        }
+    }
+
     fn read(segment: &mut Segment<'_>, own_precincts: bool) -> Result<Self, Jpeg2000Error> {
         /// The bits of the style that T.814 has for its block coder.
         const HIGH_THROUGHPUT: u8 = 0xC0;
-        /// The size where no precincts are stated: the largest one.
-        const WHOLE: u8 = 0xFF;
         let at = segment.at;
         let [levels, width, height, modes, transformation] = segment.take()?;
         if levels > MOST_LEVELS {

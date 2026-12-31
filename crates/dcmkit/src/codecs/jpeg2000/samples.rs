@@ -139,6 +139,16 @@ pub(super) fn untransform<T: Sample>(planes: &mut [Vec<T>]) {
     }
 }
 
+/// Does the reversible multiple component transformation of red, green and blue, level-shifted (T.800
+/// Equations G-3 to G-5), the way back from [`untransform`].
+pub(super) fn transform([red, green, blue]: [&mut [i32]; 3]) {
+    for ((first, second), third) in red.iter_mut().zip(green).zip(blue) {
+        let (red, green, blue) = (*first, *second, *third);
+        // Of samples of 16 bits, so that none overflows.
+        [*first, *second, *third] = [(red + 2 * green + blue) >> 2, blue - green, red - green];
+    }
+}
+
 /// The frame, color by pixel, and how its samples are.
 pub(super) struct Frame<'f> {
     pub(super) data: &'f mut [u8],

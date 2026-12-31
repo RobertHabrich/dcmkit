@@ -62,13 +62,27 @@ impl State {
         ((self.0 & 0xFFFF_0000) as u64) << 32
     }
 
+    /// That probability as it is, in units of 2 to the power of -16.
     #[inline]
-    const fn after_more(self) -> Self {
+    pub(super) const fn estimate(self) -> u32 {
+        self.0 >> 16
+    }
+
+    /// The more probable symbol.
+    #[inline]
+    pub(super) const fn symbol(self) -> bool {
+        self.0 & 1 != 0
+    }
+
+    /// The state after the more probable symbol.
+    #[inline]
+    pub(super) const fn after_more(self) -> Self {
         STATES[(self.0 >> 8 & 0x7F) as usize]
     }
 
+    /// The state after the less probable symbol.
     #[inline]
-    const fn after_less(self) -> Self {
+    pub(super) const fn after_less(self) -> Self {
         STATES[(self.0 >> 1 & 0x7F) as usize]
     }
 }
@@ -223,7 +237,7 @@ impl Decisions for ArithmeticDecoder<'_> {
     fn decide(&mut self, context: usize) -> bool {
         let state = self.contexts[context];
         let probability = state.probability();
-        let symbol = state.0 & 1 != 0;
+        let symbol = state.symbol();
         self.interval -= probability;
         if self.code < self.interval {
             if self.interval >> 63 != 0 {

@@ -20,6 +20,7 @@ pub(super) const EXTENDED: TransferSyntax = compressed(uids::JPEG_EXTENDED12_BIT
 pub(super) const LOSSLESS: TransferSyntax = compressed(uids::JPEG_LOSSLESS);
 pub(super) const LOSSLESS_SV1: TransferSyntax = compressed(uids::JPEG_LOSSLESS_SV1);
 pub(super) const LS_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_LOSSLESS);
+pub(super) const J2K_LOSSLESS: TransferSyntax = compressed(uids::JPEG2000_LOSSLESS);
 pub(super) const UNCOMPRESSED: TransferSyntax =
     compressed(uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN);
 
@@ -156,12 +157,21 @@ pub(super) fn descriptions(
         let frame = frame.unwrap();
         assert_eq!(frame.contradictions(), []);
         let description = frame.description();
-        assert_eq!(description, frames.description(), "by the attributes");
+        let attributes = frames.description();
+        let interpretation = description.photometric_interpretation();
+        if *attributes.photometric_interpretation() == PhotometricInterpretation::YbrRct {
+            // How the colors are encoded, which decoding undoes (PS3.5 §8.2.4).
+            assert_eq!(*interpretation, PhotometricInterpretation::Rgb);
+            assert_eq!(description.bits_allocated(), attributes.bits_allocated());
+            assert_eq!(description.high_bit(), attributes.high_bit());
+        } else {
+            assert_eq!(description, attributes, "by the attributes");
+        }
         (
             description.rows(),
             description.columns(),
             description.samples_per_pixel(),
-            description.photometric_interpretation().clone(),
+            interpretation.clone(),
             description.bits_stored(),
             description.sample_type() == SampleType::Signed,
         )
