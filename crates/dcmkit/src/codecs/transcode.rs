@@ -66,6 +66,17 @@ use view::{PixelData, view};
 /// The colors are not converted either. A JPEG image in `YBR_FULL_422` decodes to `YBR_FULL`, and is
 /// written as that.
 ///
+/// # Planar Configuration
+/// The attribute says how the samples of the image that is written are stored, and an encoder says it
+/// (PS3.3 §C.7.6.3.1.3). The one place where the standard asks for the one that the image would not have
+/// is an ultrasound image of `YBR_FULL`: under RLE Lossless it is color by plane, Planar Configuration 1
+/// (PS3.3 Table C.8-23, §C.8.5.6.1.16), and the transcoder separates the samples into planes before it
+/// encodes them. Whether an image is an ultrasound one is decided as the validator's rule `V0404` does:
+/// its SOP Class, that of the data set or else the Media Storage SOP Class of the File Meta
+/// Information, has an IOD with the US Image Module (PS3.3 §C.8.5.6), and it has more than one sample
+/// per pixel. Under JPEG Lossless and JPEG-LS Lossless the Planar Configuration is 0, as that table asks
+/// of them. Any other image keeps the order it has where the target allows it (PS3.5 Table 8.2.2-1).
+///
 /// # A compressed image and its attributes
 /// Where a compressed frame says something else than the attributes, the frame is right (PS3.5 §8.2.1).
 /// The attributes are corrected to it, and it is reported ([`TranscodeIssue::Contradiction`]). Frames
@@ -611,7 +622,7 @@ impl Transcoder {
         let marked = is_marked(dataset);
         let mut sop_instance_uid = None;
         if to.is_encapsulated() {
-            let encoded = work.encode(&mut image, dataset, to)?;
+            let encoded = work.encode(&mut image, dataset, to, original.is_ultrasound())?;
             describe(
                 result,
                 image.declared(),

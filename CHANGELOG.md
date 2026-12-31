@@ -341,6 +341,11 @@ Each release names the edition of the DICOM standard its tables are generated fr
   ([ADR 0012](docs/decisions/0012-pixel-data-not-examined.md), #862).
 
 ### Fixed
+- **codecs:** `Transcoder` writes Planar Configuration (0028,0006) 1 for an ultrasound image of
+  `YBR_FULL` that it converts to RLE Lossless, with the samples in planes, as PS3.3 Table C.8-23
+  (§C.8.5.6.1.16) asks; it wrote 0, which dciodvfy reports as an unrecognized enumerated value. That
+  includes an image of `YBR_FULL_422` that is written as `YBR_FULL`, such as one decoded from JPEG
+  Baseline. Other images keep their order, and the lossless JPEG transfer syntaxes still get 0 (#966).
 - **codecs:** `Transcoder` notices a JPEG-LS image that was compressed with a loss, a scan with a
   NEAR above 0, in JPEG-LS Near-Lossless and in JPEG-LS Lossless. Where it decodes the frames and the
   image does not say so, it sets Lossy Image Compression (0028,2110) to 01, with the ratio and

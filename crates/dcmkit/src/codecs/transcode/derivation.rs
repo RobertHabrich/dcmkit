@@ -6,7 +6,8 @@ use crate::codecs::ImageTranscodeError;
 use crate::core::{Tag, Uid, Vr};
 use crate::dictionary::cid::Code;
 use crate::dictionary::{tags, uids};
-use crate::object::{DataElement, Dataset, Value, format_decimal_string};
+use crate::iod::{Iod, iod_for_sop_class};
+use crate::object::{DataElement, Dataset, Value, format_decimal_string, trim_padding};
 
 use super::view::take;
 
@@ -43,6 +44,7 @@ pub(in crate::codecs) fn method_of(uid: &str) -> Option<&'static str> {
 pub(super) struct Original {
     class: Option<Vec<u8>>,
     instance: Option<Vec<u8>>,
+    ultrasound: bool,
 }
 
 impl Original {
@@ -56,13 +58,65 @@ impl Original {
         Self {
             class: uid(tags::SOP_CLASS_UID, tags::MEDIA_STORAGE_SOP_CLASS_UID),
             instance: uid(tags::SOP_INSTANCE_UID, tags::MEDIA_STORAGE_SOP_INSTANCE_UID),
+            ultrasound: is_ultrasound(dataset, meta),
         }
+    }
+
+    /// Whether the image is an ultrasound image of more than one sample per pixel: one whose Planar
+    /// Configuration depends on the transfer syntax (PS3.3 Table C.8-23).
+    pub(super) const fn is_ultrasound(&self) -> bool {
+        self.ultrasound
     }
 
     /// Whether there is an instance that a new one would be another than.
     pub(super) const fn is_instance(&self) -> bool {
         self.instance.is_some()
     }
+}
+
+/// Whether `dataset` is an ultrasound image of more than one sample per pixel, as the validator's
+/// rule `V0404` decides it (`validate::photometric`, which the layering keeps this module from
+/// using): the IOD of its SOP Class has the US Image Module (PS3.3 §C.8.5.6), and Samples per Pixel
+/// (0028,0002) of the top level is more than 1.
+///
+/// The SOP Class is that of SOP Class UID (0008,0016), without its padding. Only where that is absent
+/// is it the Media Storage SOP Class UID (0002,0002) of `meta`, if there is one: an element that is
+/// there but empty, not text or not a value, names none, and neither does a retired SOP Class that
+/// has no IOD.
+fn is_ultrasound(dataset: &Dataset<'_>, meta: Option<&Dataset<'_>>) -> bool {
+    let samples = dataset
+        .get(tags::SAMPLES_PER_PIXEL)
+        .and_then(|element| element.as_u16s().ok())
+        .and_then(|values| values.first().copied());
+    if samples.is_none_or(|samples| samples <= 1) {
+        return false;
+    }
+    let class = match dataset.get(tags::SOP_CLASS_UID) {
+        Some(_) => uid_of(dataset, tags::SOP_CLASS_UID),
+        None => meta.and_then(|meta| uid_of(meta, tags::MEDIA_STORAGE_SOP_CLASS_UID)),
+    };
+    class
+        .and_then(iod_for_sop_class)
+        .is_some_and(has_us_image_module)
+}
+
+/// The UID `tag` of `dataset` holds, its padding removed; `None` if it is empty, not text, or not a
+/// value.
+fn uid_of<'d>(dataset: &'d Dataset<'_>, tag: Tag) -> Option<&'d str> {
+    let bytes = dataset.get(tag)?.value_bytes()?;
+    let bytes = trim_padding(Vr::Ui, bytes).unwrap_or(bytes);
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|uid| !uid.is_empty())
+}
+
+/// The section of the US Image Module (PS3.3 §C.8.5.6).
+const US_IMAGE: &str = "C.8.5.6";
+
+fn has_us_image_module(iod: &'static Iod) -> bool {
+    iod.modules
+        .iter()
+        .any(|used| used.module.section == US_IMAGE)
 }
 
 /// The value of `tag` without its padding, `None` if there is none.
@@ -327,4 +381,66 @@ fn coded(code: &Code) -> Dataset<'static> {
         item.insert(DataElement::bytes(tag, vr, value.as_bytes()));
     }
     item
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(samples: u16, class: Option<&str>) -> Dataset<'static> {
+        let mut dataset = Dataset::new();
+        dataset
+            .set_u16s(tags::SAMPLES_PER_PIXEL, &[samples])
+            .unwrap();
+        if let Some(class) = class {
+            dataset.set_str(tags::SOP_CLASS_UID, class).unwrap();
+        }
+        dataset
+    }
+
+    fn meta(class: &str) -> Dataset<'static> {
+        let mut meta = Dataset::new();
+        meta.set_str(tags::MEDIA_STORAGE_SOP_CLASS_UID, class)
+            .unwrap();
+        meta
+    }
+
+    /// The rule the validator's `V0404` applies (`validate::photometric`): the IOD of the SOP Class
+    /// has the US Image Module, and Samples per Pixel is more than 1; the SOP Class UID is that of
+    /// the data set, and only where there is none, the Media Storage SOP Class UID of the File Meta
+    /// Information.
+    // Covers: REQ-CODEC-0011
+    #[test]
+    fn an_ultrasound_image_is_decided_as_the_validator_does() {
+        let us = uids::ULTRASOUND_IMAGE_STORAGE;
+        let sc = uids::SECONDARY_CAPTURE_IMAGE_STORAGE;
+        let multi = uids::ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE;
+        assert!(is_ultrasound(&image(3, Some(us)), None));
+        assert!(is_ultrasound(&image(3, Some(multi)), None));
+        assert!(is_ultrasound(&image(3, Some(us)), Some(&meta(sc))));
+        assert!(is_ultrasound(&image(3, None), Some(&meta(us))));
+        assert!(!is_ultrasound(&image(1, Some(us)), None), "one sample");
+        assert!(!is_ultrasound(&image(3, Some(sc)), None));
+        assert!(
+            !is_ultrasound(&image(3, Some(sc)), Some(&meta(us))),
+            "the data set's wins"
+        );
+        assert!(!is_ultrasound(&image(3, None), None), "no SOP Class");
+        assert!(!is_ultrasound(&image(3, None), Some(&meta(sc))));
+        // The retired SOP Classes have no IOD in the edition, and the validator finds none for them.
+        let retired = uids::ULTRASOUND_IMAGE_STORAGE_RETIRED;
+        assert!(!is_ultrasound(&image(3, Some(retired)), None));
+        assert!(!is_ultrasound(&image(3, Some(retired)), Some(&meta(us))));
+        // An empty value is a SOP Class of the data set that names none: no fallback.
+        assert!(!is_ultrasound(&image(3, Some("")), Some(&meta(us))));
+        // Padding does not matter.
+        let mut padded = image(3, None);
+        let value = format!("{us}\0").into_bytes();
+        padded.insert(DataElement::bytes(tags::SOP_CLASS_UID, Vr::Ui, value));
+        assert!(is_ultrasound(&padded, None));
+        // Without Samples per Pixel, nothing is known of more than one.
+        let mut none = image(3, Some(us));
+        none.remove(tags::SAMPLES_PER_PIXEL);
+        assert!(!is_ultrasound(&none, None));
+    }
 }

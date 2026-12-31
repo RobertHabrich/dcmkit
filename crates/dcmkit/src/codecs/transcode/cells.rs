@@ -123,6 +123,43 @@ pub(super) fn repeat_chrominance(
     Ok(Some((full, description)))
 }
 
+/// `frame`, a native one of `YBR_FULL` with three samples, color by pixel, as one color by plane, with
+/// its description; `None` for any other frame, which stays as it is.
+///
+/// The cells are copied as they are: all of the first sample of a pixel, then those of the second
+/// and the third (PS3.3 §C.7.6.3.1.3).
+pub(super) fn separate_planes(
+    frame: &[u8],
+    description: &PixelDescription,
+) -> Result<Option<(Vec<u8>, PixelDescription)>, CodecError> {
+    let by_pixel = *description.photometric_interpretation() == PhotometricInterpretation::YbrFull
+        && description.samples_per_pixel() == 3
+        && description.planar_configuration() == Some(PlanarConfiguration::ColorByPixel)
+        && description.bits_allocated().is_multiple_of(8);
+    let size = usize::from(description.bits_allocated() / 8);
+    if !by_pixel || size == 0 || !frame.len().is_multiple_of(3 * size) {
+        return Ok(None);
+    }
+    let description = description.clone().with_samples(
+        3,
+        PhotometricInterpretation::YbrFull,
+        Some(PlanarConfiguration::ColorByPlane),
+    )?;
+    let plane = frame.len() / 3;
+    let mut planes = Vec::new();
+    reserve(&mut planes, frame.len())?;
+    planes.resize(frame.len(), 0);
+    for (at, pixel) in frame.chunks_exact(3 * size).enumerate() {
+        for (sample, cell) in pixel.chunks_exact(size).enumerate() {
+            let start = sample * plane + at * size;
+            if let Some(to) = planes.get_mut(start..start + size) {
+                to.copy_from_slice(cell);
+            }
+        }
+    }
+    Ok(Some((planes, description)))
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
@@ -205,6 +242,32 @@ mod tests {
                 stored < 16 && wide_cell_uses(&bytes, low, high.into(), signed)
             );
         }
+    }
+
+    // Covers: REQ-CODEC-0011
+    #[test]
+    fn the_samples_of_a_pixel_go_into_planes() {
+        let by_pixel = description("YBR_FULL", 3);
+        let frame = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+        let (planes, planar) = separate_planes(&frame, &by_pixel).unwrap().unwrap();
+        assert_eq!(planes, [1, 4, 7, 10, 2, 5, 8, 11, 3, 6, 9, 12]);
+        assert_eq!(
+            planar.planar_configuration(),
+            Some(PlanarConfiguration::ColorByPlane)
+        );
+        // Cells of 16 bits move whole.
+        let wide = by_pixel
+            .with_cell(16, 16, 15, SampleType::Unsigned)
+            .unwrap();
+        let (planes, _) = separate_planes(&frame, &wide).unwrap().unwrap();
+        assert_eq!(planes, [1, 2, 7, 8, 3, 4, 9, 10, 5, 6, 11, 12]);
+
+        let rgb = description("RGB", 3);
+        assert_eq!(separate_planes(&frame, &rgb).unwrap(), None);
+        let (_, by_plane) = separate_planes(&frame, &description("YBR_FULL", 3))
+            .unwrap()
+            .unwrap();
+        assert_eq!(separate_planes(&frame, &by_plane).unwrap(), None);
     }
 
     // Covers: REQ-CODEC-0011
