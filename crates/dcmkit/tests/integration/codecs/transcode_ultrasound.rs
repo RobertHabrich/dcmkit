@@ -304,6 +304,7 @@ fn classed(layout: Layout, class: Option<&str>, media: Option<&str>) -> DicomFil
 /// read, in the unit tests of the transcoder.)
 // Covers: REQ-CODEC-0011
 #[test]
+#[cfg_attr(miri, ignore = "one validation takes minutes under Miri (#580)")]
 fn an_ultrasound_image_is_what_the_validator_says() {
     let classes = [
         uids::ULTRASOUND_IMAGE_STORAGE,
