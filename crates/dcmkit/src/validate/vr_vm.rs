@@ -60,6 +60,10 @@
 //!   element's own outwards; where it has no valid value, nothing is selected. Checked only where
 //!   the transfer syntax is known to be explicit VR, and not in the items of a sequence encoded as
 //!   UN, as for the private UN above;
+//! - [`Rule::PixelDataNotEncapsulated`]: at the top level of a data set known to be in an
+//!   encapsulated transfer syntax, Pixel Data (7FE0,0010) that is not in Encapsulated Format (PS3.5
+//!   §A.4), or Float or Double Float Pixel Data. Of the form, not of the VR: it is reported beside a
+//!   [`Rule::VrNotSelected`] for the same element if both hold, the faults being two;
 //! - [`Rule::KnownTagAsUn`]: a known tag encoded as UN, which PS3.5 §6.2.2 allows. Not for a
 //!   Private Creator or an element of group 0002, which §6.2.2 forbids UN: those are
 //!   [`Rule::VrMismatch`]. Its value is in Implicit VR Little Endian whatever the transfer
@@ -119,6 +123,17 @@ use crate::validate::unread;
 /// How deep in sequence items the walk goes; as the presence checks do
 /// ([`presence`](crate::validate::presence)): items nested deeper are not checked.
 const MAX_DEPTH: usize = 256;
+
+/// The bytes of an item tag (FFFE,E000) at the start of a value, in little endian (PS3.5 §7.5).
+const ITEM_TAG: [u8; 4] = [0xFE, 0xFF, 0x00, 0xE0];
+
+/// The message of a native Pixel Data value of `length` bytes in an encapsulated transfer syntax.
+fn native_message(length: u64) -> String {
+    format!(
+        "Pixel Data (7FE0,0010) is native, a value of {length} bytes, in an encapsulated transfer \
+         syntax; at the top level it shall be in Encapsulated Format (PS3.5 §A.4)"
+    )
+}
 
 /// What the dictionary or the standard says of a tag, for these checks.
 struct Expected<'e> {
@@ -558,6 +573,7 @@ impl Walk<'_, '_, '_> {
                 return;
             }
             self.element(element, dataset, charset);
+            self.pixel_data_form(element);
             let Some(items) = element.items() else {
                 continue;
             };
@@ -583,6 +599,62 @@ impl Walk<'_, '_, '_> {
                 return;
             }
         }
+    }
+
+    /// Reports [`Rule::PixelDataNotEncapsulated`] for `element` if it is a top-level element of a
+    /// data set known to be in an encapsulated transfer syntax that PS3.5 §A.4 does not allow
+    /// there, once: Pixel Data (7FE0,0010) that is not in Encapsulated Format (a value of bytes,
+    /// read from a defined length, which names a sequence of items if it begins with an item tag),
+    /// or Float Pixel Data (7FE0,0008) or Double Float Pixel Data (7FE0,0009), which are native
+    /// whatever the transfer syntax (§8.2). A value without bytes is not looked at, nor is one
+    /// whose bytes are not read, but for its defined length.
+    fn pixel_data_form(&mut self, element: &DataElement<'_>) {
+        if !self.path.is_empty() || self.part != Part::Dataset || self.encapsulated != Some(true) {
+            return;
+        }
+        let tag = element.tag;
+        if tag == tags::FLOAT_PIXEL_DATA || tag == tags::DOUBLE_FLOAT_PIXEL_DATA {
+            let name = if tag == tags::FLOAT_PIXEL_DATA {
+                "Float Pixel Data"
+            } else {
+                "Double Float Pixel Data"
+            };
+            let message = format!(
+                "{name} {tag} is in a data set of an encapsulated transfer syntax, which shall not \
+                 be used where Float Pixel Data or Double Float Pixel Data is present (PS3.5 §A.4, \
+                 §8.2)"
+            );
+            self.report(Rule::PixelDataNotEncapsulated, tag, message);
+            return;
+        }
+        if tag != tags::PIXEL_DATA {
+            return;
+        }
+        let message = match &element.value {
+            Value::Bytes(bytes) if bytes.is_empty() => return,
+            // A defined-length sequence of items: the form of Encapsulated Format with a length
+            // where "the length shall be undefined".
+            Value::Bytes(bytes) if bytes.starts_with(&ITEM_TAG) => format!(
+                "Pixel Data (7FE0,0010) is a sequence of items of defined length ({} bytes) in an \
+                 encapsulated transfer syntax; at the top level it shall be in Encapsulated \
+                 Format, of undefined length (PS3.5 §A.4)",
+                bytes.len()
+            ),
+            Value::Bytes(_) => native_message(element.value_len()),
+            // Left unread, a value of a defined length: the reader keeps an undefined length as
+            // `DeferredEncapsulated`, so this is not Encapsulated Format, whatever its bytes are.
+            Value::Deferred(_) if element.value_len() > 0 => format!(
+                "Pixel Data (7FE0,0010) is not in Encapsulated Format, a value of {} bytes, in an \
+                 encapsulated transfer syntax; at the top level it shall be in Encapsulated \
+                 Format, of undefined length (PS3.5 §A.4)",
+                element.value_len()
+            ),
+            Value::Deferred(_)
+            | Value::Encapsulated(_)
+            | Value::DeferredEncapsulated(_)
+            | Value::Sequence(_) => return,
+        };
+        self.report(Rule::PixelDataNotEncapsulated, tag, message);
     }
 
     /// Checks one element of `dataset`, which or whose item has the character set `charset`.

@@ -839,7 +839,7 @@ fn a_color_ultrasound_image_gets_the_photometric_interpretation_of_each_target()
             let report = String::from_utf8_lossy(&report.stdout).into_owned();
             // The image was looked at: it lacks attributes that its IOD requires.
             assert!(report.contains("V0101"), "{name}: {report}");
-            for rule in ["V0403", "V0404"] {
+            for rule in ["V0210", "V0403", "V0404"] {
                 assert!(!report.contains(rule), "{name}: {report}");
             }
         }

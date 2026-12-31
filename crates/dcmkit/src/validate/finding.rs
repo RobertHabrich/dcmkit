@@ -427,6 +427,26 @@ pub enum Rule {
     /// of the encoded VR that is no whole number of values stays [`Rule::LengthNotMultiple`]
     /// whatever the dictionary.
     PrivateDictionaryMismatch = 209,
+    /// The top-level data set of an encapsulated transfer syntax holds Pixel Data (7FE0,0010) that
+    /// is not in Encapsulated Format, or Float or Double Float Pixel Data (PS3.5 §A.4, §8.2). PS3.5
+    /// §A.4 says of Pixel Data under such a transfer syntax: "It shall be Encapsulated Format if
+    /// present in the top-level Data Set", and its length shall be undefined. One rule, three
+    /// messages, reported once for the element:
+    /// - native Pixel Data, a value of bytes of a defined length;
+    /// - the same written as a sequence of items of a defined length, named as such where the value
+    ///   begins with an item tag (FFFE,E000);
+    /// - Float Pixel Data (7FE0,0008) or Double Float Pixel Data (7FE0,0009), which "shall not" be
+    ///   used with these transfer syntaxes (§A.4) and are native in a standard one (§8.2).
+    ///
+    /// Checked at the top level only, not in sequence items, where Pixel Data may be native (an
+    /// icon); and only where the [transfer
+    /// syntax](crate::validate::ValidateOptions::transfer_syntax) is known to be encapsulated,
+    /// Encapsulated Uncompressed Explicit VR Little Endian included, Deflated Explicit VR Little
+    /// Endian not. Not reported for a value without bytes. A value left unread is reported by
+    /// its defined length alone, which shows that it is not Encapsulated Format, and is worded so
+    /// (its bytes are not seen, so it is not called native). It is a different fault from the VR of that
+    /// Pixel Data ([`Rule::VrNotSelected`]), which may be reported for the same element.
+    PixelDataNotEncapsulated = 210,
 
     /// A value is longer than its VR allows (PS3.5 §6.2, Table 6.2-1): in bytes, AE 16, AS 4,
     /// CS 16, DA 8, DS 16, DT 26, IS 12, TM 14, UI 64; in characters, decoded under the
@@ -559,6 +579,7 @@ impl Rule {
         Self::ItemCountMismatch,
         Self::VrNotSelected,
         Self::PrivateDictionaryMismatch,
+        Self::PixelDataNotEncapsulated,
         Self::ValueTooLong,
         Self::InvalidCharacter,
         Self::MalformedValue,
@@ -619,6 +640,7 @@ impl Rule {
             Self::ItemCountMismatch => "PS3.3 §C.12.1.1.7.2",
             Self::VrNotSelected => "PS3.5 Annex A, §8.3; PS3.3 Annex C",
             Self::PrivateDictionaryMismatch => "PS3.5 §7.8.1, §6.2, §6.4",
+            Self::PixelDataNotEncapsulated => "PS3.5 §A.4, §8.2",
             Self::InvalidCharacter => "PS3.5 §6.2, §6.1.2",
             Self::MalformedValue => "PS3.5 §6.2, §9.1",
             Self::ValueNotChecked => "PS3.5 §6.1.2",
@@ -662,6 +684,7 @@ impl Rule {
             Self::ItemCountMismatch => Severity::Error,
             Self::VrNotSelected => Severity::Error,
             Self::PrivateDictionaryMismatch => Severity::Warning,
+            Self::PixelDataNotEncapsulated => Severity::Error,
             Self::ValueTooLong => Severity::Error,
             Self::InvalidCharacter => Severity::Error,
             Self::MalformedValue => Severity::Error,
@@ -931,6 +954,7 @@ mod tests {
             (Rule::ItemCountMismatch, 207),
             (Rule::VrNotSelected, 208),
             (Rule::PrivateDictionaryMismatch, 209),
+            (Rule::PixelDataNotEncapsulated, 210),
             (Rule::ValueTooLong, 301),
             (Rule::InvalidCharacter, 302),
             (Rule::MalformedValue, 303),

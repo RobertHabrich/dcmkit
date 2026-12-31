@@ -56,3 +56,9 @@ the same way the dictionary is generated from PS3.6.
 - milestone: 0.6
 - reference: PS3.5 §8.2; PS3.3 §C.8.5.6.1.2, §C.8.5.6.1.16
 - statement: The validator shall report as an error a standard Photometric Interpretation (0028,0004) that PS3.5 §8.2 does not allow: in native Pixel Data, one that is not encodable uncompressed; in encapsulated Pixel Data, where the transfer syntax is known, one not allowed for it; and, where the transfer syntax is known, one that the US Image Module does not allow for it in a color ultrasound image.
+
+## REQ-VAL-0010 — Pixel Data format by transfer syntax
+- status: implemented
+- milestone: 0.6
+- reference: PS3.5 §8.2, Annex A.4
+- statement: Where the transfer syntax is known to be an encapsulated one, the validator shall report as an error Pixel Data (7FE0,0010) at the top level of the data set that is not in Encapsulated Format, a sequence of items written with a defined length included, and Float Pixel Data (7FE0,0008) or Double Float Pixel Data (7FE0,0009) at the top level.

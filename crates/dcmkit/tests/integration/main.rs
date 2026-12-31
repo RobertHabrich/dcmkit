@@ -141,6 +141,7 @@ mod validate {
     mod miri_smoke;
     mod photometric;
     mod photometric_transcoded;
+    mod pixel_data_form;
     mod placement;
     mod presence;
     mod present_condition_false;

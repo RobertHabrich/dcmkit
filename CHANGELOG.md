@@ -53,6 +53,12 @@ Each release names the edition of the DICOM standard its tables are generated fr
   transfer syntax in a color ultrasound image (PS3.3 §C.8.5.6.1.2), such as `YBR_FULL_422` uncompressed.
   The transfer syntax is that of the File Meta Information or of
   `ValidateOptions::with_transfer_syntax`; without one only native Pixel Data is checked, by `V0403` (#850).
+- **validate, CLI:** a new error, `V0210` (`Rule::PixelDataNotEncapsulated`), so a file that had no
+  error can now have one, and `dcmkit validate` can exit differently for it: at the top level of a
+  data set in an encapsulated transfer syntax, Pixel Data (7FE0,0010) that is not in Encapsulated
+  Format (native, or a sequence of items written with a defined length), or Float or Double Float
+  Pixel Data (PS3.5 §A.4, §8.2). It needs the transfer syntax, from the File Meta Information or
+  `ValidateOptions::with_transfer_syntax`, and is not reported for Pixel Data in sequence items (#500).
 - **codecs:** a decoder can say that the codestream of a frame was compressed with a loss:
   `Decoded::with_loss(method)`, with the Defined Term of Lossy Image Compression Method (0028,2114)
   or a term of its own, and `Decoded::loss`. `ImageFrame::loss` gives it for a frame of
