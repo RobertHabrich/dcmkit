@@ -1,14 +1,20 @@
 //! JPEG 2000 (PS3.5 §8.2.4, Annex A.4.4), decoded by the crate `openjp2`.
 
 mod backend;
+#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod block;
 mod boxes;
 #[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod budget;
 #[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod coding;
+#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod contexts;
 mod error;
 mod headers;
 mod memory;
+#[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
+mod mq;
 #[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
 mod packets;
 #[allow(dead_code, reason = "decodes once the decoder is on it, later in #951")]
