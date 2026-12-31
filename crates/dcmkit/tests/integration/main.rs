@@ -135,6 +135,7 @@ mod validate {
     mod in_band_private;
     mod miri_smoke;
     mod photometric;
+    mod photometric_transcoded;
     mod placement;
     mod presence;
     mod present_condition_false;
