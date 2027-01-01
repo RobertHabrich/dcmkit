@@ -59,6 +59,45 @@ fn a_number_of_frames_is_read_or_absent() {
 }
 
 #[test]
+fn a_number_of_frames_of_any_vr_without_a_value_is_none() {
+    // Covers: REQ-OBJ-0010
+    for vr in [
+        Vr::Is,
+        Vr::Un,
+        Vr::Us,
+        Vr::Ob,
+        Vr::Ui,
+        Vr::Lo,
+        Vr::Ds,
+        Vr::Ul,
+    ] {
+        assert_eq!(frames(vr, b""), Ok(FrameLayout::new()), "{vr:?}");
+    }
+    let mismatch = |actual| {
+        Err(FrameError::Value {
+            tag: tags::NUMBER_OF_FRAMES,
+            source: ValueError::VrMismatch {
+                expected: &[Vr::Is],
+                actual,
+            },
+        })
+    };
+    for value in [&b" "[..], b"\0", b"\0\0", b" \0", b"\0 "] {
+        for vr in [Vr::Is, Vr::Lo, Vr::Ds] {
+            assert_eq!(
+                frames(vr, value),
+                Ok(FrameLayout::new()),
+                "{vr:?} {value:?}"
+            );
+        }
+        // A UI of padding only is a value of the wrong VR here, as PixelDescription reads it as none.
+        for vr in [Vr::Ui, Vr::Un, Vr::Us, Vr::Ob, Vr::Ul] {
+            assert_eq!(frames(vr, value), mismatch(vr), "{vr:?} {value:?}");
+        }
+    }
+}
+
+#[test]
 fn a_damaged_number_of_frames_is_an_error() {
     // Covers: REQ-OBJ-0010
     let tag = tags::NUMBER_OF_FRAMES;
@@ -66,7 +105,7 @@ fn a_damaged_number_of_frames_is_an_error() {
         let error = Err(FrameError::NumberOfFrames { value: number });
         assert_eq!(frames(Vr::Is, value), error);
     }
-    for (value, count) in [(&b"3\\4 "[..], 2), (b"3\\", 2), (b"\\\\", 3)] {
+    for (value, count) in [(&b"3\\4 "[..], 2), (b"3\\", 2), (b"\\2", 2), (b"\\\\", 3)] {
         let error = Err(FrameError::SeveralNumbersOfFrames { count });
         assert_eq!(frames(Vr::Is, value), error);
     }
