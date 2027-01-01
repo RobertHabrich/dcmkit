@@ -65,6 +65,8 @@ JPEG 2000 (ITU-T T.803). Lossless decoding has one right answer.
    and HTJ2K, Deflated Image Frame); for a lossy one, within a tolerance stated per transfer
    syntax in the corpus expectations (JPEG-LS near-lossless within its NEAR parameter). A
    decoder returns the colour components as encoded unless the caller asks for a conversion.
+   *(Changed 2027-01-01, #698: JPEG XL is the exception. `jxl` converts YCbCr and XYB to RGB and cannot
+   switch that off, so its color frames come back as RGB, and the decoded description says so.)*
    Where our JPEG decoder happens to match DCMTK's lossy output exactly, the corpus records it;
    the criterion does not require it.
 7. **Untrusted codestreams:** typed errors, no panic, allocations bounded by a caller-set limit,
