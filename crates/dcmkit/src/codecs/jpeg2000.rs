@@ -35,6 +35,7 @@ pub use error::Jpeg2000Error;
 
 use crate::codecs::decode::{allocatable, count, of_precision, reserve};
 use crate::codecs::jpeg2000::budget::Budget;
+use crate::codecs::jpeg2000::coding::TileCoding;
 use crate::codecs::jpeg2000::headers::{MainHeader, Size, TileParts};
 use crate::codecs::jpeg2000::samples::Frame;
 use crate::codecs::{
@@ -83,6 +84,16 @@ use crate::dictionary::uids;
 ///
 /// A codestream with another number of components than Samples per Pixel (0028,0002) is
 /// [`Jpeg2000Error::ComponentCount`]: nothing says what they mean then.
+///
+/// # A loss
+/// A codestream with the irreversible wavelet transformation (9/7), and so with the irreversible color
+/// transformation, in any component of any tile, is reported as compressed with a loss, as ISO 15444-1
+/// ([`Decoded::loss`], PS3.3 §C.7.6.1.1.5.1), in either transfer syntax. What counts is what each tile and
+/// component uses: a tile or component can override the main header (T.800 §A.6.1, §A.6.2), and one
+/// irreversible among reversible ones is enough. One with the reversible transformation only is reported as
+/// none. That is a limit: such a codestream may have been cut to a target size, leaving out layers of
+/// code-block data, and that is a loss too, but nothing in it says so. A decoder cannot tell it from a
+/// lossless one, and a guess could mark a lossless image as lossy, so the loss is not reported.
 ///
 /// # What is accepted
 /// This does not follow the standard but leaves the samples clear. It is read and reported, as
@@ -315,9 +326,16 @@ impl Decoder for Jpeg2000Decoder {
         let unread = tile::decode(codestream, &header, &parts, &mut frame, &mut budget)?;
 
         let found = contradictions(&header, &parts, &coded, wrapped, unread, request);
-        Ok(found
+        let frame = found
             .into_iter()
-            .fold(Decoded::new(data, description), Decoded::with_contradiction))
+            .fold(Decoded::new(data, description), Decoded::with_contradiction);
+        // The irreversible wavelet transformation (and with it the irreversible color transformation)
+        // rounds, in either transfer syntax; PS3.3 §C.7.6.1.1.5.1 has ISO 15444-1 for this.
+        Ok(if coded.reversible {
+            frame
+        } else {
+            frame.with_loss("ISO_15444_1")
+        })
     }
 }
 
@@ -354,16 +372,16 @@ impl Coded {
         });
         let transformed = (main && header.coding.transformed)
             || own().any(|own| own.coding.as_ref().is_some_and(|coding| coding.transformed));
-        let of_main = main
-            && !(header.coding.style.reversible
-                && (header.parameters.components.values()).all(|style| style.reversible));
-        let of_tile = own().any(|own| {
-            let coding = own.coding.as_ref().map(|coding| &coding.style);
-            (coding.into_iter().chain(own.components.values())).any(|style| !style.reversible)
+        // What each tile uses for each component, the tile's own headers before the main one (T.800
+        // §A.6.1, §A.6.2): one that a tile overrides does not count.
+        let components = u16::try_from(header.size.components.len()).unwrap_or(u16::MAX);
+        let irreversible = (0..).zip(&parts.tiles).any(|(number, tile)| {
+            let coding = TileCoding::new(header, tile, &parts.packed, number);
+            (0..components).any(|component| !coding.style(component).reversible)
         });
         Self {
             transformed,
-            reversible: !(of_main || of_tile),
+            reversible: !irreversible,
         }
     }
 }

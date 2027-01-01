@@ -403,6 +403,13 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `ISO_14495_1` as the method, and reports `TranscodeIssue::LossNotStated`, as it does for JPEG
   Baseline. It left such an image as it was. A source in a transfer syntax whose decoder reports
   no loss is as before (#940).
+- **codecs:** the JPEG 2000 decoder reports the irreversible wavelet transformation (9/7, with the
+  irreversible color transformation) of any tile or component as a loss, `ISO_15444_1`, under JPEG
+  2000 Image Compression and JPEG 2000 Image Compression (Lossless Only) alike, and `Transcoder`
+  sets Lossy Image Compression (0028,2110) to 01 for such an image that does not say so, as it does
+  for JPEG-LS, and reports `TranscodeIssue::LossNotStated`. It left such an image as it was. A
+  reversible codestream is reported as none, also where it may have been cut short to a target size,
+  which nothing in it tells (#949).
 - **validate:** an attribute whose row in one module says that its Type overrides another module's is
   no longer held to the Type overridden. A Secondary Capture image, single-frame or multi-frame,
   without Modality (0008,0060) has no `V0101` for it, and one with an empty Modality no `V0102`

@@ -11,6 +11,7 @@ use dcmkit::object::Dataset;
 use dcmkit::parser::read_file;
 
 use super::jpeg_ls_encoder::{Encoder, Scan};
+use super::jpeg2000_encoder::{Encoder as Jpeg2000Encoder, planes};
 use super::transcoded_images::{
     BASELINE, EXPLICIT, GRAY, LOSSLESS_SV1, Layout, RLE, compressed, file, image, text,
     with_fragments,
@@ -246,4 +247,75 @@ fn a_method_that_cannot_be_written_is_an_error() {
     let (transcoder, mut set) = own("own", &[1]);
     set.set_str(tags::LOSSY_IMAGE_COMPRESSION, "01").unwrap();
     assert!(transcoder.transcode(&file(from, set), EXPLICIT).is_ok());
+}
+
+const JPEG2000: TransferSyntax = compressed(uids::JPEG2000);
+const JPEG2000_LOSSLESS: TransferSyntax = compressed(uids::JPEG2000_LOSSLESS);
+
+/// An image of one frame of 16 by 16 samples in JPEG 2000, as the attributes of the data set have it: they
+/// do not say that it was compressed with a loss.
+fn jpeg2000(reversible: bool) -> Dataset<'static> {
+    let encoder = Jpeg2000Encoder {
+        reversible,
+        ..Jpeg2000Encoder::new(16, 16, 8, planes(1, 16, 16, 8))
+    };
+    with_fragments(image(LARGER, 1, Vec::new()), vec![encoder.encode()])
+}
+
+// Covers: REQ-CODEC-0011
+#[test]
+fn an_irreversible_jpeg_2000_source_that_does_not_say_so_is_marked() {
+    if cfg!(miri) {
+        return;
+    }
+    let transcoder = Transcoder::default();
+    for from in [JPEG2000, JPEG2000_LOSSLESS] {
+        for to in TARGETS {
+            let result = transcoder
+                .transcode(&file(from, jpeg2000(false)), to)
+                .unwrap();
+            // The lossless syntax has the codestream's loss as a contradiction too.
+            let issues = if from == JPEG2000_LOSSLESS { 2 } else { 1 };
+            assert_eq!(result.issues.len(), issues, "{from:?} {to:?}");
+            assert!(
+                result.issues.contains(&TranscodeIssue::LossNotStated),
+                "{from:?} {to:?}"
+            );
+            assert_eq!(result.sop_instance_uid, None, "it is the same image");
+            let set = read_file(&result.bytes).unwrap().dataset;
+            assert_eq!(
+                stated(&set),
+                (vec!["01".into()], vec!["ISO_15444_1".into()], 1)
+            );
+        }
+    }
+    // One that says so is not changed.
+    let mut set = jpeg2000(false);
+    set.set_str(tags::LOSSY_IMAGE_COMPRESSION, "01").unwrap();
+    let result = transcoder
+        .transcode(&file(JPEG2000, set), EXPLICIT)
+        .unwrap();
+    assert_eq!(result.issues, []);
+    let set = read_file(&result.bytes).unwrap().dataset;
+    assert_eq!(set.get(tags::LOSSY_IMAGE_COMPRESSION_METHOD), None);
+}
+
+// Covers: REQ-CODEC-0011
+#[test]
+fn a_reversible_jpeg_2000_source_is_left_as_it_is() {
+    if cfg!(miri) {
+        return;
+    }
+    let transcoder = Transcoder::default();
+    for from in [JPEG2000, JPEG2000_LOSSLESS] {
+        for to in TARGETS {
+            let result = transcoder
+                .transcode(&file(from, jpeg2000(true)), to)
+                .unwrap();
+            assert_eq!(result.issues, []);
+            let set = read_file(&result.bytes).unwrap().dataset;
+            assert_eq!(set.get(tags::LOSSY_IMAGE_COMPRESSION), None);
+            assert_eq!(set.get(tags::LOSSY_IMAGE_COMPRESSION_METHOD), None);
+        }
+    }
 }
