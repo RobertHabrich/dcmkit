@@ -19,10 +19,10 @@ pub const PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA: &str = "1.
 /// fragments hold is the transfer syntax's identity; the codecs of `dcmkit::codecs` decode some.
 ///
 /// Every entry is an [`ENCAPSULATED`] transfer syntax of Annex A.4 — the JPEG family (A.4.1),
-/// RLE (A.4.2), JPEG-LS (A.4.3), JPEG 2000 (A.4.4), MPEG-2 / MPEG-4 / HEVC video (A.4.5–A.4.9),
-/// JPEG XL (A.4.11), High-Throughput JPEG 2000 (A.4.10), Encapsulated Uncompressed (A.4.12)
-/// and Deflated Image Frame Compression (A.4.13) — including the retired JPEG processes, which
-/// read like any other fragments.
+/// RLE (A.4.2), JPEG-LS (A.4.3), JPEG 2000 with High-Throughput JPEG 2000 (A.4.4), MPEG-2 /
+/// MPEG-4 / HEVC video (A.4.5–A.4.10), Encapsulated Uncompressed (A.4.11), JPEG XL (A.4.12) and
+/// Deflated Image Frame Compression (A.4.13) — including the retired JPEG processes, which read
+/// like any other fragments.
 pub const ENCAPSULATED: &[&str] = &[
     uids::JPEG_BASELINE8_BIT,
     uids::JPEG_EXTENDED12_BIT,
