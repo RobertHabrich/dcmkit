@@ -4,7 +4,7 @@ Coverage-guided fuzzing with [cargo-fuzz] and libFuzzer of `dcmkit::parser::read
 REQ-PARSE-0006: whatever the input, reading returns a data set or a typed error with its byte
 offset, and never panics, hangs or allocates without bound; of what `dcmkit::net` does with
 the bytes a peer sends, for REQ-NET-0001 to REQ-NET-0005; and of what `dcmkit::codecs` does with
-compressed images, for REQ-CODEC-0004, REQ-CODEC-0011 and REQ-CODEC-0013.
+compressed images, for REQ-CODEC-0004, REQ-CODEC-0009, REQ-CODEC-0011 and REQ-CODEC-0013.
 
 This is a workspace of its own: the targets need a nightly toolchain and libFuzzer, which the
 stable workspace must not depend on.
@@ -16,7 +16,8 @@ stable workspace must not depend on.
 | `read_file` | arbitrary bytes |
 | `structured` | a plausible file built by [`arbitrary`] — Part-10 header, bare File Meta group or none; any of five encodings; elements, sequences, items and encapsulated Pixel Data with right or deliberately wrong lengths — then a few bytes damaged and possibly cut short. It reaches the structural error paths random bytes rarely get to. |
 | `net` | arbitrary bytes as an exchange with a peer: three bytes that choose the state the association starts in and the limits, then local events (timers, the connection, the application's requests), then the bytes the peer sends ([`src/net.rs`](src/net.rs) has the layout). |
-| `codec` | arbitrary bytes as the codestream of one frame, after ten that choose the transfer syntax, a limit and the attributes of the image ([`src/codecs/codec.rs`](src/codecs/codec.rs)). The transfer syntaxes are those the library has a decoder for in this build (see "A new codec" below). |
+| `codec` | arbitrary bytes as the codestream of one frame, after ten that choose the transfer syntax, a limit and the attributes of the image ([`src/codecs/codec.rs`](src/codecs/codec.rs)). The transfer syntaxes are those the library has a decoder for in this build (see "A new codec" below), but for JPEG XL. |
+| `jpeg_xl` | the same, for JPEG XL only, with frames of at most 64 KiB ([`src/codecs/jpeg_xl.rs`](src/codecs/jpeg_xl.rs)). It is apart as the crate that decodes does not bound its memory to the caller's limit ([#990](https://github.com/RobertHabrich/dcmkit/issues/990)). |
 | `transcode` | a small image instance and the transfer syntax to convert it to: 21 bytes that choose both transfer syntaxes, the limits, the attributes, the number of frames, the offset table, where the fragments are cut and whether there is an icon, then the pixel data ([`src/codecs/transcode.rs`](src/codecs/transcode.rs)). |
 | `encapsulate` | arbitrary bytes as a JPEG file. |
 
@@ -43,9 +44,9 @@ machine with the events all that stands for, as the driver of an association doe
   context.
 
 The targets of the codecs apply the checks in [`src/codecs/`](src/codecs/mod.rs), each to what the
-documentation promises. Nothing panics, and every error is a typed one that says something. And:
+documentation promises. Nothing panics, not even where the library catches it, and every error is a typed one that says something. And:
 
-- `codec`, of a frame that decodes: it is within the limit, and refused with a limit of one byte less;
+- `codec` and `jpeg_xl`, of a frame that decodes: it is within the limit, and refused with a limit of one byte less;
   it is as long as its description says; its samples can be read; and a decoder told to fill what is
   missing gives the same frame, or says what is missing;
 - `transcode`, of an image that is converted: the result reads; the Pixel Data made is within the
@@ -64,7 +65,7 @@ rest is by hand:
 
 - a codec behind a Cargo feature of `dcmkit` (ADR 0008, ADR 0009) is only there if the dependency in
   [`Cargo.toml`](Cargo.toml) enables the feature. Without it, the codec is not fuzzed, and nothing says
-  so. No codec is so far;
+  so. It enables `jpeg-xl`;
 - a decoder that can fill what is missing goes into `lenient` in `src/codecs/codec.rs`;
 - a transfer syntax that always loses something, as the library's own list has it, goes into
   `lossy_source` in `src/codecs/transcode.rs`; one that can be lossless too, as JPEG 2000 can, does
@@ -123,11 +124,12 @@ With the flags and seeds of CI, but for 60 seconds. libFuzzer adds what it finds
 directory, which has to exist; the others are only read.
 
 ```sh
-mkdir -p corpus/read_file corpus/structured corpus/net corpus/codec corpus/transcode corpus/encapsulate
+mkdir -p corpus/read_file corpus/structured corpus/net corpus/codec corpus/jpeg_xl corpus/transcode corpus/encapsulate
 cargo +nightly-2026-10-01 fuzz run read_file corpus/read_file seeds regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
 cargo +nightly-2026-10-01 fuzz run structured corpus/structured -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048
 cargo +nightly-2026-10-01 fuzz run net corpus/net seeds-net regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=64
 cargo +nightly-2026-10-01 fuzz run codec corpus/codec seeds-codec regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=34
+cargo +nightly-2026-10-01 fuzz run jpeg_xl corpus/jpeg_xl seeds-codec regressions -- -max_total_time=60 -max_len=65536 -timeout=60 -rss_limit_mb=4096 -malloc_limit_mb=1024
 cargo +nightly-2026-10-01 fuzz run transcode corpus/transcode seeds-transcode regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=12
 cargo +nightly-2026-10-01 fuzz run encapsulate corpus/encapsulate seeds-jpeg seeds-encapsulate regressions -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=4
 ```
@@ -163,11 +165,13 @@ document beside the frame:
 | Target | Limits it sets | Largest allocation | `-malloc_limit_mb` |
 |---|---|---|---|
 | `codec` | a frame of 4 MiB | of the decoder of JPEG 2000, 33 MiB: 8 times the frame, and 1 MiB. The others take at most the frame at once, and 3 MiB for some lines | 34 |
+| `jpeg_xl` | a frame of 64 KiB | not bounded by the limit: what ordinary images take is far below the number, and a finding is not always one of the library, so see [#990](https://github.com/RobertHabrich/dcmkit/issues/990) first | 1024 |
 | `transcode` | a frame of 1 MiB, 4 MiB of Pixel Data | of the decoder of JPEG 2000, 9 MiB; of an encoder, 10 MiB for some lines, 8 bytes for each of up to a million samples, 4 bytes for each sample of a component with JPEG 2000 (a frame of single bits is of 256 KiB at most there, so 8 MiB), or a codestream of JPEG-LS as it grows, which has at most 4 times the bits of the frame, twice; and the result as it grows, twice the Pixel Data | 12 |
 | `encapsulate` | a frame of 1 MiB | 3 MiB for some lines | 4 |
 
 An allocation of exactly the limit counts as over it. A codec that is added and documents more needs
-another number, here and in the workflow.
+another number, here and in the workflow. `jpeg_xl` also has 60 seconds for an input and 4 GiB in all, where
+the others have 10 seconds and 2 GiB.
 
 ## Seeds and regressions
 
@@ -187,7 +191,8 @@ another number, here and in the workflow.
 - `seeds-codec/`, `seeds-transcode/`, `seeds-encapsulate/` — the seeds of the targets of the codecs,
   written by the same command from `crates/dcmkit/tests/integration/codecs/fuzz_seeds.rs`: the
   codestreams of `seeds-jpeg/` with the attributes that go with them, and others of JPEG-LS, RLE
-  Lossless, Deflated Image Frame Compression and Encapsulated Uncompressed, and those of JPEG 2000, which `openjp2` encodes, one of them with
+  Lossless, Deflated Image Frame Compression and Encapsulated Uncompressed, files of JPEG XL from
+  `crates/dcmkit/tests/integration/codecs/jpeg_xl_files/`, and those of JPEG 2000, which `openjp2` encodes, one of them with
   the segments that it does not write itself: POC in the main header and in a tile, and COC; images to
   convert, from and to every transfer syntax with a codec; and JPEG files with the segments of JFIF, Exif, Adobe and ICC profiles, and comments. A codec that is
   added needs a seed that decodes and, with an encoder, one that is converted to it: the test that
