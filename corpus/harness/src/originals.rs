@@ -1,45 +1,47 @@
-//! Decoded frames against the uncompressed originals (REQ-CODEC-0010, #688): for a transfer syntax that
-//! no peer of [`pixel_parity`] decodes, but of which the corpus has images beside the file they were
+//! Decoded frames against the uncompressed originals (REQ-CODEC-0010, #688, #955): for every image of
+//! the corpus whose `[decoded."<file id>"]` table of the manifest names an `original`, the file it was
 //! compressed from.
 //!
-//! [`PAIRS`] names the two files of each. The library must find as many frames in both, describe them
-//! alike and give the same bytes, and nothing in the codestreams may contradict the data set. It needs
-//! no peer, so every run does it that selects either file, and reads the other from the cache. A file
-//! that is not in the manifest or the cache fails the run, and so does a pair of which no frame was
-//! compared.
+//! The library must find as many frames in both, describe them alike and give the same bytes, and
+//! nothing in the codestreams may contradict the data set. It needs no peer, so every run does it that
+//! selects either file of a pair, and reads the other from the cache. A file that is not in the manifest
+//! or the cache fails the run, and so does a pair of which no frame was compared. `--interop` has no
+//! second check of the same.
+//!
+//! The transfer syntax each file of a pair must have is pinned by the `transfer_syntax` that the manifest
+//! declares for its `[[file]]`, which the parse check (`check.rs`) holds the file to; a run of
+//! `--only originals` alone skips that check. Here a compressed file need only be encapsulated, and the
+//! original not.
 
 use std::path::Path;
 
 use dcmkit::codecs::{ImageFrame, ImageFrames};
-use dcmkit::dictionary::{tags, uids};
+use dcmkit::dictionary::tags;
 use dcmkit::object::{DicomFile, Value};
 use dcmkit::parser::read_file;
 
 use crate::manifest::{Entry, Manifest};
 use crate::{fetch, pixel_parity};
 
-/// A file, the transfer syntax its frames are compressed in, and the one it was made from.
-struct Pair {
-    compressed: &'static str,
-    transfer_syntax: &'static str,
-    original: &'static str,
+/// A compressed file, and the uncompressed one it was made from.
+struct Pair<'m> {
+    compressed: &'m str,
+    original: &'m str,
 }
 
-/// The pairs, by the ids of the manifest.
-const PAIRS: [Pair; 2] = [
-    // Three frames of 512 by 512 pixels of 1 bit.
-    Pair {
-        compressed: "pydicom-data/liver_deflate.dcm",
-        transfer_syntax: uids::DEFLATED_IMAGE_FRAME_COMPRESSION,
-        original: "pydicom-data/liver.dcm",
-    },
-    // 510 by 510, so that a frame ends within a byte, and has an odd number of them.
-    Pair {
-        compressed: "pydicom-data/liver_nonbyte_aligned_deflate.dcm",
-        transfer_syntax: uids::DEFLATED_IMAGE_FRAME_COMPRESSION,
-        original: "pydicom-data/liver_nonbyte_aligned.dcm",
-    },
-];
+/// The pairs that the `original` keys of the manifest name, by the ids of the manifest.
+fn pairs(manifest: &Manifest) -> Vec<Pair<'_>> {
+    let named = manifest.decoded.iter();
+    named
+        .filter_map(|(id, expect)| {
+            let original = expect.original.as_deref()?;
+            Some(Pair {
+                compressed: id,
+                original,
+            })
+        })
+        .collect()
+}
 
 /// Compares each pair that `wanted` has a file of, prints what that came to, and returns what is
 /// wrong. Under `report` it prints a line for each pair, and nothing is.
@@ -61,7 +63,7 @@ pub fn run(
     };
     let mut failures = Vec::new();
     let (mut images, mut frames) = (0, 0);
-    for pair in &PAIRS {
+    for pair in pairs(manifest) {
         let is_known = |id: &str| manifest.files.iter().any(|entry| entry.id == id);
         let is_wanted = |id: &str| wanted.iter().any(|entry| entry.id == id);
         let ids = [pair.compressed, pair.original];
@@ -69,7 +71,7 @@ pub fn run(
         if ids.into_iter().all(is_known) && !ids.into_iter().any(is_wanted) {
             continue;
         }
-        let outcome = check(pair, load);
+        let outcome = check(&pair, load);
         if report {
             let what = match &outcome {
                 Ok(frames) => format!("{frames} frame(s) as in {}", pair.original),
@@ -96,7 +98,7 @@ pub fn run(
 }
 
 /// How many frames of `pair` were compared, each the same in both files; or what is wrong.
-fn check(pair: &Pair, load: impl Fn(&str) -> Result<Vec<u8>, String>) -> Result<usize, String> {
+fn check(pair: &Pair<'_>, load: impl Fn(&str) -> Result<Vec<u8>, String>) -> Result<usize, String> {
     let [compressed, original] = [load(pair.compressed)?, load(pair.original)?];
     let read = |id, bytes| read_file(bytes).map_err(|error| format!("{id} does not read: {error}"));
     let compressed = read(pair.compressed, &compressed)?;
@@ -105,21 +107,21 @@ fn check(pair: &Pair, load: impl Fn(&str) -> Result<Vec<u8>, String>) -> Result<
         let element = file.dataset.get(tags::PIXEL_DATA);
         element.is_some_and(|element| matches!(element.value, Value::Encapsulated(_)))
     };
-    let transfer_syntax = compressed.meta.transfer_syntax_uid().unwrap_or_default();
-    if transfer_syntax != pair.transfer_syntax || !is_encapsulated(&compressed) {
-        return Err(format!(
-            "{} is not compressed in {}",
-            pair.compressed, pair.transfer_syntax
-        ));
+    if !is_encapsulated(&compressed) {
+        return Err(format!("{} is not compressed", pair.compressed));
     }
     if is_encapsulated(&original) {
         return Err(format!("{} is compressed itself", pair.original));
     }
-    let compared = compare(&compressed, &original)?;
-    if compared == 0 {
-        return Err("no frame was compared".to_owned());
+    at_least_one(compare(&compressed, &original)?)
+}
+
+/// `compared` frames, or the failure of a pair of which none was.
+fn at_least_one(compared: usize) -> Result<usize, String> {
+    match compared {
+        0 => Err("no frame was compared".to_owned()),
+        frames => Ok(frames),
     }
-    Ok(compared)
 }
 
 /// Compares the frames of the two, and says how many there are.
@@ -178,13 +180,13 @@ fn contradictions(frame: &ImageFrame<'_>) -> Vec<String> {
 mod tests {
     use super::*;
     use dcmkit::core::Vr;
+    use dcmkit::dictionary::uids;
     use dcmkit::encoding::{TransferSyntax, deflate};
     use dcmkit::object::{DataElement, Dataset, EncapsulatedPixelData, FileMeta};
     use dcmkit::parser::{WriteOptions, write_file};
 
-    const PAIR: Pair = Pair {
+    const PAIR: Pair<'static> = Pair {
         compressed: "compressed",
-        transfer_syntax: uids::DEFLATED_IMAGE_FRAME_COMPRESSION,
         original: "original",
     };
 
@@ -232,7 +234,7 @@ mod tests {
         let count = i32::try_from(fragments.len()).expect("few");
         let pixels = EncapsulatedPixelData::new(vec![], fragments);
         written(
-            PAIR.transfer_syntax,
+            uids::DEFLATED_IMAGE_FRAME_COMPRESSION,
             DataElement::encapsulated_pixel_data(pixels),
             count,
         )
@@ -278,6 +280,13 @@ mod tests {
     }
 
     #[test]
+    fn no_frame_compared_is_a_failure() {
+        assert_eq!(at_least_one(0), Err("no frame was compared".to_owned()));
+        assert_eq!(at_least_one(3), Ok(3));
+    }
+
+    /// A missing file, a compressed file that is not, and an original that is, each fail.
+    #[test]
     fn a_pair_that_says_nothing_fails() {
         let frames: Vec<u8> = (1..=12).collect();
         let [deflated, native] = [compressed(&frames), native(&frames)];
@@ -300,35 +309,145 @@ mod tests {
         }
     }
 
-    /// Whatever is selected, a file that the manifest no longer has is missed.
-    #[test]
-    fn a_pair_the_manifest_does_not_have_fails_the_run() {
-        let nothing = Manifest::parse("schema = 9\nfile = []\n", false).expect("a manifest");
-        let failures = run(&nothing, &[], Path::new("nowhere"), false);
-        assert_eq!(failures.len(), PAIRS.len());
-        assert!(failures[0].1[0].contains("is not in the manifest"));
-        assert!(run(&nothing, &[], Path::new("nowhere"), true).is_empty());
+    /// A manifest of the two files of [`PAIR`], `compressed` naming `original` (and an unrelated file,
+    /// `other`), with the files that are given in a cache of its own, which is returned.
+    fn with_cache(
+        name: &str,
+        compressed: Option<&[u8]>,
+        original: Option<&[u8]>,
+    ) -> (Manifest, std::path::PathBuf) {
+        let cache = std::env::temp_dir().join(format!(
+            "corpus-harness-originals-{}-{name}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&cache).expect("a directory");
+        let mut text = String::from("schema = 9\n");
+        for (id, bytes) in [("compressed", compressed), ("original", original)] {
+            // A file that is not in the cache has the hash of nothing.
+            let sha = fetch::sha256_hex(bytes.unwrap_or(id.as_bytes()));
+            if let Some(bytes) = bytes {
+                std::fs::write(fetch::cached(&cache, &sha), bytes).expect("a file");
+            }
+            text.push_str(&format!(
+                "[[file]]\nid = \"{id}\"\nsource = \"s\"\npath = \"{id}\"\nsha256 = \"{sha}\"\n\
+                 class = \"good\"\ntransfer_syntax = \"ExplicitVRLittleEndian\"\n\
+                 expect = {{ parse = \"ok\" }}\n"
+            ));
+        }
+        text.push_str("[decoded.\"compressed\"]\noriginal = \"original\"\n");
+        text.push_str("[sources.s]\nrepo = \"r\"\nurl = \"u\"\nterms = \"t\"\n");
+        let manifest = Manifest::parse(&text, false).expect("a manifest");
+        (manifest, cache)
     }
 
+    fn entries<'m>(manifest: &'m Manifest, ids: &[&str]) -> Vec<&'m Entry> {
+        let all = manifest.files.iter();
+        all.filter(|entry| ids.contains(&entry.id.as_str()))
+            .collect()
+    }
+
+    /// A manifest's `original` is enough to have the pair compared, and what differs fails the run.
+    // Covers: REQ-CODEC-0010
+    #[test]
+    fn a_pair_of_the_manifest_is_compared_and_a_difference_fails_the_run() {
+        let frames: Vec<u8> = (1..=12).collect();
+        let (deflated, plain) = (compressed(&frames), native(&frames));
+        let (manifest, cache) = with_cache("same", Some(&deflated), Some(&plain));
+        assert_eq!(pairs(&manifest).len(), 1);
+        for ids in [
+            &["compressed"][..],
+            &["original"],
+            &["compressed", "original"],
+        ] {
+            let failures = run(&manifest, &entries(&manifest, ids), &cache, false);
+            assert!(failures.is_empty(), "{failures:?}");
+        }
+        // Nothing of it selected: nothing is looked for.
+        assert!(run(&manifest, &[], &cache, false).is_empty());
+
+        let mut other = frames.clone();
+        other[3] ^= 1;
+        let (manifest, cache) = with_cache("differs", Some(&deflated), Some(&native(&other)));
+        let wanted = entries(&manifest, &["compressed"]);
+        let failures = run(&manifest, &wanted, &cache, false);
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].0, "compressed");
+        assert!(failures[0].1[0].contains("frame 0"), "{failures:?}");
+        // `--report` says so, and fails nothing.
+        assert!(run(&manifest, &wanted, &cache, true).is_empty());
+    }
+
+    /// A file of a pair that the cache does not have fails the run, selected or not.
+    // Covers: REQ-CODEC-0010
+    #[test]
+    fn a_pair_with_a_file_missing_fails_the_run() {
+        let frames: Vec<u8> = (1..=12).collect();
+        let (deflated, plain) = (compressed(&frames), native(&frames));
+        for (name, first, second, missing) in [
+            ("no-compressed", None, Some(&plain), "compressed"),
+            ("no-original", Some(&deflated), None, "original"),
+        ] {
+            let (manifest, cache) =
+                with_cache(name, first.map(Vec::as_slice), second.map(Vec::as_slice));
+            let wanted = entries(&manifest, &["compressed", "original"]);
+            let failures = run(&manifest, &wanted, &cache, false);
+            assert_eq!(failures.len(), 1);
+            let why = &failures[0].1[0];
+            assert!(
+                why.contains(&format!("{missing} is not in the cache")),
+                "{why}"
+            );
+        }
+        // And one that the manifest has lost.
+        let (mut manifest, cache) = with_cache("lost", Some(&deflated), Some(&plain));
+        manifest.files.retain(|entry| entry.id != "original");
+        let failures = run(&manifest, &[], &cache, false);
+        assert!(failures[0].1[0].contains("original is not in the manifest"));
+    }
+
+    /// A pair whose files give zero frames fails, at the data set's Number of Frames (the guard of
+    /// `at_least_one` is tested on its own).
+    // Covers: REQ-CODEC-0010
+    #[test]
+    fn a_pair_of_zero_frames_fails_the_run() {
+        let empty = compressed(&[]);
+        let (manifest, cache) = with_cache("empty", Some(&empty), Some(&native(&[])));
+        let wanted = entries(&manifest, &["compressed"]);
+        let failures = run(&manifest, &wanted, &cache, false);
+        assert_eq!(failures.len(), 1);
+        assert!(
+            failures[0].1[0].contains("Number of Frames"),
+            "{failures:?}"
+        );
+    }
+
+    /// The manifest of the corpus names the four pairs, and its `original` is all that an entry needs.
     #[test]
     fn the_manifest_has_the_pairs() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../manifest.toml");
         let manifest = Manifest::load(&path).expect("loads");
-        for pair in &PAIRS {
+        let pairs = pairs(&manifest);
+        assert_eq!(pairs.len(), 4);
+        for pair in &pairs {
             for id in [pair.compressed, pair.original] {
                 assert!(manifest.files.iter().any(|entry| entry.id == id), "{id}");
             }
         }
         // Nothing of them selected, nothing is looked for.
         assert!(run(&manifest, &[], Path::new("nowhere"), false).is_empty());
-        let one = manifest.files.iter().find(|e| e.id == PAIRS[0].original);
+        let one = manifest.files.iter().find(|e| e.id == pairs[0].original);
         let failures = run(
             &manifest,
             &[one.expect("an entry")],
             Path::new("nowhere"),
             false,
         );
-        assert_eq!(failures.len(), 1);
-        assert!(failures[0].1[0].contains("is not in the cache"));
+        // `liver.dcm` is the original of two images.
+        assert_eq!(failures.len(), 2);
+        assert!(
+            failures
+                .iter()
+                .all(|f| f.1[0].contains("is not in the cache"))
+        );
     }
 }

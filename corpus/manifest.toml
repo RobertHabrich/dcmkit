@@ -4626,3 +4626,9 @@ original = "pydicom-data/liver.dcm"
 [decoded."pydicom-data/liver_nonbyte_aligned_j2k.dcm"]
 gdcm = { outcome = "refuses", why = "GDCM 3.2.6 crashes on it, without a message; its codestream has a precision of 1, and Bits Allocated is 1" }
 original = "pydicom-data/liver_nonbyte_aligned.dcm"
+
+[decoded."pydicom-data/liver_deflate.dcm"]
+original = "pydicom-data/liver.dcm"
+
+[decoded."pydicom-data/liver_nonbyte_aligned_deflate.dcm"]
+original = "pydicom-data/liver_nonbyte_aligned.dcm"

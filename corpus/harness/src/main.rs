@@ -40,8 +40,9 @@
 //!   Every image among them whose frames the library decodes is rendered for display, its first,
 //!   middle and last frame, without an error, but for the three with segmented palettes
 //!   (REQ-CODEC-0012; see `render`).
-//!   The frames of the images in Deflated Image Frame Compression, which no peer decodes, must be
-//!   those of the uncompressed files they were made from (REQ-CODEC-0010; see `originals`).
+//!   The frames of every image whose `[decoded]` entry names an `original`, the uncompressed file it was
+//!   made from (the Deflated Image Frame and the 1-bit JPEG 2000 ones), must be that file's
+//!   (REQ-CODEC-0010; see `originals`), with no peer and in every run.
 //!   Every native image of unsigned samples of 8 bits, grayscale or color, is encoded as JPEG
 //!   Baseline, and what the library decodes of it must be as near to the original as the
 //!   quantization permits, and under `--interop` within the tolerance of what DCMTK's `dcmdjpeg` and
@@ -446,16 +447,6 @@ fn main() -> ExitCode {
                     refragment_peers: refragment::Peers::find(&tools, &root),
                     tolerances: manifest.decoded_tolerance.clone(),
                     expected: manifest.decoded.clone(),
-                    originals: manifest
-                        .decoded
-                        .iter()
-                        .filter_map(|(id, expect)| {
-                            let original = expect.original.as_ref()?;
-                            let mut files = manifest.files.iter();
-                            let file = files.find(|file| file.id == *original)?;
-                            Some((id.clone(), fetch::cached(&dir, &file.sha256)))
-                        })
-                        .collect(),
                     tools,
                 }
             });
@@ -589,8 +580,6 @@ struct Interop {
     tolerances: std::collections::BTreeMap<String, manifest::Tolerance>,
     /// `[decoded."<file id>"]` of the manifest.
     expected: std::collections::BTreeMap<String, manifest::DecodedExpect>,
-    /// Where the files are that these name as the original of an image, by the id of that image.
-    originals: std::collections::BTreeMap<String, PathBuf>,
 }
 
 /// Everything the checks count over the files of a run.
@@ -816,7 +805,6 @@ pub fn check_entry(
             peers: Ok(peers),
             tolerances,
             expected,
-            originals,
             ..
         }) = &options.interop
         && let Some(findings) = pixel_parity::run(
@@ -824,11 +812,7 @@ pub fn check_entry(
             file,
             path,
             peers,
-            (
-                tolerances,
-                expected.get(&entry.id),
-                originals.get(&entry.id).map(PathBuf::as_path),
-            ),
+            (tolerances, expected.get(&entry.id)),
         )
     {
         state.decoded_frames.count(&findings);
