@@ -44,12 +44,13 @@
 //!
 //! Clippy, the tests, the doc tests and the API docs run with `--all-features`, and cargo-deny
 //! checks the dependencies of every feature (`deny.toml`): the code behind the optional features
-//! of `dcmkit`, `tokio` and `jiff`, is checked as the rest is.
+//! of `dcmkit`, `tokio`, `jiff` and `jpeg-xl`, is checked as the rest is.
 //!
 //! What `--all-features` cannot see is checked apart, on `dcmkit` alone (ADR 0009, point 3).
 //! Without any feature, as an application that asks for none has it: clippy over every target, the
 //! doc tests, the API docs, and the tests of `net`, the one module that has code without `tokio`
-//! that is used otherwise with it, so that no pure module comes to use the driver or tokio. With each
+//! that is used otherwise with it, so that no pure module comes to use the driver or tokio, and those of
+//! `codecs`, of which `jpeg-xl` changes what a registry has (#698). With each
 //! feature alone: clippy over the library. The other tests do not run again: a feature adds
 //! modules and conversions, and changes nothing else they see.
 //!
@@ -85,7 +86,7 @@ const ACTIONLINT_FLAGS: [&str; 2] = ["-shellcheck=", "-pyflakes="];
 
 /// The optional features of `dcmkit`, each of which is checked alone too. ci.yml names the same
 /// ones, and a test here compares them with the manifest.
-const FEATURES: [&str; 2] = ["jiff", "tokio"];
+const FEATURES: [&str; 3] = ["jiff", "jpeg-xl", "tokio"];
 
 pub fn run(root: &Path) -> ExitCode {
     run_on(root, &mut Local { root })
@@ -369,12 +370,15 @@ fn packaged_library() -> Task {
 }
 
 /// The name of the step of [`tests_bare`].
-const TESTS_BARE: &str = "tests of net, dcmkit without features";
+const TESTS_BARE: &str = "tests of net and codecs, dcmkit without features";
 
 /// The unit and integration tests of the module `net`, its protocol parts, without the feature
-/// `tokio`: those whose name holds `net::`.
+/// `tokio`, and of `codecs` without the decoder that `jpeg-xl` brings: those whose name holds `net::`
+/// or `codecs::`.
 fn tests_bare() -> Task {
-    cargo(&["test", "-p", "dcmkit", "--lib", "--tests", "--", "net::"])
+    cargo(&[
+        "test", "-p", "dcmkit", "--lib", "--tests", "--", "net::", "codecs::",
+    ])
 }
 
 /// The name of the step of [`doc_tests_bare`].
@@ -751,6 +755,7 @@ mod tests {
             clippy(),
             clippy_bare(),
             clippy_with("jiff"),
+            clippy_with("jpeg-xl"),
             clippy_with("tokio"),
             cargo(&["deny", "check"]),
             Task::Trace,

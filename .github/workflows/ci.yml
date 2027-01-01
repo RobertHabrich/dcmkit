@@ -19,7 +19,8 @@
 #     (ADR 0009, point 3), is split the same way: clippy and the docs in `check`, the tests in
 #     `test`, each beside the builds whose dependencies it shares, and no job of its own. A
 #     feature only adds items, so the suite does not run once per feature: without any, the
-#     tests of `net` run, whose protocol must work without tokio (#587), and the doc tests.
+#     tests of `net` run, whose protocol must work without tokio (#587), those of `codecs`, of
+#     which `jpeg-xl` adds one (#698), and the doc tests.
 #   - `test` runs the test suite once, on Linux, instrumented by cargo-llvm-cov under nextest, then
 #     the doc tests, which nextest does not run. From that run it produces an lcov artifact (wire
 #     up Codecov later if desired) and fails below a line-coverage floor, ratcheted up by hand as
@@ -82,11 +83,12 @@ jobs:
         run: .github/scripts/check-workflows.sh
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
-      # A use of tokio or jiff, or of what needs one of them, outside its feature fails here.
+      # A use of tokio, jiff or jxl, or of what needs one of them, outside its feature fails here.
       - name: Clippy, dcmkit without features and with each alone
         run: |
           cargo clippy -p dcmkit --all-targets -- -D warnings
           cargo clippy -p dcmkit --features jiff -- -D warnings
+          cargo clippy -p dcmkit --features jpeg-xl -- -D warnings
           cargo clippy -p dcmkit --features tokio -- -D warnings
       - run: cargo deny check
       - name: Requirement/test traceability
@@ -271,14 +273,15 @@ jobs:
           tool: cargo-llvm-cov,cargo-nextest
       # nextest's default targets are those of `--all-targets` here but for the benchmarks
       # (`json_decode` and `operation` of dcmkit), which clippy builds and `cargo bench` measures;
-      # the examples have no tests. `--all-features` tests the optional features too (`jiff`
-      # and `tokio` of dcmkit), as clippy checks them.
+      # the examples have no tests. `--all-features` tests the optional features too (`jiff`,
+      # `jpeg-xl` and `tokio` of dcmkit), as clippy checks them.
       - run: cargo llvm-cov --no-report nextest --all-features
       - run: cargo test --doc --all-features
       # A plain build, as the doc tests above: not part of the coverage.
-      - name: Tests of net, dcmkit without features
+      # Those of codecs: a decoder that is not there is an error that names the feature.
+      - name: Tests of net and codecs, dcmkit without features
         # Quoted: a plain scalar cannot end in a colon.
-        run: "cargo test -p dcmkit --lib --tests -- net::"
+        run: "cargo test -p dcmkit --lib --tests -- net:: codecs::"
       - name: Doc tests, dcmkit without features
         run: cargo test -p dcmkit --doc
       - run: cargo llvm-cov report --lcov --output-path lcov.info

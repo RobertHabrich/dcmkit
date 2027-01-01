@@ -1,5 +1,5 @@
-//! What the fuzz targets of the codecs check: `codec`, `transcode` and `encapsulate`, for
-//! REQ-CODEC-0004, REQ-CODEC-0011 and REQ-CODEC-0013. A module for each, and here what they share:
+//! What the fuzz targets of the codecs check: `codec`, `jpeg_xl`, `transcode` and `encapsulate`, for
+//! REQ-CODEC-0004, REQ-CODEC-0009, REQ-CODEC-0011 and REQ-CODEC-0013. A module for each, and here what they share:
 //! the transfer syntaxes an input can name, the description of an image, and a limit.
 //!
 //! This directory is shared: `crates/dcmkit/tests/integration/codecs/fuzz_seeds.rs` includes it with
@@ -19,6 +19,7 @@ use dcmkit::object::{DataElement, Dataset, EncapsulatedPixelData};
 
 pub mod codec;
 pub mod encapsulate;
+pub mod jpeg_xl;
 pub mod transcode;
 
 /// The codecs of the library.
@@ -94,12 +95,17 @@ pub fn limit(byte: u8) -> usize {
 /// The largest [`limit`].
 pub const MAX_LIMIT: u8 = 0xFF;
 
+/// What the error says for a panic that the library caught in a crate it uses.
+pub const CAUGHT_PANIC: &str = "a panic in the JPEG XL decoder was caught";
+
 /// Formats what an application would show.
 ///
 /// # Panics
-/// If that is nothing.
+/// If that is nothing, or that there was a panic: a finding as well, though the library caught it.
 pub fn show(value: &impl Display) {
-    assert!(!value.to_string().is_empty(), "it says nothing");
+    let text = value.to_string();
+    assert!(!text.is_empty(), "it says nothing");
+    assert!(!text.contains(CAUGHT_PANIC), "{text}");
 }
 
 /// The bytes of an input from its start, 0 after its end.

@@ -744,10 +744,7 @@ impl<'d> Compressed<'d> {
     fn decoder(&self) -> Result<&dyn Decoder, CodecError> {
         self.decoder
             .as_deref()
-            .ok_or_else(|| CodecError::NoDecoder {
-                uid: self.transfer_syntax_uid.to_string(),
-                feature: None,
-            })
+            .ok_or_else(|| CodecRegistry::no_decoder(&self.transfer_syntax_uid))
     }
 }
 

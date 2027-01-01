@@ -38,15 +38,17 @@ fn a_dependency_comes_only_with_its_feature() {
     if cfg!(miri) {
         return;
     }
-    for (features, tokio, jiff) in [
-        (&[][..], false, false),
-        (&["--features", "tokio"], true, false),
-        (&["--features", "jiff"], false, true),
-        (&["--all-features"], true, true),
+    for (features, tokio, jiff, jxl) in [
+        (&[][..], false, false, false),
+        (&["--features", "tokio"], true, false, false),
+        (&["--features", "jiff"], false, true, false),
+        (&["--features", "jpeg-xl"], false, false, true),
+        (&["--all-features"], true, true, true),
     ] {
         let found = dependencies(features);
         assert_eq!(has(&found, "tokio"), tokio, "{features:?}");
         assert_eq!(has(&found, "jiff"), jiff, "{features:?}");
+        assert_eq!(has(&found, "jxl"), jxl, "{features:?}");
         assert!(!has(&found, "openjp2"), "{features:?}");
         // Which its own feature would bring, and which no feature here does.
         assert!(!has(&found, "rayon"), "{features:?}");

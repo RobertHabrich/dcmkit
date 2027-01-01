@@ -212,6 +212,8 @@ mod image;
 mod jpeg;
 mod jpeg2000;
 mod jpeg_ls;
+#[cfg(feature = "jpeg-xl")]
+mod jpeg_xl;
 mod markers;
 mod native;
 mod photometric;
@@ -241,6 +243,9 @@ pub use error::{
 pub use image::{ImageFrame, ImageFrames};
 pub use jpeg::{JpegBaselineEncoder, JpegColor, JpegDecoder, JpegError, JpegLosslessEncoder};
 pub use jpeg_ls::{JpegLsDecoder, JpegLsEncoder, JpegLsError};
+#[cfg(feature = "jpeg-xl")]
+#[cfg_attr(docsrs, doc(cfg(feature = "jpeg-xl")))]
+pub use jpeg_xl::{JpegXlDecoder, JpegXlError};
 pub use jpeg2000::{Jpeg2000Decoder, Jpeg2000Encoder, Jpeg2000Error};
 pub use native::NativeFrames;
 pub use photometric::PhotometricInterpretation;

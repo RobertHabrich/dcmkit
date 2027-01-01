@@ -353,7 +353,11 @@ pub fn check(input: &[u8]) -> Outcome {
         made += made_len(&read.dataset);
         // A transfer syntax that always loses something is to be named here, as the library's own
         // list has it (PS3.3 §C.7.6.1.1.5). Not one that can be lossless too, as JPEG 2000 can.
-        let lossy_source = [uids::JPEG_BASELINE8_BIT, uids::JPEG_EXTENDED12_BIT];
+        let lossy_source = [
+            uids::JPEG_BASELINE8_BIT,
+            uids::JPEG_EXTENDED12_BIT,
+            uids::JPEGXLJPEG_RECOMPRESSION,
+        ];
         if registry().is_lossy(to.uid()) == Some(true) || lossy_source.contains(&from.uid()) {
             let stated = read.dataset.get(tags::LOSSY_IMAGE_COMPRESSION);
             let stated = stated.and_then(|element| element.strings().ok());

@@ -383,15 +383,41 @@ fn a_transfer_syntax_without_a_codec_is_an_error_of_the_frame() {
         matches!(&error, CodecError::NoEncoder { uid, feature: None }
         if uid == uids::JPEG2000MC)
     );
+}
 
-    // As one is that a feature would bring; none does now.
-    let feature = Some("other");
-    let uid = "1.2".to_owned();
-    assert_eq!(
-        CodecError::NoDecoder { uid, feature }.to_string(),
-        "there is no decoder for the transfer syntax 1.2; the Cargo feature `other` of dcmkit \
-         has one"
-    );
+/// JPEG XL is the one codec behind a feature, and only its decoder is: no feature has an encoder.
+// Covers: REQ-CODEC-0004, REQ-CODEC-0009
+#[test]
+fn a_codec_whose_feature_is_off_is_an_error_that_names_it() {
+    let codecs = CodecRegistry::new();
+    let set = with_fragments(image(GRAY, (1, 2), 8, 1), vec![], vec![vec![1, 2]]);
+    let description = PixelDescription::of(&set).unwrap();
+    for uid in [
+        uids::JPEGXL_LOSSLESS,
+        uids::JPEGXLJPEG_RECOMPRESSION,
+        uids::JPEGXL,
+    ] {
+        for uid in [uid.to_owned(), format!("{uid}\0")] {
+            let frames = ImageFrames::of(&set, &uid, &codecs).unwrap();
+            let ImageFrameError::Codec { source, .. } = frames.get(0).unwrap_err() else {
+                panic!("{uid}");
+            };
+            if cfg!(feature = "jpeg-xl") {
+                assert!(matches!(source, CodecError::Malformed(_)), "{source}");
+            } else {
+                let uid = uid.trim_end_matches('\0');
+                assert_eq!(
+                    source.to_string(),
+                    format!(
+                        "there is no decoder for the transfer syntax {uid}; the Cargo feature \
+                         `jpeg-xl` of dcmkit has one"
+                    )
+                );
+            }
+            let error = codecs.encode(&uid, &[1, 2], &description).unwrap_err();
+            assert!(matches!(error, CodecError::NoEncoder { feature: None, .. }));
+        }
+    }
 }
 
 /// The registry has a decoder of JPEG 2000 Part 1 in every build, and none for the other codestreams that
