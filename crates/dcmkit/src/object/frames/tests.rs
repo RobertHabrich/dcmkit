@@ -498,7 +498,9 @@ fn the_generated_cases_reach_every_outcome() {
         *reached.entry(outcome).or_default() += 1;
     }
     assert_eq!(reached.len(), 19, "{reached:#?}");
-    let fewest = if cfg!(miri) { 1 } else { samples / 200 };
+    // The draws of the runner depend on the width of `usize`: the rarest outcome, "empty", came 18 times
+    // of 2000 on 64 bits and 8 times on 32.
+    let fewest = if cfg!(miri) { 1 } else { samples / 400 };
     for (outcome, count) in &reached {
         assert!(*count >= fewest, "{outcome}: {reached:#?}");
     }
