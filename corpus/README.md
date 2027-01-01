@@ -834,7 +834,7 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   has the same images uncompressed, their `original`, and every frame is that. The two the library does
   not decode have a header that other bytes overwrote, and 65535 bits allocated.
 - **An `original`** in the `[decoded."<file id>"]` table is the id of another file of the corpus, with the
-  same image uncompressed: every frame the library decodes must be that file's, byte for byte.
+  same image uncompressed. It is checked by [`originals`](#uncompressed-originals), not by this step.
 - **Needs:** DCMTK's `dcmdrle`, `dcmdjpeg` and `dcmdjpls` beside `dcmdump`, and a Python that imports `gdcm`.
   Without them `--interop` runs the rest and prints that the comparison is skipped; where `CI` is
   set, as it is in GitHub Actions, that fails the run. The step is part of
@@ -842,21 +842,22 @@ that the output is conformant, beyond our own reader agreeing with our writer.
 
 ### Uncompressed originals
 
-For Deflated Image Frame Compression (#688; REQ-CODEC-0010) there is no peer: DCMTK 3.7.0's tools say
-the transfer syntax is not supported, pydicom 3.0.2 has no decoder for it, and GDCM 3.2.6 cannot change
-the transfer syntax to Explicit VR Little Endian (each tried on an image of the corpus). So the summary of
-`--interop` does not count its images. But the corpus has the uncompressed files that its two images were
-made from, and `harness/src/originals.rs` compares each pair, by a table there:
+An image of which the corpus has the uncompressed file it was made from names it as its `original`, in
+its `[decoded."<file id>"]` table of the manifest; that is the one source of the pairs. The four today
+are the two images in Deflated Image Frame Compression (#688; REQ-CODEC-0010) and the two of JPEG 2000,
+each with `pydicom-data/liver.dcm` or `liver_nonbyte_aligned.dcm`: three frames of 1-bit pixels, those
+of the second pair ending within a byte, and an odd number of bytes. For Deflated Image Frame there is
+no peer (DCMTK 3.7.0's tools say the transfer syntax is not supported, pydicom 3.0.2 has no decoder
+for it, and GDCM 3.2.6 cannot change the transfer syntax to Explicit VR Little Endian; each tried on an
+image of the corpus), and for the 1-bit JPEG 2000 images GDCM crashes, so `harness/src/originals.rs`
+compares them:
 
-- **What:** `pydicom-data/liver_deflate.dcm` with `liver.dcm`, and `liver_nonbyte_aligned_deflate.dcm`
-  with `liver_nonbyte_aligned.dcm`, three frames of 1-bit pixels each. A frame of the second pair ends
-  within a byte, and has an odd number of bytes.
-- **What must hold:** as many frames, the same description and the same bytes, and no contradiction. A
-  file of a pair that is missing, in the manifest or the cache, fails the run, and so does a pair of
-  which no frame was compared.
-- **When:** in every run, without `--interop`, that selects a file of the pair. `--report` prints a line
-  for each pair, `ORIGINAL <id>`. The `original` of a `[decoded."<file id>"]` table (above) is another
-  check, of `--interop` only.
+- **What must hold:** as many frames, the same description and the same bytes, and no contradiction
+  between the codestreams and the data set. A file of a pair that is missing, in the manifest or the
+  cache, fails the run, and so does a pair of which no frame was compared.
+- **When:** in every run, without `--interop` or any peer, that selects a file of the pair. `--report`
+  prints a line for each pair, `ORIGINAL <id>`. `--interop` has no second check of it, and its summary
+  of the [decoded frames](#decoded-frames) counts only what a peer decodes or the library refuses.
 
 ### Decoding what the library encodes
 
