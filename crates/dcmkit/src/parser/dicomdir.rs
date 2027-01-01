@@ -354,19 +354,25 @@ mod tests {
         let links = Links::resolve(&dataset).expect("resolves");
         let first = tags::OFFSET_OF_THE_FIRST_DIRECTORY_RECORD_OF_THE_ROOT_DIRECTORY_ENTITY;
         let mut placement = Placement::default();
-        placement.records.push(0x1_0000_0000);
+        placement.records.push(0x0102_0304);
         placement.values.insert((Holder::Root, first), 0);
         let mut out = [0; 4];
-        assert_eq!(
-            links.patch(&placement, &mut out),
-            Err(WriteError::DirectoryOffset {
-                record: None,
-                tag: first,
-                problem: DirectoryOffsetProblem::BeyondFourGib {
-                    position: 0x1_0000_0000
-                },
-            })
-        );
+        // A position past four GiB exists only where `usize` holds one: on a 32-bit target every position
+        // fits the 4-byte offset, and the refusal cannot be reached.
+        #[cfg(target_pointer_width = "64")]
+        {
+            placement.records[0] = 0x1_0000_0000;
+            assert_eq!(
+                links.patch(&placement, &mut out),
+                Err(WriteError::DirectoryOffset {
+                    record: None,
+                    tag: first,
+                    problem: DirectoryOffsetProblem::BeyondFourGib {
+                        position: 0x1_0000_0000
+                    },
+                })
+            );
+        }
         placement.records[0] = 0x0102_0304;
         links.patch(&placement, &mut out).expect("patches");
         assert_eq!(out, [4, 3, 2, 1]);

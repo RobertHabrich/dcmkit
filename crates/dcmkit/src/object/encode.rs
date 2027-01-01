@@ -874,13 +874,16 @@ mod tests {
     fn the_field_must_fit_a_length_field() {
         // Covers: REQ-OBJ-0011
         // What could not be built in a test: only the check.
+        // Two past the largest length field: on a 32-bit target `usize` ends at one past it, which the
+        // saturation keeps from overflowing, and which is over the maximum all the same.
+        let past = MAX_FIELD_LEN.saturating_add(2);
         assert_eq!(check_field_len(Vr::Ut, 1, MAX_FIELD_LEN), Ok(()));
         assert_eq!(
-            check_field_len(Vr::Ut, 1, MAX_FIELD_LEN + 2),
+            check_field_len(Vr::Ut, 1, past),
             Err(SetError::ValueTooLong {
                 index: 0,
                 vr: Vr::Ut,
-                len: MAX_FIELD_LEN + 2,
+                len: past,
                 max: MAX_FIELD_LEN
             })
         );
@@ -890,16 +893,16 @@ mod tests {
             "values add up"
         );
         assert_eq!(
-            check_field_len(Vr::Lo, 3, MAX_FIELD_LEN + 2),
+            check_field_len(Vr::Lo, 3, past),
             Err(SetError::ValueTooLong {
                 index: 2,
                 vr: Vr::Lo,
-                len: MAX_FIELD_LEN + 2,
+                len: past,
                 max: MAX_FIELD_LEN
             }),
             "the last value is the one that does not fit"
         );
-        assert!(check_field_len(Vr::Ow, 1, 0xFFFF_FFFF + 1).is_err());
+        assert!(check_field_len(Vr::Ow, 1, past).is_err());
         assert!(check_field_len(Vr::Of, 1, 0xFFFF_FFFC).is_ok());
         assert!(
             check_field_len(Vr::Of, 1, 0xFFFF_FFFE).is_err(),
