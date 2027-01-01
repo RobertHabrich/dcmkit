@@ -21,8 +21,8 @@
 //! that a fix, in the library or the peer, fails the run until the record is removed. An image one
 //! peer cannot decode is compared with the other; one that neither decodes is recorded for both.
 //! Where the corpus has the image of the file uncompressed too, in another file, the record can name it
-//! as its `original`: every frame the library decodes must then be that file's, byte for byte. That is
-//! for an image that no peer decodes.
+//! as its `original`; `originals` compares those, in every run and without a peer, so this comparison
+//! does not.
 //!
 //! Decoders of a lossy transfer syntax may round otherwise, so most images differ a little. One whose
 //! samples are all the same is recorded too, as `exact`: a record that no longer holds, and an image
@@ -640,8 +640,6 @@ pub struct Findings {
     ours: Option<String>,
     dcmtk: Option<Found>,
     gdcm: Option<Found>,
-    /// Whether the frames are those of the native file that the entry names as the original.
-    original: Option<Result<(), String>>,
     /// What is not as the entry says, or as the run needs it.
     pub problems: Vec<String>,
 }
@@ -657,13 +655,8 @@ impl Findings {
                 .as_ref()
                 .map_or_else(|| "no decoder".to_owned(), Found::describe)
         };
-        let original = match &self.original {
-            None => String::new(),
-            Some(Ok(())) => "; exact against the original".to_owned(),
-            Some(Err(why)) => format!("; not the original ({why})"),
-        };
         format!(
-            "{}, {} frame{}: DCMTK {}; GDCM {}{original}",
+            "{}, {} frame{}: DCMTK {}; GDCM {}",
             self.keyword,
             self.frames,
             if self.frames == 1 { "" } else { "s" },
@@ -700,41 +693,14 @@ fn decode(
     Ok(decoded)
 }
 
-/// Whether the frames `ours` are those of the native file at `path`, or what is not.
-fn same_as_original(ours: &[Frame], path: &Path, codecs: &CodecRegistry) -> Result<(), String> {
-    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let file = read_file(&bytes).map_err(|error| error.to_string())?;
-    let transfer_syntax = file.meta.transfer_syntax_uid();
-    let transfer_syntax = transfer_syntax.ok_or("it has no transfer syntax")?;
-    let theirs = decode(&file, transfer_syntax, codecs)?;
-    if ours.len() != theirs.len() {
-        return Err(format!("{} frames of {}", ours.len(), theirs.len()));
-    }
-    for (index, (ours, theirs)) in ours.iter().zip(&theirs).enumerate() {
-        if ours.layout != theirs.layout {
-            let (ours, theirs) = (shape(&ours.layout), shape(&theirs.layout));
-            return Err(format!("frame {index} has {ours}, the original {theirs}"));
-        }
-        if ours.data != theirs.data {
-            return Err(format!("frame {index} differs"));
-        }
-    }
-    Ok(())
-}
-
 /// Compares the image of `file`, read from the cache at `path`, with the peers, if it is an
-/// encapsulated one the library decodes. `None` for any other file. `original` is where the file is
-/// whose frames the entry says are those of this one.
+/// encapsulated one the library decodes. `None` for any other file.
 pub fn run(
     entry: &Entry,
     file: &DicomFile<'_>,
     path: &Path,
     peers: &Peers,
-    (tolerances, expect, original): (
-        &BTreeMap<String, Tolerance>,
-        Option<&DecodedExpect>,
-        Option<&Path>,
-    ),
+    (tolerances, expect): (&BTreeMap<String, Tolerance>, Option<&DecodedExpect>),
 ) -> Option<Findings> {
     let transfer_syntax = file.meta.transfer_syntax_uid()?;
     let codecs = registry();
@@ -782,15 +748,6 @@ pub fn run(
     };
     findings.problems.extend(judge_ours(None, expect));
     findings.frames = ours.len();
-    if let Some(original) = original {
-        let result = same_as_original(&ours, original, &codecs);
-        let problem = result.as_ref().err();
-        findings.problems.extend(
-            problem.map(|why| format!("decoded frames: they are not those of the original: {why}")),
-        );
-        findings.original = Some(result);
-    }
-
     let stem = &entry.sha256[..entry.sha256.len().min(16)];
     let ours = &ours;
     let (dcmtk, gdcm) = std::thread::scope(|scope| {
@@ -1093,8 +1050,6 @@ pub struct Tally {
     images: BTreeMap<String, usize>,
     dcmtk: PeerTally,
     gdcm: PeerTally,
-    /// Images whose frames are those of their original.
-    original: usize,
     /// Images the library cannot decode, as the entries record.
     ours_refused: usize,
 }
@@ -1129,12 +1084,11 @@ impl Tally {
     /// Counts one file's findings.
     pub fn count(&mut self, findings: &Findings) {
         let no_peer = findings.dcmtk.is_none() && findings.gdcm.is_none();
-        if no_peer && findings.original.is_none() && findings.ours.is_none() {
+        if no_peer && findings.ours.is_none() {
             return;
         }
         *self.images.entry(findings.keyword.clone()).or_default() += 1;
         self.ours_refused += usize::from(findings.ours.is_some());
-        self.original += usize::from(findings.original == Some(Ok(())));
         if let Some(found) = &findings.dcmtk {
             self.dcmtk.count(found);
         }
@@ -1152,12 +1106,11 @@ impl Tally {
             .map(|(keyword, count)| format!("{count} {keyword}"))
             .collect();
         println!(
-            "decoded frames against DCMTK and GDCM: {images} image(s) ({}); {}; {}; {} exact \
-             against their original; {} the library cannot decode",
+            "decoded frames against DCMTK and GDCM: {images} image(s) ({}); {}; {}; {} the library \
+             cannot decode",
             syntaxes.join(", "),
             self.dcmtk.describe("DCMTK"),
             self.gdcm.describe("GDCM"),
-            self.original,
             self.ours_refused
         );
     }
@@ -1178,10 +1131,7 @@ impl Tally {
 mod tests {
     use super::*;
     use dcmkit::codecs::{CodecError, CodestreamHeader, DecodeRequest, Decoded, Decoder};
-    use dcmkit::core::Vr;
-    use dcmkit::encoding::TransferSyntax;
-    use dcmkit::object::{DataElement, Dataset, EncapsulatedPixelData, FileMeta};
-    use dcmkit::parser::{WriteOptions, write_file};
+    use dcmkit::object::{DataElement, Dataset, EncapsulatedPixelData};
 
     const EXACT: Tolerance = Tolerance {
         max_abs: 0,
@@ -1424,33 +1374,6 @@ mod tests {
         assert!(judge_ours(None, None).is_none());
     }
 
-    // Covers: REQ-CODEC-0005
-    #[test]
-    fn frames_are_held_against_an_original() {
-        let mut set = image(2, 3);
-        set.set_uid(tags::SOP_CLASS_UID, uids::SECONDARY_CAPTURE_IMAGE_STORAGE)
-            .expect("UI");
-        set.set_uid(tags::SOP_INSTANCE_UID, "1.2.826.0.1.3680043.2.1125.1")
-            .expect("UI");
-        let value = vec![1, 2, 3, 4, 5, 6];
-        set.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ob, value.clone()));
-        let file = DicomFile::new(FileMeta::default(), set);
-        let syntax = TransferSyntax::ExplicitVrLittleEndian;
-        let bytes = write_file(&file, syntax, WriteOptions::new()).expect("written");
-        let name = format!("corpus-harness-original-{}.dcm", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        std::fs::write(&path, bytes.bytes).expect("a file");
-
-        let mine = layout(6, 1, 1, false);
-        let of = |ours: &[Frame]| same_as_original(ours, &path, &registry());
-        assert_eq!(of(&[frame(value.clone(), mine)]), Ok(()));
-        assert!(of(&[frame(vec![1, 2, 3, 4, 5, 7], mine)]).is_err());
-        assert!(of(&[frame(value.clone(), layout(3, 2, 1, false))]).is_err());
-        assert!(of(&[]).is_err());
-        std::fs::remove_file(&path).expect("it is there");
-        assert!(of(&[frame(value, mine)]).is_err());
-    }
-
     #[test]
     fn reads_the_line_of_gdcm_decode() {
         let mine = layout(2, 3, 1, false);
@@ -1562,19 +1485,14 @@ mod tests {
                 ..Findings::default()
             },
             Findings {
-                original: Some(Ok(())),
-                ..Findings::default()
-            },
-            Findings {
                 ours: Some("why".to_owned()),
                 ..Findings::default()
             },
         ] {
             tally.count(&findings);
         }
-        assert_eq!(tally.images.values().sum::<usize>(), 3);
-        let counts = (tally.gdcm.exact, tally.original, tally.ours_refused);
-        assert_eq!(counts, (1, 1, 1));
+        assert_eq!(tally.images.values().sum::<usize>(), 2);
+        assert_eq!((tally.gdcm.exact, tally.ours_refused), (1, 1));
         assert!(tally.vacuous().is_empty());
     }
 
