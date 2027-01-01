@@ -237,6 +237,20 @@ Each release names the edition of the DICOM standard its tables are generated fr
   `YBR_RCT` (PS3.5 §8.2.4); decoded, it is `RGB` again. Any other frame is a `CodecError::Unsupported`
   with a `Jpeg2000Error`, the new `SampleSize` where it is the samples that do not fit, and the new
   `NotPermitted` where it is the Photometric Interpretation. JPEG 2000 (.91) is only decoded (#697).
+- **codecs:** JPEG XL Lossless, JPEG XL JPEG Recompression and JPEG XL (1.2.840.10008.1.2.4.110, .111 and
+  .112) are decoded, by `JpegXlDecoder`, with the new feature `jpeg-xl`, which is off by default and brings
+  the crate `jxl`. Every `CodecRegistry` then has the decoder, and the `dcmkit` command does, so `conv`,
+  `render` and `store` take such images. Without the feature, a frame is a `CodecError::NoDecoder` that
+  names it. Samples of 1 to 16 bits are decoded, signed or not; color always comes as `RGB`, and an image
+  that the codestream turns or mirrors comes upright. Samples of more bits, floating-point samples, alpha
+  channels and animations are a typed `JpegXlError`. A loss is reported for an image made from a JPEG
+  file (`ISO_10918_1`) and for one in the color space XYB (`ISO_18181_1`), and `Transcoder` sets Lossy Image
+  Compression (0028,2110) to 01 for it; any other loss is not reported. In a lossy image declared
+  unsigned, samples below 0 are set to 0 without a report.
+
+  **Its memory is not within `DecodeLimits`:** `jxl` does not bound it by a limit of the caller yet, and
+  can take far more, and a frame of more than 29 million pixels is refused for now (#990). A service
+  that decodes files from strangers should limit the memory of the process, or leave the feature off (#698).
 - **codecs:** `to_rgb` converts the bytes of a `YBR_FULL` or `YBR_FULL_422` frame, native or decoded,
   to RGB, color-by-pixel, by the equations of PS3.3 §C.7.6.3.1.2, for up to 16 bits a sample. It
   returns the `PixelDescription` of the result with it, and an `RGB` frame as it is, without a copy.
