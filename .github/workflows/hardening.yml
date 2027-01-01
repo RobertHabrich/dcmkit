@@ -1,4 +1,5 @@
-# Hardening stage: Miri over the library's tests (#4), and fuzzing (#26).
+# Hardening stage: Miri over the library's tests (#4), the unit tests on a 32-bit target (#896), and
+# fuzzing (#26).
 #
 # Miri interprets the tests and reports undefined behaviour: out-of-bounds or misaligned access,
 # use of uninitialized memory, invalid values, data races. The library has no `unsafe` of its own
@@ -34,7 +35,14 @@
 # targets or this workflow (#214). libFuzzer builds with AddressSanitizer by default, which also covers the C++ of
 # libFuzzer itself.
 #
-# Each schedule below starts one of the jobs, whose `if` names its cron line: change them together.
+# The job `i686` runs the unit tests of the library as 32-bit programs, where `usize` is 32 bits,
+# which the 64-bit jobs never see: the limits of an allocation (`FrameSamples::of` and `to_vec`, with
+# the tests `more_samples_than_a_frame_can_have_are_an_error` and
+# `more_samples_than_an_allocation_can_have_are_an_error` of `codecs::samples`), and test code that
+# must not overflow `usize` (#896). A job of its own, as two of the sixteen partitions above reach
+# their limit of 60 minutes. It starts when the Miri jobs do, but not on a push to `main`.
+#
+# Each schedule below starts the jobs whose `if` names its cron line: change them together.
 #
 # Not here yet, by decision on #4: sanitizers over the test suite (ASan) — with no `unsafe` and
 # no FFI there is nothing for them to find beyond what Miri checks; add them with the first FFI.
@@ -44,9 +52,9 @@ name: Hardening
 on:
   schedule:
     - cron: "17 3 * * *" # nightly, 03:17 UTC: fuzz
-    - cron: "47 3 1 * *" # the 1st of each month, 03:47 UTC: Miri
+    - cron: "47 3 1 * *" # the 1st of each month, 03:47 UTC: Miri and the 32-bit job
   workflow_dispatch:
-  pull_request: # fuzz and Miri, as the `changes` job decides
+  pull_request: # fuzz, Miri and the 32-bit job, as the `changes` job decides
     paths:
       - .github/workflows/hardening.yml
       - fuzz/**
@@ -170,6 +178,42 @@ jobs:
       - name: Miri over the doc tests of the library
         if: matrix.leg == 'doc'
         run: cargo "+$NIGHTLY_TOOLCHAIN" miri test --doc $MIRI_PACKAGES --no-fail-fast
+
+  # All the unit tests of the library (`--lib`, with the features `jpeg-xl` and `tokio`, so those of
+  # `codecs::`, the two tests of `codecs::samples` on the limits of an allocation among them) built
+  # and run as 32-bit programs on the 64-bit runner: about 4 minutes in a run, the build, `gcc-multilib`
+  # and the target included (#896). Miri for i686 was tried instead and is no match: 0.4 s for those
+  # two tests, but over 16 minutes for `codecs::samples` alone in a local run, and `codecs::` as a
+  # whole was still running in CI after 30 minutes, when it was stopped. It checks for no undefined
+  # behavior that matters here either, as the library has no `unsafe`.
+  i686:
+    name: i686 (unit tests)
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'workflow_dispatch' || github.event.schedule == '47 3 1 * *' ||
+      needs.changes.outputs.miri == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Not Miri: as many cases as a run of the tests has by default.
+      PROPTEST_CASES: "256"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # `gcc-multilib`: the build script of `alloca`, a dependency of the benchmarks' `criterion`, compiles
+      # C for the target.
+      - name: Install the 32-bit C toolchain and the target
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib
+          # Installs the toolchain of rust-toolchain.toml, to which the target is added.
+          rustup show
+          rustup target add i686-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: i686
+      - name: The unit tests of the library, as 32-bit programs
+        run: cargo test --target i686-unknown-linux-gnu -p dcmkit --features jpeg-xl,tokio --lib
 
   fuzz:
     name: fuzz (${{ matrix.target }})
