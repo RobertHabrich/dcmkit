@@ -37,7 +37,9 @@
 //! - checking the workflow files needs `actionlint` on the PATH, the version that
 //!   `.github/scripts/check-workflows.sh` pins, with which CI checks them in two workflows (#822);
 //! - the vendored standard's checksums need `sha256sum` (Git for Windows ships one);
-//! - building the user guide (`docs/book`) needs `mdbook` on the PATH, the version CI pins.
+//! - building the user guide (`docs/book`) needs `mdbook` on the PATH, the version CI pins;
+//! - building the library for the browser (`wasm32-unknown-unknown`, #708) needs that target:
+//!   `rustup target add wasm32-unknown-unknown`.
 //!
 //! The API docs of the library are built with rustdoc's warnings denied, as `pages.yml`
 //! builds them for the site, so that a broken intra-doc link fails before it merges.
@@ -59,6 +61,12 @@
 //! here (#817). CI builds the command from its package too, against the packaged library. This gate
 //! does not: Cargo 1.95 unpacks the packaged library once per version and target directory, and a
 //! second run would build the command against the library of the first.
+//!
+//! The library is built, not run, for `wasm32-unknown-unknown` with the feature `jpeg-xl`, so that
+//! every codec is checked there (ADR 0008, point 3). `getrandom` 0.4 has no source of randomness
+//! on that target unless its feature `wasm_js` is on, which only a final package should do: the
+//! step picks its opt-in backend `unsupported` instead, with `RUSTFLAGS`, for this build alone
+//! (it is only a library, never linked or run).
 //!
 //! The Windows, macOS and ARM64 Linux test legs (`.github/workflows/cross.yml`), Miri and fuzzing
 //! (`hardening.yml`) are not part of this gate: it runs the tests on this machine only.
@@ -164,6 +172,14 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
     gate.step(machine, "citations of the standard", Task::Citations)?;
     gate.step(machine, "packages", packages())?;
     gate.step(machine, PACKAGED_LIBRARY, packaged_library())?;
+    if machine.has(Need::WasmTarget) {
+        gate.step(machine, WASM_BUILD, Task::Wasm)?;
+    } else {
+        gate.skip(
+            "the library built for wasm32-unknown-unknown: needs that target \
+             (`rustup target add wasm32-unknown-unknown`)",
+        );
+    }
     // Before the API docs, which then leave `target/doc` with every feature.
     gate.step(
         machine,
@@ -300,6 +316,8 @@ enum Task {
     Layers,
     /// `lint-citations`: the PS3.x citations against the vendored edition.
     Citations,
+    /// The library with every codec built for the browser: [`WASM_ARGS`] with [`WASM_RUSTFLAGS`].
+    Wasm,
     /// `cargo doc` with these arguments, without the dependencies, with rustdoc's warnings denied.
     Docs(Vec<String>),
     /// `mdbook build` of the user guide, `docs/book`.
@@ -369,6 +387,30 @@ fn packaged_library() -> Task {
     cargo(&["package", "-p", "dcmkit", "--all-features", "--allow-dirty"])
 }
 
+/// The name of the step of [`Task::Wasm`].
+const WASM_BUILD: &str = "dcmkit with every codec built for wasm32-unknown-unknown";
+
+/// The target of the browser build, which `rustup target add` installs.
+const WASM_TARGET: &str = "wasm32-unknown-unknown";
+
+/// The arguments of the browser build, ci.yml's the same: `dcmkit` with the one feature that adds a
+/// codec, the library only, with the versions of `Cargo.lock`.
+const WASM_ARGS: [&str; 8] = [
+    "build",
+    "-p",
+    "dcmkit",
+    "--features",
+    "jpeg-xl",
+    "--target",
+    WASM_TARGET,
+    "--locked",
+];
+
+/// `getrandom` 0.4 does not build for `wasm32-unknown-unknown` without a backend; its opt-in
+/// backend `unsupported` builds, and fails at run time, which a build never reaches. Only the
+/// step sets it: `RUSTFLAGS` with `--target` changes the target's artifacts alone.
+const WASM_RUSTFLAGS: &str = "--cfg getrandom_backend=\"unsupported\"";
+
 /// The name of the step of [`tests_bare`].
 const TESTS_BARE: &str = "tests of net and codecs, dcmkit without features";
 
@@ -395,6 +437,8 @@ enum Need {
     Actionlint,
     Sha256sum,
     Mdbook,
+    /// The standard library of `wasm32-unknown-unknown`, installed with rustup.
+    WasmTarget,
     LlvmCov,
     CorpusCache,
     /// DCMTK's `dcmdump`, named in `DCMTK_DCMDUMP`, and its `dcm2json`: named in
@@ -442,6 +486,7 @@ impl Machine for Local<'_> {
             Task::Uids => lint::uids::run(self.root),
             Task::Layers => lint::layers::run(self.root),
             Task::Citations => lint::citations::run(self.root),
+            Task::Wasm => build_wasm(),
             Task::Docs(args) => build_docs(self.root, args),
             Task::Book => build_book(self.root),
             Task::Corpus(args) => run_corpus(args),
@@ -453,6 +498,7 @@ impl Machine for Local<'_> {
             Need::Actionlint => runs("actionlint", &["-version"]),
             Need::Sha256sum => runs("sha256sum", &["--version"]),
             Need::Mdbook => runs("mdbook", &["--version"]),
+            Need::WasmTarget => has_wasm_target(),
             Need::LlvmCov => runs(&cargo_program(), &["llvm-cov", "--version"]),
             Need::CorpusCache => corpus_dir(self.root).is_dir(),
             Need::Dcmtk => std::env::var_os("DCMTK_DCMDUMP").is_some() && has_dcm2json(),
@@ -470,6 +516,45 @@ impl Machine for Local<'_> {
                     && has_net_tool("DCMTK_DCMRECV", "dcmrecv")
             }
             Need::NetPynetdicom => imports("pynetdicom"),
+        }
+    }
+}
+
+/// Whether the active toolchain has the standard library of `wasm32-unknown-unknown`: it is in the
+/// list of installed targets of `rustup`, or, without rustup, in the sysroot of `rustc`.
+fn has_wasm_target() -> bool {
+    let listed = Command::new("rustup")
+        .args(["target", "list", "--installed"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+    if let Some(listed) = listed {
+        return listed.lines().any(|line| line.trim() == WASM_TARGET);
+    }
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    Command::new(rustc)
+        .args(["--print", "target-libdir", "--target", WASM_TARGET])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .is_some_and(|dir| Path::new(dir.trim()).is_dir())
+}
+
+/// Builds the library for the browser, as ci.yml does.
+fn build_wasm() -> ExitCode {
+    let status = Command::new(cargo_program())
+        .args(WASM_ARGS)
+        .env("RUSTFLAGS", WASM_RUSTFLAGS)
+        .current_dir(crate::repo_root())
+        .status();
+    match status {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(_) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("cannot run cargo build: {e}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -695,9 +780,10 @@ mod tests {
     use std::process::ExitCode;
 
     use super::{
-        ACTIONLINT_FLAGS, FEATURES, Gate, Machine, Need, Task, api_docs_task, cargo, cargo_program,
-        clippy_bare, clippy_with, coverage_floor, doc_tests_bare, docs, floor_in, packaged_library,
-        packages, run_on, runs, standard_editions, steps, tests_bare,
+        ACTIONLINT_FLAGS, FEATURES, Gate, Machine, Need, Task, WASM_ARGS, WASM_RUSTFLAGS,
+        WASM_TARGET, api_docs_task, cargo, cargo_program, clippy_bare, clippy_with, coverage_floor,
+        doc_tests_bare, docs, floor_in, packaged_library, packages, run_on, runs,
+        standard_editions, steps, tests_bare,
     };
 
     /// A machine that has what it is given, records what it is asked to do, and fails `fails`.
@@ -746,6 +832,11 @@ mod tests {
     /// The steps before the tests, which every machine runs; those that need a tool, the workflow
     /// files, the checksums and the user guide, only `with_tools`.
     fn static_steps(with_tools: bool) -> Vec<Task> {
+        static_steps_with(with_tools, with_tools)
+    }
+
+    /// As [`static_steps`], the browser build present or not apart from the other tools.
+    fn static_steps_with(with_tools: bool, with_wasm: bool) -> Vec<Task> {
         let mut tasks = vec![Task::Markers];
         if with_tools {
             tasks.push(Task::Workflows);
@@ -773,9 +864,11 @@ mod tests {
             Task::Citations,
             packages(),
             packaged_library(),
-            docs(&["-p", "dcmkit"]),
-            api_docs_task(),
         ]);
+        if with_wasm {
+            tasks.push(Task::Wasm);
+        }
+        tasks.extend([docs(&["-p", "dcmkit"]), api_docs_task()]);
         if with_tools {
             tasks.push(Task::Book);
         }
@@ -790,6 +883,7 @@ mod tests {
             Need::Actionlint,
             Need::Sha256sum,
             Need::Mdbook,
+            Need::WasmTarget,
             Need::LlvmCov,
             Need::CorpusCache,
             Need::Dcmtk,
@@ -846,7 +940,7 @@ mod tests {
             doc_tests_bare(),
         ]);
         assert_eq!(machine.ran, expected);
-        assert_eq!(gate.skipped.len(), 7, "{:?}", gate.skipped);
+        assert_eq!(gate.skipped.len(), 8, "{:?}", gate.skipped);
         assert!(
             gate.skipped.iter().all(|s| s.contains("needs")),
             "{:?}",
@@ -870,7 +964,7 @@ mod tests {
         steps(&root, &mut machine, &mut gate).expect("every step passes");
         let parity = Task::Corpus(vec!["test".into(), "--parity".into()]);
         assert_eq!(machine.ran.last(), Some(&parity));
-        assert_eq!(gate.skipped.len(), 8, "{:?}", gate.skipped);
+        assert_eq!(gate.skipped.len(), 9, "{:?}", gate.skipped);
         assert!(
             gate.skipped.iter().any(|s| s.contains("pydicom")),
             "{:?}",
@@ -915,6 +1009,61 @@ mod tests {
             gate.skipped.iter().any(|s| s.contains("pydicom")),
             "{:?}",
             gate.skipped
+        );
+    }
+
+    /// The browser build runs where the target is, and is named as skipped where it is not, and
+    /// CI builds the same way.
+    #[test]
+    fn builds_for_the_browser_where_the_target_is_installed() {
+        let root = crate::repo_root();
+        let mut machine = Fake::with(&[Need::WasmTarget]);
+        let mut gate = Gate::default();
+        steps(&root, &mut machine, &mut gate).expect("every step passes");
+        assert!(machine.ran.contains(&Task::Wasm), "{:?}", machine.ran);
+        assert!(!gate.skipped.iter().any(|s| s.contains("wasm32")));
+
+        let mut machine = Fake::with(&[]);
+        let mut gate = Gate::default();
+        steps(&root, &mut machine, &mut gate).expect("every step passes");
+        assert!(!machine.ran.contains(&Task::Wasm));
+        assert_eq!(
+            machine.ran,
+            [
+                static_steps_with(false, false),
+                vec![
+                    cargo(&["test", "--workspace", "--all-targets", "--all-features"]),
+                    cargo(&["test", "--workspace", "--all-features", "--doc"]),
+                    tests_bare(),
+                    doc_tests_bare(),
+                ]
+            ]
+            .concat()
+        );
+        assert!(
+            gate.skipped
+                .iter()
+                .any(|s| s.contains("wasm32-unknown-unknown") && s.contains("needs")),
+            "{:?}",
+            gate.skipped
+        );
+
+        // CI's step builds with the same command line, the codec features of the manifest included.
+        let workflow = std::fs::read_to_string(root.join(super::CI_WORKFLOW)).expect("ci.yml");
+        let lines: Vec<&str> = workflow.lines().map(str::trim).collect();
+        let command = format!("run: cargo {}", WASM_ARGS.join(" "));
+        assert!(
+            lines.contains(&command.as_str()),
+            "no `{command}` in ci.yml"
+        );
+        let flags = format!("RUSTFLAGS: {WASM_RUSTFLAGS}");
+        assert!(lines.contains(&flags.as_str()), "no `{flags}` in ci.yml");
+        let add = format!("rustup target add {WASM_TARGET}");
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.starts_with("run: ") && line.contains(&add)),
+            "no `{add}` in a run line of ci.yml"
         );
     }
 

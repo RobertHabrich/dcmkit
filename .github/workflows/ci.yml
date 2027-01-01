@@ -15,6 +15,8 @@
 #     as pages.yml publishes them after merge; the guide's examples run as doc tests in `test`.
 #   - `check` also checks every workflow file (.github/scripts/check-workflows.sh), and cross.yml
 #     does so too: an invalid file starts no job, so this one cannot report itself (#822).
+#   - `check` also builds `dcmkit` with every codec for wasm32-unknown-unknown (#708). The target
+#     is the one thing the toolchain file does not install: that job adds it with rustup.
 #   - What `--all-features` cannot see, `dcmkit` with none of its features and with each alone
 #     (ADR 0009, point 3), is split the same way: clippy and the docs in `check`, the tests in
 #     `test`, each beside the builds whose dependencies it shares, and no job of its own. A
@@ -70,7 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned toolchain + components
-        run: rustup show && rustup component add rustfmt clippy
+        run: rustup show && rustup component add rustfmt clippy && rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
@@ -114,6 +116,16 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/packages-${{ github.run_id }}-${{ github.run_attempt }}
         run: cargo publish --workspace --dry-run --locked
+      # `dcmkit` with every codec (the feature `jpeg-xl` adds the last) builds for the browser, as
+      # ADR 0008 (point 3) promises (#708). It is built, not linked or run. `getrandom` 0.4 has no
+      # source of randomness there without its feature `wasm_js`, which only the final package turns
+      # on (`dcmkit-wasm`, #837), so this step picks the opt-in backend `unsupported`: it builds, and
+      # would fail when a UID is generated. `RUSTFLAGS` with `--target` reaches the wasm artifacts
+      # only, so the cache of the other steps is not disturbed. The command is the gate's too.
+      - name: Library with every codec builds for wasm32-unknown-unknown
+        env:
+          RUSTFLAGS: --cfg getrandom_backend="unsupported"
+        run: cargo build -p dcmkit --features jpeg-xl --target wasm32-unknown-unknown --locked
       # Before the API docs below, as in the gate.
       - name: API docs, dcmkit without features
         env:
