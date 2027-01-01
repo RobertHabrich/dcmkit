@@ -168,6 +168,15 @@
 //! [`Rule::IllegalGroup`]: those odd groups are not private, and their elements "shall not be
 //! used" (PS3.5 §7.1, §7.8.1). The VR, VM and value of each are checked as any element's.
 //!
+//! Pixel Data, Float Pixel Data, Double Float Pixel Data, Waveform Data or Overlay Data in an item
+//! of a private sequence, or of a standard sequence nested at any depth in one, is an error,
+//! [`Rule::BulkDataInPrivateSequence`], where the SOP Class of the data set is a Standard Extended
+//! one (PS3.5 §7.8.2). A Standard Extended SOP Class keeps the UID of the standard SOP Class it
+//! extends (PS3.2 §7.3), so every SOP Class UID the standard defines, retired ones included,
+//! counts, and a private one does not. That UID is the data set's (0008,0016); without one,
+//! [`validate_file`] takes the Media Storage SOP Class UID (0002,0002); where both are present and
+//! differ, the data set's. Without a SOP Class UID, or with one not read, nothing is reported.
+//!
 //! The presence checks read no values, only their lengths, but for the values a condition tests:
 //! a value left unread by the parser (deferred) counts as present with its length, and a
 //! condition on its value is not known. The VM of an unread binary value is counted from its
@@ -421,7 +430,17 @@ pub fn validate_against_with(
     iod: &'static Iod,
     options: &ValidateOptions<'_>,
 ) -> Report {
-    against(dataset, iod, Collector::new(*options))
+    // The data set's own SOP Class UID, where it was read, is the SOP Class it is of.
+    let standard = read_uid(dataset, tags::SOP_CLASS_UID)
+        .ok()
+        .filter(|uid| is_standard_sop_class(uid));
+    against(dataset, iod, standard, Collector::new(*options))
+}
+
+/// Whether `uid` is a SOP Class UID the standard defines, a retired one included (PS3.6
+/// Table A-1).
+fn is_standard_sop_class(uid: &str) -> bool {
+    crate::dictionary::uid(uid).is_some_and(crate::dictionary::UidEntry::is_sop_class)
 }
 
 /// Where the SOP Class UID that names the IOD came from.
@@ -443,8 +462,13 @@ fn by_sop_class(
     source: Source,
     mut found: Collector<'_>,
 ) -> Report {
+    // The Media Storage SOP Class UID stands in for a data set's own that is absent; where the
+    // data set may hold its own, unread, which it would put first, nothing is known (PS3.5 §7.8.2).
+    let may_be_unread = matches!(source, Source::FileMeta)
+        && unread::reaches(found.unread_from(dataset), tags::SOP_CLASS_UID);
+    let standard = Some(uid).filter(|uid| !may_be_unread && is_standard_sop_class(uid));
     if let Some(iod) = iod_for_sop_class(uid) {
-        return against(dataset, iod, found);
+        return against(dataset, iod, standard, found);
     }
     let known = crate::dictionary::uid(uid).filter(|entry| entry.is_sop_class());
     let (rule, what) = match known {
@@ -499,7 +523,7 @@ fn by_sop_class(
         Source::FileMeta => Part::FileMeta,
     };
     found.push(Finding::new(rule, TagPath::element(tag), message).in_part(part));
-    without_iod(dataset, found)
+    without_iod(dataset, standard, found)
 }
 
 /// Reports a [`Rule::NoSopClass`] finding, the SOP Class UID (0008,0016) of `dataset` having
@@ -511,22 +535,29 @@ fn no_sop_class(dataset: &Dataset<'_>, problem: &str, mut found: Collector<'_>) 
         TagPath::element(tags::SOP_CLASS_UID),
         message,
     ));
-    without_iod(dataset, found)
+    without_iod(dataset, None, found)
 }
 
-/// Validates `dataset` against `iod`, after the findings in `found`.
-fn against(dataset: &Dataset<'_>, iod: &'static Iod, mut found: Collector<'_>) -> Report {
+/// Validates `dataset` against `iod`, after the findings in `found`; `standard` is its SOP Class
+/// UID where that is one the standard defines (PS3.5 §7.8.2).
+fn against(
+    dataset: &Dataset<'_>,
+    iod: &'static Iod,
+    standard: Option<&str>,
+    mut found: Collector<'_>,
+) -> Report {
     presence::check(dataset, iod, &mut found);
-    placement::check(dataset, &mut found);
+    placement::check(dataset, standard, &mut found);
     vr_vm::check(dataset, &mut found);
     values::check(dataset, &mut found);
     photometric::check(dataset, Some(iod), &mut found);
     Report::new(Some(iod), found.into_findings())
 }
 
-/// Validates what needs no IOD in `dataset`, after the findings in `found`.
-fn without_iod(dataset: &Dataset<'_>, mut found: Collector<'_>) -> Report {
-    placement::check(dataset, &mut found);
+/// Validates what needs no IOD in `dataset`, after the findings in `found`; `standard` is its
+/// SOP Class UID where that is one the standard defines (PS3.5 §7.8.2).
+fn without_iod(dataset: &Dataset<'_>, standard: Option<&str>, mut found: Collector<'_>) -> Report {
+    placement::check(dataset, standard, &mut found);
     vr_vm::check(dataset, &mut found);
     values::check(dataset, &mut found);
     photometric::check(dataset, None, &mut found);

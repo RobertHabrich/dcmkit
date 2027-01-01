@@ -3,16 +3,20 @@
 //! Information" (PS3.10 §7.1); and of groups 0000, 0002 and 0006 in sequence items (`V0110`):
 //! they "shall not be present within Sequence Items" (PS3.5 §7.5.1); and of groups 0001, 0003,
 //! 0005, 0007 and FFFF anywhere (`V0111`): not private groups (PS3.5 §7.1), their elements "shall
-//! not be used" (PS3.5 §7.8.1).
+//! not be used" (PS3.5 §7.8.1); and of bulk data in private sequences (`V0112`): "For a Standard
+//! Extended SOP Class the Attributes Pixel Data (7FE0,0010), Float Pixel Data (7FE0,0008), Double
+//! Float Pixel Data (7FE0,0009), Waveform Data (5400,1010) and Overlay Data (60xx,3000) shall not
+//! be included within a Private Sequence Item, nor within a standard Sequence Item nested
+//! directly or indirectly within a Private Sequence Item" (PS3.5 §7.8.2).
 
 use dcmkit::core::{Tag, Vr};
 use dcmkit::dictionary::{tags, uids};
-use dcmkit::encoding::{EncodeOptions, TransferSyntax};
-use dcmkit::object::{DataElement, Dataset, DicomFile, FileMeta};
+use dcmkit::encoding::{ByteOrder, EncodeOptions, TransferSyntax};
+use dcmkit::object::{ByteRange, DataElement, Dataset, DeferredValue, DicomFile, FileMeta, Value};
 use dcmkit::parser::{ReadOptions, encode_dataset, read_file_with};
 use dcmkit::validate::{
     Finding, Part, PathStep, Report, Rule, Severity, TagPath, ValidateOptions, validate,
-    validate_against, validate_file, validate_with,
+    validate_against, validate_against_with, validate_file, validate_with,
 };
 use proptest::prelude::*;
 
@@ -736,5 +740,288 @@ proptest! {
         prop_assert_eq!(&found[0].path, &TagPath::new(steps));
         prop_assert_eq!(found[0].clause, ILLEGAL);
         prop_assert!(dataset.get_path(&found[0].path).is_some());
+    }
+}
+
+/// The private sequence of the tests, a sequence element of an odd group.
+const PRIVATE_SEQUENCE: Tag = Tag::new(0x0009, 0x1110);
+
+/// The `V0112` findings of `report`.
+fn bulk(report: &Report) -> Vec<&Finding> {
+    report
+        .findings
+        .iter()
+        .filter(|finding| finding.rule == Rule::BulkDataInPrivateSequence)
+        .collect()
+}
+
+/// The bulk data attributes of PS3.5 §7.8.2, with a VR each; Overlay Data of two groups.
+fn bulk_tags() -> Vec<(Tag, Vr)> {
+    vec![
+        (tags::PIXEL_DATA, Vr::Ow),
+        (tags::FLOAT_PIXEL_DATA, Vr::Ow),
+        (tags::DOUBLE_FLOAT_PIXEL_DATA, Vr::Ow),
+        (tags::WAVEFORM_DATA, Vr::Ow),
+        (tags::OVERLAY_DATA, Vr::Ow),
+        (Tag::new(0x601E, 0x3000), Vr::Ow),
+    ]
+}
+
+/// A data set of `sop_class`, with a private sequence of one item that holds `elements`.
+fn private_item(sop_class: &str, elements: Vec<DataElement<'static>>) -> Dataset<'static> {
+    let mut item = Dataset::new();
+    for element in elements {
+        item.insert(element);
+    }
+    let mut dataset = ct(vec![DataElement::sequence(PRIVATE_SEQUENCE, vec![item])]);
+    dataset
+        .set_str(tags::SOP_CLASS_UID, sop_class)
+        .expect("a UID");
+    dataset
+}
+
+#[test]
+fn bulk_data_in_a_private_sequence_item_is_an_error_for_each_attribute() {
+    // Covers: REQ-VAL-0003
+    for (tag, vr) in bulk_tags() {
+        let dataset = private_item(uids::CT_IMAGE_STORAGE, vec![element(tag, vr, &[0; 4])]);
+        let report = validate(&dataset);
+        let found = bulk(&report);
+        assert_eq!(found.len(), 1, "{tag}: {report:#?}");
+        assert_eq!(found[0].severity, Severity::Error);
+        assert_eq!(found[0].clause, "PS3.5 §7.8.2; PS3.2 §7.3");
+        assert_eq!(found[0].rule.to_string(), "V0112");
+        assert_eq!(found[0].part, Part::Dataset);
+        assert_eq!(
+            found[0].path,
+            TagPath::new(vec![
+                PathStep::item(PRIVATE_SEQUENCE, 0),
+                PathStep::element(tag)
+            ])
+        );
+        assert!(dataset.get_path(&found[0].path).is_some());
+    }
+}
+
+#[test]
+fn bulk_data_in_a_standard_sequence_nested_in_a_private_one_is_an_error() {
+    // Covers: REQ-VAL-0003
+    let mut inner = Dataset::new();
+    inner.insert(element(tags::PIXEL_DATA, Vr::Ow, &[0; 4]));
+    let mut middle = Dataset::new();
+    middle.insert(DataElement::sequence(
+        tags::REFERENCED_STUDY_SEQUENCE,
+        vec![inner],
+    ));
+    let dataset = private_item(
+        uids::CT_IMAGE_STORAGE,
+        vec![DataElement::sequence(
+            tags::CONTENT_SEQUENCE,
+            vec![Dataset::new(), middle],
+        )],
+    );
+    let report = validate(&dataset);
+    let found = bulk(&report);
+    assert_eq!(found.len(), 1, "{report:#?}");
+    assert_eq!(
+        found[0].path,
+        TagPath::new(vec![
+            PathStep::item(PRIVATE_SEQUENCE, 0),
+            PathStep::item(tags::CONTENT_SEQUENCE, 1),
+            PathStep::item(tags::REFERENCED_STUDY_SEQUENCE, 0),
+            PathStep::element(tags::PIXEL_DATA),
+        ])
+    );
+}
+
+#[test]
+fn bulk_data_not_below_a_private_sequence_is_not_reported() {
+    // Covers: REQ-VAL-0003
+    let mut item = Dataset::new();
+    item.insert(element(tags::PIXEL_DATA, Vr::Ow, &[0; 4]));
+    let mut dataset = ct(vec![
+        element(tags::PIXEL_DATA, Vr::Ow, &[0; 4]),
+        element(tags::OVERLAY_DATA, Vr::Ow, &[0; 4]),
+        DataElement::sequence(tags::ICON_IMAGE_SEQUENCE, vec![item]),
+    ]);
+    // A private sequence without bulk data beside the standard ones that have it.
+    dataset.insert(DataElement::sequence(
+        PRIVATE_SEQUENCE,
+        vec![Dataset::new()],
+    ));
+    let report = validate(&dataset);
+    assert!(bulk(&report).is_empty(), "{report:#?}");
+}
+
+#[test]
+fn a_private_sop_class_or_none_is_not_reported() {
+    // Covers: REQ-VAL-0003
+    let pixel = vec![element(tags::PIXEL_DATA, Vr::Ow, &[0; 4])];
+    let private = private_item("1.2.826.0.1.3680043.9.9999.2", pixel.clone());
+    assert!(bulk(&validate(&private)).is_empty());
+    // Not a SOP Class: a transfer syntax.
+    let syntax = private_item(uids::EXPLICIT_VR_LITTLE_ENDIAN, pixel.clone());
+    assert!(bulk(&validate(&syntax)).is_empty());
+    let mut none = private_item(uids::CT_IMAGE_STORAGE, pixel);
+    none.remove(tags::SOP_CLASS_UID);
+    assert!(bulk(&validate(&none)).is_empty());
+}
+
+#[test]
+fn a_retired_sop_class_counts_as_standard() {
+    // Covers: REQ-VAL-0003
+    let dataset = private_item(
+        uids::ULTRASOUND_MULTI_FRAME_IMAGE_STORAGE_RETIRED,
+        vec![element(tags::PIXEL_DATA, Vr::Ow, &[0; 4])],
+    );
+    assert_eq!(bulk(&validate(&dataset)).len(), 1);
+}
+
+#[test]
+fn the_sop_class_of_a_file_is_the_data_sets_else_the_media_storage_one() {
+    // Covers: REQ-VAL-0003
+    let pixel = vec![element(tags::PIXEL_DATA, Vr::Ow, &[0; 4])];
+    let meta_with = |media: &str| {
+        let mut meta = Dataset::new();
+        meta.set_str(tags::MEDIA_STORAGE_SOP_CLASS_UID, media)
+            .expect("a UID");
+        FileMeta::new(meta)
+    };
+    let private = "1.2.826.0.1.3680043.9.9999.2";
+    // Both present and different: the data set's.
+    let file = DicomFile::new(
+        meta_with(private),
+        private_item(uids::CT_IMAGE_STORAGE, pixel.clone()),
+    );
+    assert_eq!(bulk(&validate_file(&file)).len(), 1);
+    let file = DicomFile::new(
+        meta_with(uids::CT_IMAGE_STORAGE),
+        private_item(private, pixel.clone()),
+    );
+    assert!(bulk(&validate_file(&file)).is_empty());
+    // The data set has none: the file meta's.
+    let mut dataset = private_item(uids::CT_IMAGE_STORAGE, pixel.clone());
+    dataset.remove(tags::SOP_CLASS_UID);
+    let file = DicomFile::new(meta_with(uids::CT_IMAGE_STORAGE), dataset.clone());
+    assert_eq!(bulk(&validate_file(&file)).len(), 1);
+    let file = DicomFile::new(meta_with(private), dataset);
+    assert!(bulk(&validate_file(&file)).is_empty());
+}
+
+#[test]
+fn it_is_reported_against_an_iod_given_too() {
+    // Covers: REQ-VAL-0003
+    let dataset = private_item(
+        uids::CT_IMAGE_STORAGE,
+        vec![element(tags::WAVEFORM_DATA, Vr::Ow, &[0; 4])],
+    );
+    let iod = dcmkit::iod::iod_for_sop_class(uids::CT_IMAGE_STORAGE).expect("an IOD");
+    assert_eq!(bulk(&validate_against(&dataset, iod)).len(), 1);
+    let report = validate_with(&dataset, &ValidateOptions::default());
+    assert_eq!(bulk(&report).len(), 1);
+}
+
+/// An element `tag` of VR UI whose value was left unread.
+fn unread_uid(tag: Tag) -> DataElement<'static> {
+    let range = ByteRange {
+        offset: 0,
+        length: 8,
+    };
+    let value = DeferredValue::new(range, ByteOrder::LittleEndian);
+    DataElement::new(tag, Vr::Ui, Value::Deferred(value))
+}
+
+#[test]
+fn an_unread_sop_class_uid_is_not_reported() {
+    // Covers: REQ-VAL-0003
+    let pixel = vec![element(tags::PIXEL_DATA, Vr::Ow, &[0; 4])];
+    let iod = dcmkit::iod::iod_for_sop_class(uids::CT_IMAGE_STORAGE).expect("an IOD");
+    // (0008,0016) whose value was not read.
+    let mut dataset = private_item(uids::CT_IMAGE_STORAGE, pixel.clone());
+    dataset.insert(unread_uid(tags::SOP_CLASS_UID));
+    let options = ValidateOptions::default();
+    assert!(bulk(&validate_against_with(&dataset, iod, &options)).is_empty());
+    assert!(bulk(&validate_with(&dataset, &options)).is_empty());
+    let meta = |media: &str| {
+        let mut meta = Dataset::new();
+        meta.set_str(tags::MEDIA_STORAGE_SOP_CLASS_UID, media)
+            .expect("a UID");
+        FileMeta::new(meta)
+    };
+    // The file meta names a standard SOP Class, the data set's own UID is unread.
+    let file = DicomFile::new(meta(uids::CT_IMAGE_STORAGE), dataset);
+    assert!(bulk(&validate_file(&file)).is_empty());
+    // The data set's UID is absent, as the mark says, because it was not read.
+    let mut dataset = private_item(uids::CT_IMAGE_STORAGE, pixel.clone());
+    dataset.remove(tags::SOP_CLASS_UID);
+    dataset.set_unread_from(Some(tags::SOP_CLASS_UID));
+    let file = DicomFile::new(meta(uids::CT_IMAGE_STORAGE), dataset.clone());
+    assert!(bulk(&validate_file(&file)).is_empty());
+    assert!(bulk(&validate_against_with(&dataset, iod, &options)).is_empty());
+    // The file meta's UID unread, the data set has none.
+    let mut unread_meta = Dataset::new();
+    unread_meta.insert(unread_uid(tags::MEDIA_STORAGE_SOP_CLASS_UID));
+    let mut dataset = private_item(uids::CT_IMAGE_STORAGE, pixel);
+    dataset.remove(tags::SOP_CLASS_UID);
+    let file = DicomFile::new(FileMeta::new(unread_meta), dataset);
+    assert!(bulk(&validate_file(&file)).is_empty());
+}
+
+#[test]
+fn the_message_names_the_element_and_the_sop_class() {
+    // Covers: REQ-VAL-0003
+    let dataset = private_item(
+        uids::CT_IMAGE_STORAGE,
+        vec![element(tags::PIXEL_DATA, Vr::Ow, &[0; 4])],
+    );
+    let report = validate(&dataset);
+    assert_eq!(
+        bulk(&report)[0].message,
+        format!(
+            "Pixel Data (7FE0,0010) is in an item of a private sequence, or of a standard \
+             sequence nested in one, which PS3.5 §7.8.2 does not allow for a Standard Extended \
+             SOP Class (SOP Class UID {})",
+            uids::CT_IMAGE_STORAGE
+        )
+    );
+}
+
+proptest! {
+    #![proptest_config(dcmkit_test_support::proptest_config(64, 8))]
+
+    // Covers: REQ-VAL-0003
+    #[test]
+    fn bulk_data_is_reported_once_at_its_path_below_a_private_sequence(
+        which in 0usize..6,
+        depth in 0usize..4,
+        private_first in any::<bool>(),
+    ) {
+        let (tag, vr) = bulk_tags()[which];
+        let mut nested = Dataset::new();
+        nested.insert(element(tag, vr, &[0; 2]));
+        let mut steps = vec![PathStep::element(tag)];
+        for level in 0..depth {
+            // The outermost sequence is the private one, or the innermost.
+            let sequence = if (level == depth - 1) == private_first {
+                PRIVATE_SEQUENCE
+            } else {
+                tags::CONTENT_SEQUENCE
+            };
+            let mut outer = Dataset::new();
+            outer.insert(DataElement::sequence(sequence, vec![nested]));
+            nested = outer;
+            steps.insert(0, PathStep::item(sequence, 0));
+        }
+        let mut dataset = ct(vec![]);
+        for element in &nested {
+            dataset.insert(element.clone());
+        }
+        let report = validate(&dataset);
+        let found = bulk(&report);
+        let below_private = steps.iter().any(|step| step.tag == PRIVATE_SEQUENCE);
+        prop_assert_eq!(found.len(), usize::from(below_private), "{:#?}", report);
+        if below_private {
+            prop_assert_eq!(&found[0].path, &TagPath::new(steps));
+        }
     }
 }

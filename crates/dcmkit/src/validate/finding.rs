@@ -293,6 +293,21 @@ pub enum Rule {
     /// included. Such an element is neither private nor a Standard Extended Attribute; its VR,
     /// VM and value are checked as those of a tag the data dictionary does not know.
     IllegalGroup = 111,
+    /// Pixel Data (7FE0,0010), Float Pixel Data (7FE0,0008), Double Float Pixel Data
+    /// (7FE0,0009), Waveform Data (5400,1010) or Overlay Data (60xx,3000) is in an item of a
+    /// private sequence, or of a standard sequence nested at any depth in one, and the SOP Class
+    /// UID of the data set is one the standard defines, which makes the SOP Class a Standard
+    /// Extended one: "For a Standard Extended SOP Class the Attributes Pixel Data (7FE0,0010),
+    /// Float Pixel Data (7FE0,0008), Double Float Pixel Data (7FE0,0009), Waveform Data
+    /// (5400,1010) and Overlay Data (60xx,3000) shall not be included within a Private Sequence
+    /// Item, nor within a standard Sequence Item nested directly or indirectly within a Private
+    /// Sequence Item" (PS3.5 §7.8.2; PS3.2 §7.3). Reported once per such element, with or
+    /// without an IOD, in [`Part::Dataset`]. The SOP Class UID is the data set's (0008,0016);
+    /// without one, the Media Storage SOP Class UID (0002,0002) of the File Meta Information
+    /// [`validate_file`](crate::validate::validate_file) reads; where both are present and
+    /// differ, the data set's. A SOP Class the registry names counts, retired ones included;
+    /// a private SOP Class UID, none, or one that was not read is not reported.
+    BulkDataInPrivateSequence = 112,
 
     /// A data element is encoded with a VR that is none of those the data dictionary gives its
     /// tag (PS3.5 §6.2; PS3.6 §6): of an entry with several, such as "US or SS", any one is
@@ -575,6 +590,7 @@ impl Rule {
         Self::FileMetaElementInDataset,
         Self::ForbiddenGroupInItem,
         Self::IllegalGroup,
+        Self::BulkDataInPrivateSequence,
         Self::VrMismatch,
         Self::VmMismatch,
         Self::LengthNotMultiple,
@@ -634,6 +650,7 @@ impl Rule {
             Self::TypeThreeEmptySequence => "PS3.5 §7.4.5",
             Self::ForbiddenGroupInItem => "PS3.5 §7.5.1",
             Self::IllegalGroup => "PS3.5 §7.1, §7.8.1",
+            Self::BulkDataInPrivateSequence => "PS3.5 §7.8.2; PS3.2 §7.3",
             Self::PresentConditionFalse => "PS3.5 §7.4.2, §7.4.4",
             Self::VrMismatch | Self::LengthNotMultiple | Self::ValueTooLong | Self::LegacyForm => {
                 "PS3.5 §6.2"
@@ -680,6 +697,7 @@ impl Rule {
             Self::FileMetaElementInDataset => Severity::Error,
             Self::ForbiddenGroupInItem => Severity::Error,
             Self::IllegalGroup => Severity::Error,
+            Self::BulkDataInPrivateSequence => Severity::Error,
             Self::VrMismatch => Severity::Error,
             Self::VmMismatch => Severity::Error,
             Self::LengthNotMultiple => Severity::Error,
@@ -724,7 +742,7 @@ impl fmt::Display for Rule {
 /// A finding about the report as a whole, [`Rule::Truncated`], is always in [`Part::Dataset`], with
 /// the empty path; so is a [`Rule::FileMetaElementInDataset`], about an element of group 0002 that
 /// is in the data set, where it does not belong, a [`Rule::ForbiddenGroupInItem`] and a
-/// [`Rule::IllegalGroup`].
+/// [`Rule::IllegalGroup`]; so is a [`Rule::BulkDataInPrivateSequence`].
 ///
 /// # Examples
 /// ```
@@ -950,6 +968,7 @@ mod tests {
             (Rule::FileMetaElementInDataset, 109),
             (Rule::ForbiddenGroupInItem, 110),
             (Rule::IllegalGroup, 111),
+            (Rule::BulkDataInPrivateSequence, 112),
             (Rule::VrMismatch, 201),
             (Rule::VmMismatch, 202),
             (Rule::LengthNotMultiple, 203),
