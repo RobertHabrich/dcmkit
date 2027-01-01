@@ -103,10 +103,13 @@ use view::{PixelData, view};
 /// lose something, and does not say so, it is set to 01 when the transfer syntax changes, as nothing
 /// else would tell later ([`TranscodeIssue::LossNotStated`]). So it does where a decoder reports a loss
 /// of the frames it decodes ([`Decoded::with_loss`](crate::codecs::Decoded::with_loss)), which is how a
-/// source in JPEG-LS with a parameter NEAR above 0 is caught; the method is that of the first frame
+/// source in JPEG-LS with a parameter NEAR above 0 is caught, and one in JPEG 2000 with the irreversible
+/// wavelet transformation (the method is then `ISO_15444_1`); the method is that of the first frame
 /// that has one, and one frame is enough. Frames that are not decoded, since the transfer syntax stays
-/// the same, are not looked at. A source in JPEG 2000, which can be without a loss and whose decoder
-/// reports none, is left as it is.
+/// the same, are not looked at. A source in JPEG 2000 with the reversible transformation only is left as
+/// it is, as it can be without a loss. So is one that may have been cut short to a target size: a
+/// reversible codestream does not say so, and a missing part is only a hint, so its decoder reports none
+/// and the loss is not noticed.
 ///
 /// A multi-frame image with functional groups has attributes for the derivation of each frame, such as
 /// Frame Type (0008,9007) and Derivation Image Sequence (0008,9124). They stay as they are.

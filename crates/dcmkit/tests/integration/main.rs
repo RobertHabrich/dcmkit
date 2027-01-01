@@ -25,6 +25,7 @@ mod codecs {
     mod jpeg2000_coded;
     mod jpeg2000_encoder;
     mod jpeg2000_encoding;
+    mod jpeg2000_loss;
     mod jpeg2000_packed;
     mod jpeg2000_packets;
     mod jpeg2000_peer;
