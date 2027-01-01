@@ -831,7 +831,7 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   `JPEG2000` 1 and 0.02 (#951). Two differ: an image whose codestream says
   that the samples are unsigned and the data set that they are signed, as which the library reads them,
   the 13 bits of each sample the same; and one with 8 bits a sample in the codestream and 16 allocated, of
-  which GDCM returns cells of 8 bits, with the same values. Two of 1 bit a sample crash GDCM; the corpus
+  which GDCM returns cells of 8 bits, with the same values. Two of 1 bit a sample abort GDCM (SIGABRT, nothing on its stderr); the corpus
   has the same images uncompressed, their `original`, and every frame is that. The two the library does
   not decode have a header that other bytes overwrote, and 65535 bits allocated.
 - **An `original`** in the `[decoded."<file id>"]` table is the id of another file of the corpus, with the
@@ -846,12 +846,12 @@ that the output is conformant, beyond our own reader agreeing with our writer.
 An image of which the corpus has the uncompressed file it was made from names it as its `original`, in
 its `[decoded."<file id>"]` table of the manifest; that is the one source of the pairs. The six today
 are the two images in Deflated Image Frame Compression (#688; REQ-CODEC-0010), the two of JPEG 2000 and the
-two of RLE Lossless (#892), each with `pydicom-data/liver.dcm` or `liver_nonbyte_aligned.dcm`: three frames of 1-bit pixels, those
-of the second pair ending within a byte, and an odd number of bytes. For Deflated Image Frame there is
-no peer (DCMTK 3.7.0's tools say the transfer syntax is not supported, pydicom 3.0.2 has no decoder
-for it, and GDCM 3.2.6 cannot change the transfer syntax to Explicit VR Little Endian; each tried on an
-image of the corpus), and for the 1-bit JPEG 2000 and RLE Lossless images GDCM crashes or aborts, and `dcmdrle` refuses the RLE ones, so `harness/src/originals.rs`
-compares them:
+two of RLE Lossless (#892), each with `pydicom-data/liver.dcm` or `liver_nonbyte_aligned.dcm`: three
+frames of 1-bit pixels, those of the second pair ending within a byte, and an odd number of bytes. For
+Deflated Image Frame there is no peer (DCMTK 3.7.0's tools say the transfer syntax is not supported,
+pydicom 3.0.2 has no decoder for it, and GDCM 3.2.6 cannot change the transfer syntax to Explicit VR Little Endian; each tried on an
+image of the corpus), and for the 1-bit JPEG 2000 and RLE Lossless images GDCM aborts (SIGABRT, with
+nothing on its stderr), and `dcmdrle` refuses the RLE ones, so `harness/src/originals.rs` compares them:
 
 - **What must hold:** as many frames, the same description and the same bytes, and no contradiction
   between the codestreams and the data set. A file of a pair that is missing, in the manifest or the
@@ -901,9 +901,10 @@ REQ-CODEC-0006, ADR 0008 decision 6), `harness/src/transcode_peers.rs`, as part 
   output of the same 3 by 3 image gets too); an image of fewer than 8 bits stored in cells of 8, on which
   GDCM aborts in any transfer syntax, native too; JPEG-LS of 2 to 5 bits a sample, whose parameters
   DCMTK's `dcmdjpls` does not support, though T.87 §4.3.2 has precisions from 2 bits on (no image of the
-  public corpus has so few); JPEG 2000 of 1-bit cells, which GDCM refuses for its Bits Allocated and Bits
-  Stored, as it refuses two images of the corpus that the library did not write (any other refusal of such
-  an image fails the run); and pydicom's refusal of a
+  public corpus has so few); JPEG 2000 of 1-bit cells, which GDCM refuses with a message about its Bits Allocated and Bits
+  Stored (the two 1-bit images of the corpus that the library did not write it aborts on instead, with
+  no message; the cause there is not known to be the same; any other refusal of such an image fails
+  the run); and pydicom's refusal of a
   Photometric Interpretation that is not a defined term.
 - **Outcome:** any other refusal of an image the library encoded, and any difference beyond the
   tolerance, fails the run. A run over the whole corpus fails if a pair that the table says decodes a

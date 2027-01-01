@@ -418,9 +418,11 @@ pub fn limit(
             Some("GDCM 3.2.6 aborts on RLE of 1-bit cells (gdcmRLECodec.cxx asserts 8, 16 or 32)")
         }
         Reader::Pydicom if one_bit => Some("pydicom cannot decode RLE with 1 bit allocated"),
-        // PS3.5 Table 8.2.4-1 has cells of 1 bit too. The manifest records that it refuses the corpus's own
-        // such images, which the library did not write (pydicom-data/liver_j2k.dcm and
-        // pydicom-data/liver_nonbyte_aligned_j2k.dcm). Only this text is the limit.
+        // PS3.5 Table 8.2.4-1 has cells of 1 bit too. On the library's own such images GDCM says this, and only
+        // this text is the limit. The corpus's two such images, which the library did not write
+        // (pydicom-data/liver_j2k.dcm and pydicom-data/liver_nonbyte_aligned_j2k.dcm), make it abort with
+        // no message (SIGABRT, CI run 53188419066); the manifest records that, and its cause is not known
+        // to be this check.
         Reader::Gdcm
             if uid == uids::JPEG2000_LOSSLESS
                 && refused("GetBitsAllocated() == PF.GetBitsStored()")
