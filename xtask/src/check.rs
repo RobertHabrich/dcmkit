@@ -15,11 +15,16 @@
 //!   that `dcmdump`, DCMTK's `dcmftest` beside it (or `DCMTK_DCMFTEST`), and a Python that imports
 //!   pydicom: `PYTHON`, else `python3` or `python`. CI runs it on every run; this gate whenever
 //!   the tools are there;
-//! - comparing the frames the library decodes with DCMTK's and GDCM's (`--interop`, #687) needs,
-//!   besides that, DCMTK's `dcmdrle` and `dcmdjpeg` (and the decoders later codecs add) beside
-//!   `dcmdump`, and the same Python importing `gdcm`, the `python-gdcm` wheel of `corpus/interop-requirements.txt`;
-//!   without them the rest of `--interop` runs and the comparison is skipped, named, where CI
-//!   (`CI` set) fails it;
+//! - the reference decoders that the corpus run asks of `--interop` for the images of the codecs
+//!   (#687, #894) need, besides that, DCMTK's `dcmdrle`, `dcmdjpeg` and `dcmdjpls` beside `dcmdump`
+//!   (and the decoders later codecs add), and the same Python importing `gdcm`, the `python-gdcm`
+//!   wheel of `corpus/interop-requirements.txt`. Each stage of the run asks for its own set
+//!   (`corpus/harness`, `Peers::find` of `pixel_parity`, `encoded`, `transcode_peers` and
+//!   `refragment`): the comparison of decoded frames for all four, of the frames the library
+//!   encodes for `dcmdjpeg`, `dcmdjpls` and GDCM, of transcoded images for all four and pydicom, and
+//!   of frames cut into fragments for `dcmdjpeg` and `dcmdjpls` and pydicom. Without one of
+//!   them the rest of `--interop` runs, and the summary names each missing program with the stages
+//!   it leaves out, where CI (`CI` set) fails them;
 //! - C-ECHO between `dcmkit echo` and `dcmkit listen` and other toolkits, and `dcmkit probe`
 //!   against their SCPs (`cargo xtask corpus net`, which needs no corpus file for these) needs
 //!   DCMTK's `echoscu`, `storescp` and `dcmrecv`
@@ -255,12 +260,15 @@ fn steps(root: &Path, machine: &mut impl Machine, gate: &mut Gate) -> Result<(),
                  (PYTHON, else python3 or python)",
             );
         }
-        if interop && !machine.has(Need::DecodedPeers) {
-            gate.skip(
-                "the frames the library decodes against DCMTK's and GDCM's: needs DCMTK's dcmdrle \
-                 and dcmdjpeg beside dcmdump, and a Python that imports gdcm (PYTHON, else \
-                 python3 or python; corpus/interop-requirements.txt)",
-            );
+        if interop {
+            for decoder in DECODERS {
+                if !machine.has(decoder.need) {
+                    gate.skip(&format!(
+                        "the corpus's {} against {}: needs {}",
+                        decoder.stages, decoder.peer, decoder.needs
+                    ));
+                }
+            }
         }
         if !dciodvfy {
             gate.skip(
@@ -447,9 +455,14 @@ enum Need {
     /// DCMTK's `dcmftest`, named in `DCMTK_DCMFTEST` or beside `dcmdump`, and a Python that
     /// imports pydicom.
     Interop,
-    /// What the comparison of decoded frames adds to `Interop`: DCMTK's `dcmdrle` and `dcmdjpeg`
-    /// (and the decoders later codecs add) beside `dcmdump`, and a Python that imports `gdcm`.
-    DecodedPeers,
+    /// DCMTK's `dcmdrle`, beside `dcmdump`.
+    Dcmdrle,
+    /// DCMTK's `dcmdjpeg`, beside `dcmdump`.
+    Dcmdjpeg,
+    /// DCMTK's `dcmdjpls`, beside `dcmdump`.
+    Dcmdjpls,
+    /// A Python that imports `gdcm`.
+    Gdcm,
     /// dicom3tools' `dciodvfy`, named in `DCIODVFY` or on the PATH.
     Dciodvfy,
     /// DCMTK's `echoscu`, `storescp` and `dcmrecv`: named in `DCMTK_ECHOSCU`, `DCMTK_STORESCP`
@@ -458,6 +471,51 @@ enum Need {
     /// A Python that imports pynetdicom.
     NetPynetdicom,
 }
+
+/// A reference decoder that the stages of the corpus run under `--interop` ask for, and what the
+/// run leaves out without it. Which stage asks for which is in the `Peers::find` of its module in
+/// `corpus/harness`: `pixel_parity` (decoded frames) asks for all four, `encoded` for `dcmdjpeg`,
+/// `dcmdjpls` and GDCM, `transcode_peers` (transcoded images) for the decoders of the transfer
+/// syntaxes it targets, `dcmdrle`, `dcmdjpeg` and `dcmdjpls`, and for GDCM, and `refragment`
+/// (frames cut into fragments, without an offset table) for `dcmdjpeg` and `dcmdjpls`.
+struct Decoder {
+    need: Need,
+    /// The stages of the corpus run that skip without it.
+    stages: &'static str,
+    /// Its name as a peer.
+    peer: &'static str,
+    /// What it takes to have it.
+    needs: &'static str,
+}
+
+/// The decoders of the corpus run, in the order the summary names them.
+const DECODERS: [Decoder; 4] = [
+    Decoder {
+        need: Need::Dcmdrle,
+        stages: "decoded frames and transcoded images",
+        peer: "DCMTK's dcmdrle",
+        needs: "dcmdrle beside dcmdump (DCMTK_DCMDUMP), DCMTK 3.7.0",
+    },
+    Decoder {
+        need: Need::Dcmdjpeg,
+        stages: "decoded frames, encoded frames, transcoded images and frames without a table",
+        peer: "DCMTK's dcmdjpeg",
+        needs: "dcmdjpeg beside dcmdump (DCMTK_DCMDUMP), DCMTK 3.7.0",
+    },
+    Decoder {
+        need: Need::Dcmdjpls,
+        stages: "decoded frames, encoded frames, transcoded images and frames without a table",
+        peer: "DCMTK's dcmdjpls",
+        needs: "dcmdjpls beside dcmdump (DCMTK_DCMDUMP), DCMTK 3.7.0",
+    },
+    Decoder {
+        need: Need::Gdcm,
+        stages: "decoded frames, encoded frames and transcoded images",
+        peer: "GDCM",
+        needs: "a Python that imports gdcm (PYTHON, else python3 or python; \
+                corpus/interop-requirements.txt)",
+    },
+];
 
 /// The machine the gate runs on: what it does for a step, and what it has.
 trait Machine {
@@ -503,12 +561,10 @@ impl Machine for Local<'_> {
             Need::CorpusCache => corpus_dir(self.root).is_dir(),
             Need::Dcmtk => std::env::var_os("DCMTK_DCMDUMP").is_some() && has_dcm2json(),
             Need::Interop => has_dcmftest() && imports("pydicom"),
-            Need::DecodedPeers => {
-                ["dcmdrle", "dcmdjpeg"]
-                    .into_iter()
-                    .all(|decoder| beside_dcmdump(decoder).is_some_and(|path| path.is_file()))
-                    && imports("gdcm")
-            }
+            Need::Dcmdrle => beside_dcmdump("dcmdrle").is_some_and(|path| path.is_file()),
+            Need::Dcmdjpeg => beside_dcmdump("dcmdjpeg").is_some_and(|path| path.is_file()),
+            Need::Dcmdjpls => beside_dcmdump("dcmdjpls").is_some_and(|path| path.is_file()),
+            Need::Gdcm => imports("gdcm"),
             Need::Dciodvfy => has_dciodvfy(),
             Need::NetDcmtk => {
                 has_net_tool("DCMTK_ECHOSCU", "echoscu")
@@ -888,7 +944,10 @@ mod tests {
             Need::CorpusCache,
             Need::Dcmtk,
             Need::Interop,
-            Need::DecodedPeers,
+            Need::Dcmdrle,
+            Need::Dcmdjpeg,
+            Need::Dcmdjpls,
+            Need::Gdcm,
             Need::Dciodvfy,
             Need::NetDcmtk,
             Need::NetPynetdicom,
@@ -1007,6 +1066,97 @@ mod tests {
         assert_eq!(machine.ran.last(), Some(&Task::Corpus(vec!["test".into()])));
         assert!(
             gate.skipped.iter().any(|s| s.contains("pydicom")),
+            "{:?}",
+            gate.skipped
+        );
+    }
+
+    /// A reference decoder that is missing is named, with the stages that skip without it, and no
+    /// other is: the corpus run under `--interop` still runs, and a decoder that is there is not
+    /// reported missing.
+    #[test]
+    fn names_each_missing_reference_decoder() {
+        let root = crate::repo_root();
+        let base = [Need::CorpusCache, Need::Dcmtk, Need::Interop];
+        let decoders = [
+            (Need::Dcmdrle, "dcmdrle"),
+            (Need::Dcmdjpeg, "dcmdjpeg"),
+            (Need::Dcmdjpls, "dcmdjpls"),
+            (Need::Gdcm, "gdcm"),
+        ];
+        let both = Task::Corpus(vec!["test".into(), "--parity".into(), "--interop".into()]);
+        for (missing, name) in decoders {
+            let mut has = base.to_vec();
+            has.extend(
+                decoders
+                    .iter()
+                    .map(|(need, _)| *need)
+                    .filter(|need| *need != missing),
+            );
+            let mut machine = Fake::with(&has);
+            let mut gate = Gate::default();
+            steps(&root, &mut machine, &mut gate).expect("every step passes");
+            assert_eq!(machine.ran.last(), Some(&both));
+            let named: Vec<_> = gate
+                .skipped
+                .iter()
+                .filter(|skipped| skipped.contains("decoded frames"))
+                .collect();
+            assert_eq!(named.len(), 1, "{name}: {:?}", gate.skipped);
+            assert!(named[0].contains(name), "{name}: {named:?}");
+            for (_, other) in decoders.iter().filter(|(need, _)| *need != missing) {
+                assert!(!named[0].contains(other), "{name}: {named:?}");
+            }
+            assert!(named[0].contains("needs"), "{name}: {named:?}");
+        }
+
+        // The stages of `encoded` and of frames cut into fragments are named with DCMTK's JPEG
+        // decoders, that of the RLE ones is not.
+        let mut has = base.to_vec();
+        has.extend([Need::Dcmdrle, Need::Dcmdjpeg, Need::Gdcm]);
+        let mut gate = Gate::default();
+        steps(&root, &mut Fake::with(&has), &mut gate).expect("every step passes");
+        let jpls = gate
+            .skipped
+            .iter()
+            .find(|s| s.contains("dcmdjpls"))
+            .unwrap();
+        assert!(jpls.contains("frames without a table"), "{jpls}");
+        assert!(jpls.contains("encoded frames"), "{jpls}");
+
+        // `dcmdrle` is asked for by neither of those, nor GDCM by the frames cut into fragments.
+        let stages_of = |missing: &[Need], name: &str| {
+            let mut has = base.to_vec();
+            has.extend(
+                decoders
+                    .iter()
+                    .map(|(need, _)| *need)
+                    .filter(|need| !missing.contains(need)),
+            );
+            let mut gate = Gate::default();
+            steps(&root, &mut Fake::with(&has), &mut gate).expect("every step passes");
+            gate.skipped
+                .into_iter()
+                .find(|s| s.contains(name))
+                .expect("named")
+        };
+        let rle = stages_of(&[Need::Dcmdrle], "dcmdrle");
+        assert!(
+            rle.contains("decoded frames") && rle.contains("transcoded images"),
+            "{rle}"
+        );
+        assert!(!rle.contains("encoded frames"), "{rle}");
+        assert!(!rle.contains("frames without a table"), "{rle}");
+        let gdcm = stages_of(&[Need::Gdcm], "gdcm");
+        assert!(gdcm.contains("encoded frames"), "{gdcm}");
+        assert!(!gdcm.contains("frames without a table"), "{gdcm}");
+
+        // Without the interop readers the decoders are not asked for, nor named.
+        let mut gate = Gate::default();
+        let mut machine = Fake::with(&[Need::CorpusCache, Need::Dcmtk]);
+        steps(&root, &mut machine, &mut gate).expect("every step passes");
+        assert!(
+            !gate.skipped.iter().any(|s| s.contains("dcmdjpls")),
             "{:?}",
             gate.skipped
         );
