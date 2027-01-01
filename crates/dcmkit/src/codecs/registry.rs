@@ -33,9 +33,15 @@ use crate::dictionary::uids;
 /// | JPEG-LS Near-Lossless, `1.2.840.10008.1.2.4.81` | [`JpegLsDecoder`] | none | SOI (`FF D8`) and the `FF` of the next marker |
 /// | JPEG 2000 Lossless Only, `1.2.840.10008.1.2.4.90` | [`Jpeg2000Decoder`] | [`Jpeg2000Encoder`] | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
 /// | JPEG 2000, `1.2.840.10008.1.2.4.91` | [`Jpeg2000Decoder`] | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+/// | JPEG XL Lossless, `1.2.840.10008.1.2.4.110` | `JpegXlDecoder`, with the feature `jpeg-xl` | none | not needed |
+/// | JPEG XL JPEG Recompression, `1.2.840.10008.1.2.4.111` | `JpegXlDecoder`, with the feature `jpeg-xl` | none | not needed |
+/// | JPEG XL, `1.2.840.10008.1.2.4.112` | `JpegXlDecoder`, with the feature `jpeg-xl` | none | not needed |
 /// | HTJ2K Lossless Only, `1.2.840.10008.1.2.4.201` | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
 /// | HTJ2K Lossless Only, RPCL, `1.2.840.10008.1.2.4.202` | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
 /// | HTJ2K, `1.2.840.10008.1.2.4.203` | none | none | SOC and SIZ (`FF 4F FF 51`), or the signature of a JP2 file |
+///
+/// Without the feature `jpeg-xl` of `dcmkit`, a frame of JPEG XL is [`CodecError::NoDecoder`], which names
+/// the feature.
 ///
 /// The start tells the frames apart where neither an offset table nor the number of fragments does:
 /// see [`ImageFrames`](crate::codecs::ImageFrames#where-the-compressed-frames-start). It is not
@@ -83,6 +89,13 @@ pub struct CodecRegistry {
     codecs: Arc<Codecs>,
 }
 
+/// The transfer syntaxes of JPEG XL, whose decoder is behind a feature.
+const JPEG_XL: [&str; 3] = [
+    uids::JPEGXL_LOSSLESS,
+    uids::JPEGXLJPEG_RECOMPRESSION,
+    uids::JPEGXL,
+];
+
 #[derive(Debug, Clone, Default)]
 struct Codecs {
     decoders: HashMap<String, Arc<dyn Decoder>>,
@@ -124,7 +137,8 @@ impl CodecRegistry {
             codecs.with_codestream_start(uid, is_start)
         });
         let uncompressed = uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN;
-        none.with_decoder(uncompressed, EncapsulatedUncompressed::new())
+        let codecs = none
+            .with_decoder(uncompressed, EncapsulatedUncompressed::new())
             .with_encoder(uncompressed, EncapsulatedUncompressed::new())
             .with_decoder(
                 uids::DEFLATED_IMAGE_FRAME_COMPRESSION,
@@ -144,7 +158,12 @@ impl CodecRegistry {
             .with_decoder(uids::JPEGLS_NEAR_LOSSLESS, JpegLsDecoder::new())
             .with_decoder(uids::JPEG2000_LOSSLESS, Jpeg2000Decoder::new())
             .with_encoder(uids::JPEG2000_LOSSLESS, Jpeg2000Encoder::new())
-            .with_decoder(uids::JPEG2000, Jpeg2000Decoder::new())
+            .with_decoder(uids::JPEG2000, Jpeg2000Decoder::new());
+        #[cfg(feature = "jpeg-xl")]
+        let codecs = JPEG_XL.into_iter().fold(codecs, |codecs, uid| {
+            codecs.with_decoder(uid, crate::codecs::JpegXlDecoder::new())
+        });
+        codecs
     }
 
     /// These codecs with `decoder` for the transfer syntax `uid`, in place of the one there is.
@@ -230,6 +249,16 @@ impl CodecRegistry {
     /// The decoder for the transfer syntax `uid`.
     pub(super) fn decoder(&self, uid: &str) -> Option<Arc<dyn Decoder>> {
         self.codecs.decoders.get(unpadded(uid)).cloned()
+    }
+
+    /// The error for a transfer syntax `uid` that has no decoder here.
+    pub(super) fn no_decoder(uid: &str) -> CodecError {
+        let uid = unpadded(uid);
+        let is_off = cfg!(not(feature = "jpeg-xl")) && JPEG_XL.contains(&uid);
+        CodecError::NoDecoder {
+            uid: uid.to_owned(),
+            feature: is_off.then_some("jpeg-xl"),
+        }
     }
 
     /// The encoder for the transfer syntax `uid`.

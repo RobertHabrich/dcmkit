@@ -2,11 +2,14 @@
 //! this includes the fuzz workspace's `fuzz/src/codecs/` itself. For the replay beside it
 //! (`fuzz_inputs`) and for the example `codec_fuzz_seeds`, which writes the seeds.
 //!
-//! Everything is the output of this library or of the encoders of these tests, so committing it vendors
+//! Everything is the output of this library or of the encoders of these tests, or, of JPEG XL, a file
+//! that `jpeg_xl_files/` has for the tests, so committing it vendors
 //! nothing (docs/decisions/0001-conformance-corpus.md).
 
 #[cfg(not(miri))]
 use dcmkit::codecs::Jpeg2000Decoder;
+#[cfg(feature = "jpeg-xl")]
+use dcmkit::codecs::JpegXlDecoder;
 use dcmkit::codecs::{Decoder, JpegDecoder, JpegLsDecoder, PixelDescription};
 use dcmkit::dictionary::uids;
 use dcmkit::encoding::{TransferSyntax, deflate};
@@ -233,6 +236,62 @@ fn jpeg2000s() -> Vec<(&'static str, &'static str, Image, Vec<u8>)> {
     vec![]
 }
 
+/// Codestreams of JPEG XL, files of `jpeg_xl_files/`, with their names and the transfer syntaxes and
+/// attributes that go with them. None without the feature `jpeg-xl`.
+#[cfg(feature = "jpeg-xl")]
+fn jpeg_xls() -> Vec<(&'static str, &'static str, Image, Vec<u8>)> {
+    let files = [
+        ("gray-1", uids::JPEGXL_LOSSLESS),
+        ("gray-8", uids::JPEGXL_LOSSLESS),
+        ("gray-8-in-container", uids::JPEGXL_LOSSLESS),
+        ("gray-16-responsive", uids::JPEGXL_LOSSLESS),
+        ("all-signed-5", uids::JPEGXL_LOSSLESS),
+        ("rgb-8", uids::JPEGXL_LOSSLESS),
+        ("orientation-6", uids::JPEGXL_LOSSLESS),
+        ("gray-12-xyb", uids::JPEGXL),
+        ("rgb-8-xyb", uids::JPEGXL),
+        ("rgb-8-xyb-hidden-frames", uids::JPEGXL),
+        ("rgb-8-xyb-profile", uids::JPEGXL),
+        ("jpeg-gray-8", uids::JPEGXLJPEG_RECOMPRESSION),
+        ("jpeg-color-4-2-0-restarts", uids::JPEGXLJPEG_RECOMPRESSION),
+    ];
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/integration/codecs/jpeg_xl_files");
+    let of = |(name, uid): (&'static str, &'static str)| {
+        let stream = std::fs::read(dir.join(format!("{name}.jxl"))).unwrap();
+        let header = JpegXlDecoder::new().header(&stream).unwrap();
+        let stored = header.bits_per_sample.unwrap();
+        let samples = header.samples_per_pixel.unwrap();
+        let image = Image {
+            interpretation: match (samples, uid) {
+                (1, _) => "MONOCHROME2",
+                (_, uids::JPEGXL_LOSSLESS) => "RGB",
+                (_, uids::JPEGXL) => "XYB",
+                _ => "YBR_FULL_422",
+            },
+            samples,
+            allocated: if stored == 1 {
+                1
+            } else {
+                stored.next_multiple_of(8)
+            },
+            stored,
+            high_bit: stored - 1,
+            signed: name.contains("signed"),
+            rows: u16::try_from(header.rows.unwrap()).unwrap(),
+            columns: u16::try_from(header.columns.unwrap()).unwrap(),
+            ..GRAY
+        };
+        (name, uid, image, stream)
+    };
+    files.into_iter().map(of).collect()
+}
+
+#[cfg(not(feature = "jpeg-xl"))]
+fn jpeg_xls() -> Vec<(&'static str, &'static str, Image, Vec<u8>)> {
+    vec![]
+}
+
 /// The codestreams of `fuzz/seeds-jpeg/`.
 fn jpegs() -> Vec<(&'static str, Vec<u8>)> {
     [lossless_seeds(), dct_seeds()].concat()
@@ -261,6 +320,9 @@ pub(crate) fn codec_seeds() -> Vec<Seed> {
     }
     for (name, uid, image, stream) in jpeg2000s() {
         seeds.push((format!("jpeg2000-{name}.bin"), input(uid, image, &stream)));
+    }
+    for (name, uid, image, bytes) in jpeg_xls() {
+        seeds.push((format!("jpegxl-{name}.bin"), input(uid, image, &bytes)));
     }
     let full = Image {
         interpretation: "YBR_FULL",
@@ -554,22 +616,30 @@ pub(crate) fn transcode_seeds() -> Vec<Seed> {
         ),
         ("color-transformed", "to-jpeg-baseline", BASELINE, 0, UNREAD),
     ];
-    let codestreams = jpeg2000s();
-    let of_jpeg2000 = of_jpeg2000
-        .into_iter()
-        .flat_map(|(name, target, to, frames, flags)| {
+    let of_jxl = [
+        ("gray-8", "to-jpeg-ls-lossless", LS_LOSSLESS, 2, REPEATED),
+        ("all-signed-5", "to-native", EXPLICIT, 2, REPEATED | ICON),
+        ("rgb-8-xyb", "to-jpeg-baseline", BASELINE, 0, UNREAD),
+        ("jpeg-color-4-2-0-restarts", "to-native", EXPLICIT, 0, 0),
+    ];
+    let (j2k_streams, jxl_streams) = (jpeg2000s(), jpeg_xls());
+    let of_jpeg2000 = of_jpeg2000.map(|image| ("jpeg2000", &j2k_streams, image));
+    let of_jxl = of_jxl.map(|image| ("jpegxl", &jxl_streams, image));
+    let of_codestreams = of_jpeg2000.into_iter().chain(of_jxl).flat_map(
+        |(codec, codestreams, (name, target, to, frames, flags))| {
             let found = codestreams.iter().filter(move |found| found.0 == name);
             found.map(move |(_, uid, image, stream)| {
                 let mut stream = stream.clone();
                 if !stream.len().is_multiple_of(2) {
                     stream.push(0);
                 }
-                let name = format!("jpeg2000-{name}-{target}");
+                let name = format!("{codec}-{name}-{target}");
                 (name, of(compressed(uid), to, *image, frames, flags), stream)
             })
-        });
+        },
+    );
     let inputs = inputs.map(|(name, input, pixel_data)| (name.to_owned(), input, pixel_data));
-    let inputs = inputs.into_iter().chain(of_jpeg2000);
+    let inputs = inputs.into_iter().chain(of_codestreams);
     let seeds = inputs.map(|(name, input, pixel_data)| {
         let input = transcode::Input {
             pixel_data: &pixel_data,

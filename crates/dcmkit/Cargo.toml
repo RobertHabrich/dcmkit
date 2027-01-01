@@ -42,6 +42,9 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 getrandom = { version = "0.4", features = ["std"] }
 # Conversions to and from jiff's civil and zoned types (feature `jiff`).
 jiff = { version = "1", optional = true, default-features = false, features = ["std"] }
+# The decoder of JPEG XL (feature `jpeg-xl`, docs/decisions/0008-codec-strategy.md). Without its default
+# feature, which is SIMD: that is `unsafe` code on untrusted input, and makes only lossy images faster.
+jxl = { version = "0.8", optional = true, default-features = false }
 thiserror = "2"
 # The associations, the server and the service classes (feature `tokio`): sockets, reading and
 # writing, timers; a task per association (`rt`), and their limit and shutdown (`sync`);
@@ -63,6 +66,9 @@ tokio = { version = "1.47", optional = true, features = [
 [features]
 # Conversions between `object::{Date, Time, DateTime}` and the `jiff` crate's types.
 jiff = ["dep:jiff"]
+# The decoder of JPEG XL (`codecs::JpegXlDecoder`), in every codec registry. Its memory is not bounded by a
+# limit of the caller (#990).
+jpeg-xl = ["dep:jxl"]
 # Associations over tokio (`net::association`), a server of them (`net::server`), and the service
 # classes on them (`services`). Without it, `net` has the protocol parts only, without any I/O.
 tokio = ["dep:tokio"]

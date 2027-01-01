@@ -104,7 +104,9 @@ use view::{PixelData, view};
 /// else would tell later ([`TranscodeIssue::LossNotStated`]). So it does where a decoder reports a loss
 /// of the frames it decodes ([`Decoded::with_loss`](crate::codecs::Decoded::with_loss)), which is how a
 /// source in JPEG-LS with a parameter NEAR above 0 is caught, and one in JPEG 2000 with the irreversible
-/// wavelet transformation (the method is then `ISO_15444_1`); the method is that of the first frame
+/// wavelet transformation (the method is then `ISO_15444_1`), and one in JPEG XL that is in the color space
+/// XYB (`ISO_18181_1`) or was made from a JPEG file (`ISO_10918_1`, always so in JPEG XL JPEG
+/// Recompression); the method is that of the first frame
 /// that has one, and one frame is enough. Frames that are not decoded, since the transfer syntax stays
 /// the same, are not looked at. A source in JPEG 2000 with the reversible transformation only is left as
 /// it is, as it can be without a loss. So is one that may have been cut short to a target size: a

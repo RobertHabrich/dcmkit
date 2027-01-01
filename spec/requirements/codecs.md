@@ -49,7 +49,7 @@
 - statement: The library shall decode JPEG 2000 Image Compression, lossless only and lossy (1.2.840.10008.1.2.4.90 and .91), and High-Throughput JPEG 2000 (1.2.840.10008.1.2.4.201, .202 and .203), signed and unsigned samples of up to 16 bits, applying or not applying the multi-component transform as the codestream states and returning the photometric interpretation PS3.5 §8.2.4 gives the decoded frame; and shall encode JPEG 2000 lossless only (reversible transform).
 
 ## REQ-CODEC-0009 — JPEG XL
-- status: draft
+- status: implemented
 - milestone: 0.6
 - reference: PS3.5 §8.2.15, §10.19, Annex A.4.12
 - statement: The library shall decode JPEG XL Lossless, JPEG XL JPEG Recompression, and JPEG XL (1.2.840.10008.1.2.4.110, .111 and .112), signed and unsigned samples of up to 16 bits, returning color images as RGB. Until the decoder library it uses limits its own memory, decoding JPEG XL is exempt from the allocation limit of REQ-CODEC-0004, and a frame of more than 29 million pixels shall be refused with a typed error.

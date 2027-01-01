@@ -26,9 +26,11 @@ const ST_MAX_CHARS: usize = 1024;
 
 /// The transfer syntaxes whose compression always loses something, and the Defined Term for their
 /// method (PS3.3 §C.7.6.1.1.5.1).
-const ALWAYS_LOSSY: [(&str, &str); 2] = [
+const ALWAYS_LOSSY: [(&str, &str); 3] = [
     (uids::JPEG_BASELINE8_BIT, "ISO_10918_1"),
     (uids::JPEG_EXTENDED12_BIT, "ISO_10918_1"),
+    // A JPEG file with no further loss (PS3.5 §8.2.15), so the loss is that of JPEG.
+    (uids::JPEGXLJPEG_RECOMPRESSION, "ISO_10918_1"),
 ];
 
 /// The method of the transfer syntax `uid`, if it always loses something.

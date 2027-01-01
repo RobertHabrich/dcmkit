@@ -38,6 +38,8 @@ mod codecs {
     mod jpeg_ls;
     mod jpeg_ls_encoder;
     mod jpeg_ls_encoding;
+    #[cfg(feature = "jpeg-xl")]
+    mod jpeg_xl;
     mod native_images;
     mod render;
     mod render_color;
