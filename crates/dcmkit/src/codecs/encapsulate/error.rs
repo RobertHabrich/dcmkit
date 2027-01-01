@@ -2,10 +2,9 @@
 
 use std::fmt;
 
-use crate::codecs::error::Named;
 use crate::codecs::{JpegError, PhotometricInterpretation};
 use crate::core::{Tag, UidGenError};
-use crate::object::ValueError;
+use crate::object::{Named, ValueError};
 
 /// Why [`JpegEncapsulator`](crate::codecs::JpegEncapsulator) makes no instance.
 #[derive(Debug, thiserror::Error)]

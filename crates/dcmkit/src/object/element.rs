@@ -309,6 +309,19 @@ impl<'a> DataElement<'a> {
         }
     }
 
+    /// Whether the element has no value: its value field is empty, or, of a character string, only
+    /// padding, NULs included (PS3.5 §6.2). Some writers pad with NUL what PS3.5 §6.2 pads with a
+    /// space, so NULs count as padding for every VR padded with a space, and spaces for a UI.
+    ///
+    /// The VR is not asked of a field that is empty: that holds whatever it is. An element whose
+    /// value is not held as bytes (a sequence, or one left unread) has a value.
+    pub(crate) fn has_no_value(&self) -> bool {
+        self.value_bytes().is_some_and(|bytes| {
+            trim_padding(self.vr, bytes).unwrap_or(bytes).is_empty()
+                || (self.vr.padding() == Some(b' ') && bytes.iter().all(|b| matches!(b, b' ' | 0)))
+        })
+    }
+
     /// The raw value bytes, or `None` for a sequence, encapsulated pixel data, or a value left
     /// unread.
     #[must_use]

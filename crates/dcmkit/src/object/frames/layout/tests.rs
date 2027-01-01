@@ -83,15 +83,16 @@ fn a_number_of_frames_of_any_vr_without_a_value_is_none() {
         })
     };
     for value in [&b" "[..], b"\0", b"\0\0", b" \0", b"\0 "] {
-        for vr in [Vr::Is, Vr::Lo, Vr::Ds] {
+        for vr in [Vr::Is, Vr::Lo, Vr::Ds, Vr::Ui] {
             assert_eq!(
                 frames(vr, value),
                 Ok(FrameLayout::new()),
                 "{vr:?} {value:?}"
             );
         }
-        // A UI of padding only is a value of the wrong VR here, as PixelDescription reads it as none.
-        for vr in [Vr::Ui, Vr::Un, Vr::Us, Vr::Ob, Vr::Ul] {
+        // A UI of padding only is no value either (PS3.5 §6.2), as in PixelDescription. Where the
+        // field is no character string the library pads, it is a value of the wrong VR.
+        for vr in [Vr::Un, Vr::Us, Vr::Ob, Vr::Ul] {
             assert_eq!(frames(vr, value), mismatch(vr), "{vr:?} {value:?}");
         }
     }

@@ -2,10 +2,10 @@
 
 use std::{fmt, io};
 
-use crate::codecs::error::Named;
 use crate::codecs::{CodecError, Contradiction, ImageFrameError};
 use crate::core::{Tag, UidGenError};
 use crate::dictionary::tags;
+use crate::object::Named;
 use crate::object::TagPath;
 use crate::parser::TranscodeError;
 
