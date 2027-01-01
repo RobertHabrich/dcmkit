@@ -421,13 +421,13 @@ mod tests {
         );
     }
 
-    /// The manifest of the corpus names the four pairs, and its `original` is all that an entry needs.
+    /// The manifest of the corpus names the six pairs, and its `original` is all that an entry needs.
     #[test]
     fn the_manifest_has_the_pairs() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../manifest.toml");
         let manifest = Manifest::load(&path).expect("loads");
         let pairs = pairs(&manifest);
-        assert_eq!(pairs.len(), 4);
+        assert_eq!(pairs.len(), 6);
         for pair in &pairs {
             for id in [pair.compressed, pair.original] {
                 assert!(manifest.files.iter().any(|entry| entry.id == id), "{id}");
@@ -442,8 +442,8 @@ mod tests {
             Path::new("nowhere"),
             false,
         );
-        // `liver.dcm` is the original of two images.
-        assert_eq!(failures.len(), 2);
+        // `liver.dcm` is the original of three images.
+        assert_eq!(failures.len(), 3);
         assert!(
             failures
                 .iter()

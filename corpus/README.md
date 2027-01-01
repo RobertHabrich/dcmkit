@@ -800,7 +800,8 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   images, which `dcmdrle` refuses, and exact against GDCM but for those two, which it aborts on,
   one more it aborts on (a 32-bit dose image of a single frame), and four colour images of 16 and
   32 bits allocated, whose samples GDCM returns with their bytes in the wrong places. The file
-  that lacks its last byte is exact against both, with the library filling it.
+  that lacks its last byte is exact against both, with the library filling it. The two 1-bit images
+  have the same images uncompressed, their `original`, and every frame is that (#892).
 - Of the 44 **JPEG Lossless** files the library decodes 42, all exact against DCMTK and GDCM but
   for two. In one, the encoder wrote 16 bits too many after the code for a difference of 32768:
   GDCM refuses it, and DCMTK agrees with the library, given its option for such images
@@ -843,13 +844,13 @@ that the output is conformant, beyond our own reader agreeing with our writer.
 ### Uncompressed originals
 
 An image of which the corpus has the uncompressed file it was made from names it as its `original`, in
-its `[decoded."<file id>"]` table of the manifest; that is the one source of the pairs. The four today
-are the two images in Deflated Image Frame Compression (#688; REQ-CODEC-0010) and the two of JPEG 2000,
-each with `pydicom-data/liver.dcm` or `liver_nonbyte_aligned.dcm`: three frames of 1-bit pixels, those
+its `[decoded."<file id>"]` table of the manifest; that is the one source of the pairs. The six today
+are the two images in Deflated Image Frame Compression (#688; REQ-CODEC-0010), the two of JPEG 2000 and the
+two of RLE Lossless (#892), each with `pydicom-data/liver.dcm` or `liver_nonbyte_aligned.dcm`: three frames of 1-bit pixels, those
 of the second pair ending within a byte, and an odd number of bytes. For Deflated Image Frame there is
 no peer (DCMTK 3.7.0's tools say the transfer syntax is not supported, pydicom 3.0.2 has no decoder
 for it, and GDCM 3.2.6 cannot change the transfer syntax to Explicit VR Little Endian; each tried on an
-image of the corpus), and for the 1-bit JPEG 2000 images GDCM crashes, so `harness/src/originals.rs`
+image of the corpus), and for the 1-bit JPEG 2000 and RLE Lossless images GDCM crashes or aborts, and `dcmdrle` refuses the RLE ones, so `harness/src/originals.rs`
 compares them:
 
 - **What must hold:** as many frames, the same description and the same bytes, and no contradiction
