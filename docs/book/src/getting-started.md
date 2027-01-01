@@ -118,18 +118,18 @@ they fit together.
 builds it so on every change. The one thing a page needs besides is a source of randomness, which
 that target does not have by itself. `dcmkit` asks for it only to make a new UID: `Uid::generate`
 and `UidGenerator::generate`, and what calls them, namely the default mapping of
-[de-identification](deidentification.md) (UIDs and the date shift), the new UIDs of transcoding to a lossy syntax and of
-`JpegEncapsulator`, and the File-set UID of a new DICOMDIR. Reading, writing, validating, decoding and
-rendering need none. Without one, those calls return a `UidGenError` at run time, and the build
-itself fails in `getrandom` (version 0.4) until you choose a source.
+[de-identification](deidentification.md) (UIDs and the date shift), the new UIDs of transcoding to
+a lossy syntax and of `JpegEncapsulator`, and the File-set UID of a new DICOMDIR. Reading, writing,
+validating, decoding and rendering need none. Without one, those calls return a `UidGenError`
+at run time, and the build itself fails in `getrandom` (version 0.4) until you choose a source.
 
 `dcmkit` does not choose it for you: the feature that uses the browser's `Crypto.getRandomValues`
 pulls in `wasm-bindgen`, assumes a JavaScript host, and is meant for the final package only, not
 for a library. In the crate that becomes the WebAssembly module, the application, turn it on:
 
-```toml
+```text
 [dependencies]
-dcmkit = { version = "0.5", features = ["jpeg-xl"] }
+dcmkit = { version = "…", features = ["jpeg-xl"] }
 getrandom = { version = "0.4", features = ["wasm_js"] }
 ```
 
