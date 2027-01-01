@@ -769,3 +769,6 @@ fn expect_vr(element: &DataElement<'_>, expected: &'static [Vr]) -> Result<(), V
         })
     }
 }
+
+#[cfg(test)]
+mod tests;
