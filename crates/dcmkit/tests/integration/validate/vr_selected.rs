@@ -384,22 +384,7 @@ fn the_lut_descriptor_is_selected_by_its_sequence() {
     // (§C.11.2.1.1).
     let found = selected(&represented(&us(1), lut(tags::VOILUT_SEQUENCE, Vr::Us)));
     assert!(found[0].message.ends_with("(PS3.3 §C.11.2.1.1)"));
-    for other in [
-        element(tags::RESCALE_SLOPE, Vr::Ds, b"1 "),
-        element(tags::RESCALE_INTERCEPT, Vr::Ds, b"0 "),
-        lut(tags::MODALITY_LUT_SEQUENCE, Vr::Ss),
-        DataElement::sequence(tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE, vec![]),
-    ] {
-        let mut data = represented(&us(1), lut(tags::VOILUT_SEQUENCE, Vr::Us));
-        data.insert(other);
-        assert!(selected(&data).is_empty(), "{data:#?}");
-    }
-    // A VOI LUT Sequence in an item, as of a functional group: not checked.
-    let nested = DataElement::sequence(
-        tags::FRAME_VOILUT_SEQUENCE,
-        vec![dataset(vec![lut(tags::VOILUT_SEQUENCE, Vr::Us)])],
-    );
-    assert!(selected(&represented(&us(1), nested)).is_empty());
+    // What precedes a VOI LUT selects its descriptor's VR: `voi_lut_descriptor`.
     // At the top level, or in another sequence: not selected.
     let top = represented(&us(1), element(tags::LUT_DESCRIPTOR, Vr::Us, &[0; 6]));
     assert!(selected(&top).is_empty());

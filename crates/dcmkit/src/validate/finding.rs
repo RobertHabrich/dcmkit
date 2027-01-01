@@ -413,9 +413,16 @@ pub enum Rule {
     ///   Velocity Pixel Value (0018,9810) (§C.7.6.16.2.24.3), Real World Value First and Last
     ///   Value Mapped (0040,9216), (0040,9211), which are SS where Float Pixel Data (7FE0,0008)
     ///   or Double Float Pixel Data (7FE0,0009) is present (§C.7.6.16.2.11.1.2), and LUT
-    ///   Descriptor (0028,3002) in a Modality LUT Sequence (0028,3000) (§C.11.1.1.1) and in the
-    ///   VOI LUT Sequence (0028,3010) of a data set without a Modality LUT Sequence, Rescale
-    ///   Slope (0028,1053), Rescale Intercept (0028,1052) or functional groups (§C.11.2.1.1);
+    ///   Descriptor (0028,3002) in a Modality LUT Sequence (0028,3000) (§C.11.1.1.1);
+    /// - LUT Descriptor in a VOI LUT Sequence (0028,3010), by what is applied before the VOI LUT
+    ///   (§C.11.2.1.1): Pixel Representation where nothing is; US after a Modality LUT; after a
+    ///   rescaling, SS where it is to Hounsfield Units or its output can be negative, else US. In
+    ///   functional groups that is the Pixel Value Transformation (§C.7.6.16.2.9). Not for a CT
+    ///   Image without a Rescale Type (0028,1054) whose output is never negative, as that may be in
+    ///   Hounsfield Units (§C.8.2.1), and after a Variable Modality LUT Sequence (0028,3001) only SS,
+    ///   for a VOI LUT of all images (§C.11.35). Nor is a descriptor encoded as SS reported
+    ///   where there is a Mask Subtraction Sequence (0028,6100), whose result is signed (PS3.4
+    ///   §N.2.1.2), nor any descriptor in a Modified Attributes Sequence (0400,0550) (§C.12.1.1.9);
     /// - LUT Descriptor (0028,3002) in a Presentation LUT Sequence (2050,0010): US (§C.11.4.1,
     ///   §C.11.6.1.1).
     ///
