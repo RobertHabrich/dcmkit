@@ -94,6 +94,7 @@ mod person_name;
 mod private_definitions;
 mod tag_path;
 mod text;
+pub(crate) mod us_or_ss;
 
 pub use builder::DatasetBuilder;
 pub use charset::{CharsetError, CodeExtensions, SpecificCharacterSet};
