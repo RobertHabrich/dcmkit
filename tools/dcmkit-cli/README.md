@@ -42,6 +42,10 @@ dcmkit listen --output-dir received --bind 127.0.0.1 11112
 `validate` in full. Compressed images are listed, sent and stored as they are. `dcmkit conv`
 converts them, and `dcmkit store --transfer-syntaxes` does so where the peer does not accept them.
 
+Images in JPEG XL are decoded too, without a bound on the memory of their decoder, which can be far more than
+the image takes ([#990](https://github.com/RobertHabrich/dcmkit/issues/990)). Limit the memory of the process where
+`conv`, `render` or `store --transfer-syntaxes` work on files from strangers.
+
 The network commands speak plain DICOM, without TLS. `dcmkit listen` without `--bind` listens on
 every interface of the machine.
 

@@ -25,7 +25,8 @@ doc = false
 
 [dependencies]
 # `tokio` for the network commands: the associations, the server and the service classes on them.
-dcmkit = { workspace = true, features = ["tokio"] }
+# `jpeg-xl` to read images in JPEG XL.
+dcmkit = { workspace = true, features = ["jpeg-xl", "tokio"] }
 # The PNG writer of `render`, which streams the rendered rows; the library renders, this only
 # encodes (MIT or Apache-2.0).
 png = { version = "0.18", default-features = false }
