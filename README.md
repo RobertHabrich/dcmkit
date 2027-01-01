@@ -33,8 +33,10 @@ under [`docs/process/`](docs/process/), and the standard-anchored requirements u
 | `standard/` | Vendored, edition-pinned DocBook XML of the DICOM standard (codegen input) |
 
 To use the library, `cargo add dcmkit`, with the feature `tokio` for the network, `jpeg-xl` for
-images in JPEG XL and `jiff` for conversions to that crate's date-time types; all are off by default. `dcmkit` also builds for `wasm32-unknown-unknown`; a page that makes UIDs needs
-`getrandom`'s feature `wasm_js` in its own crate ([the guide](https://roberthabrich.github.io/dcmkit/getting-started.html#in-the-browser) says why). To use the command,
+images in JPEG XL and `jiff` for conversions to that crate's date-time types; all are off by default.
+`dcmkit` also builds for `wasm32-unknown-unknown`; a page that makes UIDs needs `getrandom`'s feature `wasm_js` in its own crate
+([the guide](https://roberthabrich.github.io/dcmkit/getting-started.html#in-the-browser) says why).
+To use the command,
 `cargo install --locked dcmkit-cli`, or
 [download it built](https://roberthabrich.github.io/dcmkit/getting-started.html#installing-the-command)
 for Windows, macOS or Linux. The [user guide](https://roberthabrich.github.io/dcmkit/) starts from
