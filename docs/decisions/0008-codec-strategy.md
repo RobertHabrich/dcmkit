@@ -71,6 +71,9 @@ JPEG 2000 (ITU-T T.803). Lossless decoding has one right answer.
    the criterion does not require it.
 7. **Untrusted codestreams:** typed errors, no panic, allocations bounded by a caller-set limit,
    and a fuzz target per decoder, ours and the dependencies' alike.
+   *(Changed 2027-01-01, #698: JPEG XL is the exception. `jxl` 0.8 does not limit its memory to what a
+   caller sets, so until it does, decoding JPEG XL is exempt from that limit, and a frame of more
+   than 29 million pixels is refused.)*
 
 ## Consequences
 
