@@ -44,6 +44,12 @@ Each release names the edition of the DICOM standard its tables are generated fr
   | the number of entries of a LUT descriptor, `as_u16s()?[0]` | `as_i16s()?[0] as u16`: its first and third values are unsigned whatever the VR |
 
 ### Added
+- **validate:** V0112, an error: Pixel Data, Float Pixel Data, Double Float Pixel Data, Waveform
+  Data or Overlay Data in an item of a private sequence, or of a standard sequence nested in one,
+  where the SOP Class UID of the data set, or, where it has none, the Media Storage SOP Class UID
+  of the file's File Meta Information, is one the standard defines, which makes it a Standard
+  Extended SOP Class (PS3.5 §7.8.2, PS3.2 §7.3). A private SOP Class UID, none, or one that was
+  not read is not reported (#983).
 - **validate, CLI:** two new errors about the Photometric Interpretation (0028,0004), so a file that
   had no finding, or none of severity error, can now have one, and `dcmkit validate` can exit
   differently for it. `V0403` (`Rule::PhotometricNotForTransferSyntax`): a standard value that PS3.5 §8.2

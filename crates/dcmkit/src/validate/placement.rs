@@ -46,40 +46,82 @@ const NOT_IN_ITEMS: [u16; 3] = [
     tags::CURRENT_FRAME_FUNCTIONAL_GROUPS_SEQUENCE.group,
 ];
 
-/// Collects a finding for each data element of group 0002 at the top level of `dataset`, of
-/// group 0000, 0002 or 0006 in its sequence items, and of an illegal group anywhere, until
-/// `found` is full.
-pub(in crate::validate) fn check(dataset: &Dataset<'_>, found: &mut Collector<'_>) {
-    walk(dataset, &mut Vec::new(), found);
+/// Whether `tag` is an attribute a Standard Extended SOP Class keeps out of private sequences
+/// (PS3.5 §7.8.2): Pixel Data, Float Pixel Data, Double Float Pixel Data, Waveform Data, or
+/// Overlay Data (60xx,3000) of an even group 6000 to 601E (PS3.5 §7.6).
+fn is_bulk_data(tag: Tag) -> bool {
+    tag == tags::PIXEL_DATA
+        || tag == tags::FLOAT_PIXEL_DATA
+        || tag == tags::DOUBLE_FLOAT_PIXEL_DATA
+        || tag == tags::WAVEFORM_DATA
+        || (tag.element == tags::OVERLAY_DATA.element && tag.group & 0xFFE1 == 0x6000)
 }
 
-/// Checks the elements of `dataset`, the item `path` leads to, and its items.
-fn walk(dataset: &Dataset<'_>, path: &mut Vec<PathStep>, found: &mut Collector<'_>) {
-    for element in dataset {
-        if found.is_truncated() {
-            return;
-        }
-        let group = element.tag.group;
-        if path.is_empty() && group == META_GROUP {
-            report_top_level(element.tag, found);
-        } else if !path.is_empty() && NOT_IN_ITEMS.contains(&group) {
-            report_in_item(element.tag, path, found);
-        } else if element.tag.is_illegal_group() {
-            report_illegal(element.tag, path, found);
-        }
-        let Some(items) = element.items() else {
-            continue;
-        };
-        if path.len() >= MAX_DEPTH {
-            continue;
-        }
-        for (index, item) in items.iter().enumerate() {
+/// Collects a finding for each data element of group 0002 at the top level of `dataset`, of
+/// group 0000, 0002 or 0006 in its sequence items, and of an illegal group anywhere, until
+/// `found` is full; where `standard` says the SOP Class of the data set is one the standard
+/// defines, also each bulk data element in a private sequence (PS3.5 §7.8.2).
+pub(in crate::validate) fn check(
+    dataset: &Dataset<'_>,
+    standard: Option<&str>,
+    found: &mut Collector<'_>,
+) {
+    let mut walk = Walk {
+        standard,
+        path: Vec::new(),
+        private_depth: 0,
+    };
+    walk.level(dataset, found);
+}
+
+/// The state of the walk through the sequence items.
+struct Walk<'a> {
+    /// The SOP Class UID of the data set, where it is one the standard defines.
+    standard: Option<&'a str>,
+    /// The path of the item being checked.
+    path: Vec<PathStep>,
+    /// How many of the sequences `path` leads through are private.
+    private_depth: usize,
+}
+
+impl Walk<'_> {
+    /// Checks the elements of `dataset`, the item `self.path` leads to, and its items.
+    fn level(&mut self, dataset: &Dataset<'_>, found: &mut Collector<'_>) {
+        for element in dataset {
             if found.is_truncated() {
                 return;
             }
-            path.push(PathStep::item(element.tag, index));
-            walk(item, path, found);
-            path.pop();
+            let group = element.tag.group;
+            if self.path.is_empty() && group == META_GROUP {
+                report_top_level(element.tag, found);
+            } else if !self.path.is_empty() && NOT_IN_ITEMS.contains(&group) {
+                report_in_item(element.tag, &self.path, found);
+            } else if element.tag.is_illegal_group() {
+                report_illegal(element.tag, &self.path, found);
+            }
+            if let Some(sop_class) = self.standard
+                && self.private_depth > 0
+                && is_bulk_data(element.tag)
+            {
+                report_bulk_data(element.tag, sop_class, &self.path, found);
+            }
+            let Some(items) = element.items() else {
+                continue;
+            };
+            if self.path.len() >= MAX_DEPTH {
+                continue;
+            }
+            let private = element.tag.is_private();
+            self.private_depth += usize::from(private);
+            for (index, item) in items.iter().enumerate() {
+                if found.is_truncated() {
+                    break;
+                }
+                self.path.push(PathStep::item(element.tag, index));
+                self.level(item, found);
+                self.path.pop();
+            }
+            self.private_depth -= usize::from(private);
         }
     }
 }
@@ -138,4 +180,21 @@ fn report_illegal(tag: Tag, path: &[PathStep], found: &mut Collector<'_>) {
         .chain(std::iter::once(PathStep::element(tag)))
         .collect();
     found.push(Finding::new(Rule::IllegalGroup, path, message));
+}
+
+/// Reports the bulk data element `tag` in the item `path` leads to, which is below a private
+/// sequence, in a data set of a Standard Extended SOP Class.
+fn report_bulk_data(tag: Tag, sop_class: &str, path: &[PathStep], found: &mut Collector<'_>) {
+    let message = format!(
+        "{} is in an item of a private sequence, or of a standard sequence nested in one, which \
+         PS3.5 §7.8.2 does not allow for a Standard Extended SOP Class (SOP Class UID \
+         {sop_class})",
+        describe(tag)
+    );
+    let path: TagPath = path
+        .iter()
+        .copied()
+        .chain(std::iter::once(PathStep::element(tag)))
+        .collect();
+    found.push(Finding::new(Rule::BulkDataInPrivateSequence, path, message));
 }

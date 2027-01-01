@@ -208,6 +208,7 @@ where its condition does not hold. And the attributes the IOD does not list:
 | `V0109` | `Error` | a data element of group 0002 is at the top level of the data set: "Data Elements with a group of 0002 shall not be used in Data Sets other than within the File Meta Information" (PS3.10 §7.1) |
 | `V0110` | `Error` | a data element of group 0000, 0002 or 0006 is in a sequence item: "Data Elements with a group of 0000, 0002 and 0006 shall not be present within Sequence Items" (PS3.5 §7.5.1) |
 | `V0111` | `Error` | a data element of an illegal group (0001, 0003, 0005, 0007 or FFFF) is in the data set: these odd groups are not private groups (PS3.5 §7.1), and "Elements with Tags (0001,xxxx), (0003,xxxx), (0005,xxxx), (0007,xxxx) and (FFFF,xxxx) shall not be used" (PS3.5 §7.8.1) |
+| `V0112` | `Error` | Pixel Data (7FE0,0010), Float Pixel Data (7FE0,0008), Double Float Pixel Data (7FE0,0009), Waveform Data (5400,1010) or Overlay Data (60xx,3000) is in an item of a private sequence, or of a standard sequence nested at any depth in one, in a data set of a Standard Extended SOP Class: "shall not be included within a Private Sequence Item, nor within a standard Sequence Item nested directly or indirectly within a Private Sequence Item" (PS3.5 §7.8.2) |
 
 `V0106` is reported once per attribute, whatever its type in the modules of other IODs; private
 data elements, Group Lengths, item and delimitation tags, Data Set Trailing Padding (FFFC,FFFC),
@@ -236,6 +237,17 @@ in a private sequence.
 with or without an IOD: Group Lengths and the elements (gggg,0010-00FF) included, which in these
 groups are no Private Creators. Such an element is neither private nor a Standard Extended
 Attribute; its VR, VM and value are checked as those of a tag the data dictionary does not know.
+
+`V0112` is reported once per bulk data element, with or without an IOD, with the path of the
+element in its item. Whether the SOP Class is a Standard Extended one cannot be read from the data
+set, so the rule goes by its UID: a Standard Extended SOP Class keeps the UID of the standard SOP
+Class it extends, a Specialized or Private one has a UID of its own (PS3.2 §3.11, §7.3). Every
+SOP Class UID the standard defines, the registry of PS3.6 naming it, counts, retired SOP Classes
+included. The SOP Class UID is the data set's (0008,0016); where it has none,
+`validate_file` takes the Media Storage SOP Class UID (0002,0002) of the File Meta Information;
+where both are present and differ, the data set's counts. A private SOP Class UID, no SOP Class
+UID, and one that was not read (a data set read in part) are not reported. Overlay Data is that of
+the even groups 6000 to 601E (PS3.5 §7.6).
 
 ```rust
 use dcmkit::core::Vr;
