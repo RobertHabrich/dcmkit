@@ -11,6 +11,7 @@ use crate::encoding::{
     ReadLengths, SequenceLength, SequenceTagProblem, TransferSyntax, deflate_with, encode_element,
     encode_element_header, encode_header, implicit_vr, padding_for, uses_long_length_form,
 };
+use crate::object::us_or_ss::Selectors;
 use crate::object::{
     DataElement, Dataset, DicomFile, EncapsulatedPixelData, PathStep, TagPath, Value,
 };
@@ -19,7 +20,6 @@ use crate::parser::dicomdir::{Holder, Links, Placement, is_media_storage_directo
 use crate::parser::error::WriteError;
 use crate::parser::implementation::Implementation;
 use crate::parser::token::check_implicit_items;
-use crate::parser::us_or_ss::Selectors;
 use crate::parser::{META_TRANSFER_SYNTAX, PREAMBLE_LEN};
 
 /// The width of the 4-byte length field an item or a long-form element header ends with.
