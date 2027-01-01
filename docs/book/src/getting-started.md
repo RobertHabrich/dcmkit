@@ -112,6 +112,36 @@ The rest of this guide takes those steps one at a time:
 The API documentation (`cargo doc --open`) has the details of every item; this guide shows how
 they fit together.
 
+## In the browser
+
+`dcmkit` builds for `wasm32-unknown-unknown`, every codec included (`--features jpeg-xl`); CI
+builds it so on every change. The one thing a page needs besides is a source of randomness, which
+that target does not have by itself. `dcmkit` asks for it only to make a new UID: `Uid::generate`
+and `UidGenerator::generate`, and what calls them, namely the default mapping of
+[de-identification](deidentification.md) (UIDs and the date shift), the new UIDs of transcoding to a lossy syntax and of
+`JpegEncapsulator`, and the File-set UID of a new DICOMDIR. Reading, writing, validating, decoding and
+rendering need none. Without one, those calls return a `UidGenError` at run time, and the build
+itself fails in `getrandom` (version 0.4) until you choose a source.
+
+`dcmkit` does not choose it for you: the feature that uses the browser's `Crypto.getRandomValues`
+pulls in `wasm-bindgen`, assumes a JavaScript host, and is meant for the final package only, not
+for a library. In the crate that becomes the WebAssembly module, the application, turn it on:
+
+```toml
+[dependencies]
+dcmkit = { version = "0.5", features = ["jpeg-xl"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
+```
+
+On `wasm32-unknown-unknown` that feature alone is enough with `getrandom` 0.4; no `--cfg` flag is
+needed (`getrandom` 0.3, which `dcmkit` does not use, asked for one). A crate that
+runs outside a browser, in a WASI runtime, say, leaves the feature off.
+
+CI builds `dcmkit` alone, which is not linked and so needs no implementation. It picks
+`getrandom`'s opt-in backend `unsupported` for that one build, with
+`RUSTFLAGS='--cfg getrandom_backend="unsupported"'`, so that the build does not have to add
+`wasm-bindgen` to the lock file. Do not use it in a module that runs: every UID would fail.
+
 ## The command-line tools
 
 The `dcmkit` command carries the tools built on the library as subcommands: `dcmkit dump` lists

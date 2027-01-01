@@ -39,6 +39,11 @@ cargo add dcmkit --features tokio   # and the network
 All are off by default. Rust 1.95 or later is needed; a release that needs a newer one says so in
 the changelog, and does not count as breaking for it.
 
+`dcmkit` builds for `wasm32-unknown-unknown`, with every codec. A crate that becomes a WebAssembly
+module for a browser and makes UIDs needs `getrandom = { version = "0.4", features = ["wasm_js"] }`
+of its own: the library leaves that choice to the final package. The
+[guide](https://roberthabrich.github.io/dcmkit/getting-started.html#in-the-browser) has the details.
+
 ```rust
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::TransferSyntax;

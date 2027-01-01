@@ -44,6 +44,9 @@ Each release names the edition of the DICOM standard its tables are generated fr
   | the number of entries of a LUT descriptor, `as_u16s()?[0]` | `as_i16s()?[0] as u16`: its first and third values are unsigned whatever the VR |
 
 ### Added
+- **docs:** `dcmkit` with the feature `jpeg-xl`, every codec, builds for `wasm32-unknown-unknown`;
+  CI builds it on every change. The guide says what a page needs besides: `getrandom`'s feature
+  `wasm_js`, in the crate that becomes the module, for the calls that make a UID (#708).
 - **validate:** V0112, an error: Pixel Data, Float Pixel Data, Double Float Pixel Data, Waveform
   Data or Overlay Data in an item of a private sequence, or of a standard sequence nested in one,
   where the SOP Class UID of the data set, or, where it has none, the Media Storage SOP Class UID
