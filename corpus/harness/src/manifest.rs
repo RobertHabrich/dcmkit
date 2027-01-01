@@ -452,6 +452,27 @@ impl Manifest {
             {
                 problems.push(format!("decoded.{id}.original: no other file {original}"));
             }
+            if let Some(original) = &expect.original
+                && let Some(entry) = self.files.iter().find(|entry| entry.id == *original)
+            {
+                // What `originals` finds in the file itself, told at load from what the manifest
+                // declares: an original is native, so its transfer syntax must be declared and
+                // must not be an encapsulated one (PS3.5 Annex A.4). A file that is not declared
+                // is refused, not let through, as the rule could not say what it is.
+                match entry.transfer_syntax.as_deref() {
+                    None => problems.push(format!(
+                        "decoded.{id}.original: {original} must declare its transfer_syntax, to \
+                         show that it is not encapsulated"
+                    )),
+                    Some(keyword) if is_encapsulated_keyword(keyword) => {
+                        problems.push(format!(
+                            "decoded.{id}.original: {original} is {keyword}, encapsulated itself; \
+                             an original is uncompressed"
+                        ));
+                    }
+                    Some(_) => {}
+                }
+            }
             let syntax = self.files.iter().find(|entry| entry.id == *id);
             let syntax = syntax.and_then(|entry| entry.transfer_syntax.as_deref());
             let lossy = crate::pixel_parity::SYNTAXES.iter().any(|row| {
@@ -673,6 +694,14 @@ fn is_relative_path(path: &str) -> bool {
 
 pub fn is_sha256(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Whether the transfer syntax of this keyword is one of the encapsulated ones (PS3.5 Annex A.4),
+/// as the library knows them.
+fn is_encapsulated_keyword(keyword: &str) -> bool {
+    dcmkit::dictionary::uid_by_keyword(keyword)
+        .and_then(|entry| dcmkit::encoding::TransferSyntax::from_uid(entry.value))
+        .is_some_and(dcmkit::encoding::TransferSyntax::is_encapsulated)
 }
 
 #[cfg(test)]
@@ -1297,6 +1326,49 @@ expect = {{ parse = "ok", dmup = "parity" }}
         assert!(
             parse(&text).is_err(),
             "a typo must not disable an expectation"
+        );
+    }
+
+    // Covers: REQ-CODEC-0010
+    #[test]
+    fn an_original_is_declared_and_not_encapsulated() {
+        let file = |id: &str, hash: &str, syntax: &str| {
+            format!(
+                r#"
+[[file]]
+id = "s/{id}.dcm"
+source = "s"
+path = "{id}.dcm"
+sha256 = "{hash}"
+class = "good"
+{syntax}
+expect = {{ parse = "ok" }}
+"#
+            )
+        };
+        let compressed = file("c", HASH_A, r#"transfer_syntax = "RLELossless""#);
+        let text = |original: String| {
+            parse(&with_files(&format!(
+                "{compressed}{original}\n[decoded.\"s/c.dcm\"]\noriginal = \"s/o.dcm\"\n"
+            )))
+        };
+        for syntax in ["ExplicitVRLittleEndian", "DeflatedExplicitVRLittleEndian"] {
+            let native = file("o", HASH_B, &format!("transfer_syntax = \"{syntax}\""));
+            text(native).expect(syntax);
+        }
+        for syntax in [
+            "RLELossless",
+            "JPEG2000Lossless",
+            "DeflatedImageFrameCompression",
+        ] {
+            let encapsulated = file("o", HASH_B, &format!("transfer_syntax = \"{syntax}\""));
+            let error = text(encapsulated).unwrap_err();
+            assert!(error.contains("encapsulated itself"), "{syntax}: {error}");
+        }
+        let undeclared = text(file("o", HASH_B, "")).unwrap_err();
+        assert!(
+            undeclared.contains("must declare its transfer_syntax"),
+            "{undeclared}"
         );
     }
 

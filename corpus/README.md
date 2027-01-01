@@ -856,6 +856,9 @@ compares them:
 - **What must hold:** as many frames, the same description and the same bytes, and no contradiction
   between the codestreams and the data set. A file of a pair that is missing, in the manifest or the
   cache, fails the run, and so does a pair of which no frame was compared.
+- **The original is native:** the manifest's validation, at load and so in every run, rejects an
+  `original` that declares an encapsulated transfer syntax (by the library's own list, PS3.5 Annex A.4)
+  or none at all, as it could not tell. The check of the file itself stays in `originals.rs`.
 - **When:** in every run, without `--interop` or any peer, that selects a file of the pair. `--report`
   prints a line for each pair, `ORIGINAL <id>`. `--interop` has no second check of it, and its summary
   of the [decoded frames](#decoded-frames) counts only what a peer decodes or the library refuses.
