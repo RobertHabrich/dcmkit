@@ -20,7 +20,8 @@
 //!   the option is then reported as a warning, and the picture is written all the same.
 //! - `--max-size BYTES`: the largest picture to render, in bytes of its pixels (one for each
 //!   pixel in gray, three in color); 256 MiB by default. The size is checked before the picture
-//!   is rendered. It bounds the picture's bytes, not the memory of the command in all.
+//!   is rendered. It bounds the picture's bytes, not the memory of the command in all: the
+//!   decoder of JPEG XL does not bound its own (`dcmkit::codecs::JpegXlDecoder`).
 //!
 //! Both file names are required, and the output is overwritten if it exists. `-` is a file name:
 //! the picture is never written to stdout. `--` ends the options. Only `--help` prints to stdout,

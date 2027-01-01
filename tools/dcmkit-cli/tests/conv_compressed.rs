@@ -727,17 +727,59 @@ fn a_jpeg_2000_image_is_decoded() {
     assert_eq!(value, Some(&pixels.collect::<Vec<_>>()[..]));
 }
 
+/// Images in JPEG XL that the library's tests have, which were computed (`make.py` beside them).
+#[test]
+fn jpeg_xl_is_read_and_its_loss_is_stated() {
+    // Covers: REQ-TOOL-0003, REQ-CODEC-0009
+    let files = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/dcmkit/tests/integration/codecs/jpeg_xl_files");
+    for (name, uid, lossless) in [
+        ("gray-8", uids::JPEGXL_LOSSLESS, true),
+        ("gray-8-xyb", uids::JPEGXL, false),
+    ] {
+        let mut set = image(8, 1);
+        set.set_u16s(tags::ROWS, &[18]).unwrap();
+        set.set_u16s(tags::COLUMNS, &[24]).unwrap();
+        let stream = std::fs::read(files.join(name).with_extension("jxl")).unwrap();
+        let pixels = EncapsulatedPixelData::new(vec![], vec![stream]);
+        set.insert(DataElement::encapsulated_pixel_data(pixels));
+        let input = fixture(&format!("{name}-jxl-in"), set, syntax(uid));
+        let out = scratch(&format!("{name}-jxl-out"));
+        let output = conv(&["--ts", "ExplicitVRLittleEndian"], &input, &out);
+        assert!(output.status.success(), "{output:?}");
+        let bytes = std::fs::read(&out).unwrap();
+        let file = read_back(&bytes);
+        let value = file.dataset.get(tags::PIXEL_DATA).unwrap().value_bytes();
+        let value = value.unwrap();
+        assert_eq!(value.len(), 18 * 24);
+        if lossless {
+            let pixels = (0..18_u32).flat_map(|y| (0..24_u32).map(move |x| (x, y)));
+            let expected: Vec<u8> = pixels
+                .map(|(x, y)| (x * x * 2311 + y * y * 1409 + x * y * 977 + 77) % 256)
+                .map(|sample| u8::try_from(sample).unwrap())
+                .collect();
+            assert_eq!(value, expected);
+            assert!(file.dataset.get(tags::LOSSY_IMAGE_COMPRESSION).is_none());
+        } else {
+            assert_eq!(text(&file.dataset, tags::LOSSY_IMAGE_COMPRESSION), ["01"]);
+            let method = text(&file.dataset, tags::LOSSY_IMAGE_COMPRESSION_METHOD);
+            assert_eq!(method, ["ISO_18181_1"]);
+        }
+    }
+}
+
 #[test]
 fn a_target_that_cannot_be_written_is_status_2_with_the_reason_and_no_file() {
     // Covers: REQ-TOOL-0003
     let input = fixture("refuse-in", image(8, 1), explicit());
     let out = scratch("refuse-out");
 
-    // No encoder, though there are decoders: JPEG 2000, JPEG-LS Near-Lossless and Deflated Image Frame
-    // Compression (PS3.6 Table A-1), even with --allow-lossy.
+    // No encoder, though there are decoders: JPEG 2000, JPEG-LS Near-Lossless, JPEG XL and Deflated Image
+    // Frame Compression (PS3.6 Table A-1), even with --allow-lossy.
     for name in [
         "JPEG2000",
         "JPEGLSNearLossless",
+        "JPEGXL",
         "DeflatedImageFrameCompression",
     ] {
         let output = conv(&["--allow-lossy", "--ts", name], &input, &out);

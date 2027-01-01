@@ -28,7 +28,7 @@
 //! syntax, and encoded where the target is compressed, by the default
 //! `dcmkit::codecs::CodecRegistry`: Encapsulated Uncompressed, RLE Lossless, JPEG Lossless (both
 //! UIDs), JPEG-LS Lossless, JPEG 2000 Lossless and JPEG Baseline are written, and JPEG Extended, JPEG-LS
-//! Near-Lossless, JPEG 2000 and Deflated Image Frame Compression are read besides them. Where input and
+//! Near-Lossless, JPEG 2000, JPEG XL and Deflated Image Frame Compression are read besides them. Where input and
 //! target are the same compressed transfer syntax, the frames stay byte for byte, whatever `--jpeg-quality` says (a note on stderr tells so for JPEG Baseline).
 //!
 //! - **A lossy target needs `--allow-lossy`.** The library says before anything is encoded whether
@@ -49,7 +49,7 @@
 //!   `--lossy-uid` and `--allow-lossy` are never an error on their own: without a lossy
 //!   conversion they have no effect.
 //! - **What cannot be written is exit status 2**, as a usage error is: a target without an
-//!   encoder (such as JPEG 2000 with a loss, JPEG-LS Near-Lossless and Deflated Image Frame Compression,
+//!   encoder (such as JPEG 2000 with a loss, JPEG-LS Near-Lossless, JPEG XL and Deflated Image Frame Compression,
 //!   which are read), and an image the target cannot hold
 //!   (16-bit samples in JPEG Baseline, floating-point Pixel Data, no Pixel Data, an overlay in the
 //!   unused bits that the target would lose; `ImageTranscodeError::NoEncoder`, `Encode`,
@@ -70,6 +70,10 @@
 //! machine, is not possible. Input that cannot seek, such as a pipe, is read whole first, and
 //! `--from json` reads its document whole. The input is closed before the output is written, so
 //! that a file can be converted onto itself.
+//!
+//! An input in JPEG XL is the exception: its decoder does not bound its memory, which can be far more
+//! than the image takes, and an image of more than 29 million pixels is refused
+//! (`dcmkit::codecs::JpegXlDecoder`, issue 990).
 //!
 //! # From the DICOM JSON Model
 //! `dcmkit conv --from json [--ts <name|uid>] [--sequence-length …] [--deflate-level 0-9]
