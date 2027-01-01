@@ -17,7 +17,7 @@ does not break it.
 | `SetError` | the typed setters of `Dataset` | why a value was refused |
 | `WriteError` | `write_file` | why a file cannot be written |
 | `TranscodeError` | `transcode` | why a file cannot be converted |
-| `ImageTranscodeError` | `Transcoder` | why an image cannot be transcoded, and in which frame |
+| `ImageTranscodeError` | `Transcoder` | why an image cannot be transcoded, and in which frame; or that it would be with a loss, which was not allowed |
 | `EncapsulateJpegError` | `JpegEncapsulator` | why a JPEG file cannot become a DICOM instance, or which attribute contradicts it |
 | `EditError` | `edit_file`, `edit_file_with` | which edit cannot be applied, and why |
 | `JsonError`, `json::DecodeError` | `Json`, `JsonDecoder` | which attribute failed to encode or decode, and where in the JSON text |

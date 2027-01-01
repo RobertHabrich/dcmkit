@@ -360,7 +360,9 @@ fn trips(file: &DicomFile<'_>, peers: Option<(&Peers, &str)>) -> Findings {
 
     findings.icons = compressed_items(&file.dataset);
     let image = Image::of(&file.dataset, from);
-    let transcoder = Transcoder::default().with_write_options(options);
+    let transcoder = Transcoder::default()
+        .with_write_options(options)
+        .with_lossy(true);
     let mut pending = Vec::new();
     for (target, (name, uid)) in TARGETS.into_iter().enumerate() {
         let to = compressed(uid);

@@ -25,8 +25,13 @@ fn original() -> Dataset<'static> {
     image(LARGER, 2, (0..=127_u8).flat_map(|n| [n; 4]).collect())
 }
 
+/// One that may compress with a loss.
+fn allowing() -> Transcoder {
+    Transcoder::default().with_lossy(true)
+}
+
 fn to_baseline(dataset: Dataset<'static>) -> Transcoded {
-    let result = Transcoder::default().transcode(&file(EXPLICIT, dataset), BASELINE);
+    let result = allowing().transcode(&file(EXPLICIT, dataset), BASELINE);
     result.unwrap()
 }
 
@@ -150,7 +155,7 @@ fn a_second_loss_is_added_to_the_first() {
 fn the_uid_is_as_asked_for() {
     let native = file(EXPLICIT, original());
     let own = UidGenerator::new("1.2.826.0.1.3680043.9.9999").unwrap();
-    let under = Transcoder::default().with_lossy_uid(LossyUid::NewUnder(own));
+    let under = allowing().with_lossy_uid(LossyUid::NewUnder(own));
     let uid = under.transcode(&native, BASELINE).unwrap().sop_instance_uid;
     assert!(
         uid.unwrap()
@@ -158,7 +163,7 @@ fn the_uid_is_as_asked_for() {
             .starts_with("1.2.826.0.1.3680043.9.9999.")
     );
 
-    let keep = Transcoder::default().with_lossy_uid(LossyUid::Keep);
+    let keep = allowing().with_lossy_uid(LossyUid::Keep);
     let kept = keep.transcode(&native, BASELINE).unwrap();
     assert_eq!(kept.sop_instance_uid, None);
     let kept = read_file(&kept.bytes).unwrap().dataset;
@@ -170,7 +175,7 @@ fn the_uid_is_as_asked_for() {
 // Covers: REQ-CODEC-0011
 #[test]
 fn a_data_set_without_uids_gets_none() {
-    let transcoder = Transcoder::default();
+    let transcoder = allowing();
     let mut bare = original();
     bare.remove(tags::SOP_CLASS_UID);
     let result = transcoder.transcode_dataset(&bare, EXPLICIT, BASELINE);
@@ -351,7 +356,8 @@ fn the_method_of_a_codec_of_your_own_has_to_be_a_code() {
         ("LONGER_THAN_16_CH", false),
     ] {
         let codecs = CodecRegistry::new().with_encoder(target.uid(), FirstByte(method));
-        let result = Transcoder::new(codecs).transcode(&file(EXPLICIT, original()), target);
+        let transcoder = Transcoder::new(codecs).with_lossy(true);
+        let result = transcoder.transcode(&file(EXPLICIT, original()), target);
         match result {
             Ok(result) => {
                 assert!(valid, "{method}");
@@ -449,7 +455,8 @@ fn a_loss_an_encoder_did_not_declare_is_refused() {
     let transcoded = |says, returns| {
         let encoder = Claims { says, returns };
         let codecs = CodecRegistry::new().with_encoder(target.uid(), encoder);
-        Transcoder::new(codecs).transcode(&file(EXPLICIT, original()), target)
+        let transcoder = Transcoder::new(codecs).with_lossy(true);
+        transcoder.transcode(&file(EXPLICIT, original()), target)
     };
     let refused = transcoded(false, lossy()).unwrap_err();
     assert!(

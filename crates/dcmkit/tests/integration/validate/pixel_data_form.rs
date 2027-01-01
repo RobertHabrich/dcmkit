@@ -394,7 +394,8 @@ fn what_the_library_encapsulates_is_in_encapsulated_format() {
         assert!(findings(&native).is_empty());
         for &target in &targets {
             let source = read_file(&native).unwrap();
-            let Ok(once) = Transcoder::default().transcode(&source, target) else {
+            let transcoder = Transcoder::default().with_lossy(true);
+            let Ok(once) = transcoder.transcode(&source, target) else {
                 continue;
             };
             checked_encapsulated += usize::from(target.is_encapsulated());

@@ -516,7 +516,7 @@ async fn what_an_encoder_makes_that_cannot_be_used_gives_way_to_the_next() {
         }),
     ];
     for (codecs, fails) in fails {
-        let transcoder = Transcoder::new(codecs);
+        let transcoder = Transcoder::new(codecs).with_lossy(true);
         let error = transcoder.transcode_dataset(&dataset, EXPLICIT, JPEG2000);
         let error = error.unwrap_err();
         assert!(fails(&error), "{error:?}");

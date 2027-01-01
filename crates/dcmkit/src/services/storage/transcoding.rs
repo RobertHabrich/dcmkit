@@ -249,7 +249,7 @@ impl Transcoding {
         if !targets.is_empty() {
             return Ok(Job {
                 instance: instance.clone(),
-                transcoder: self.transcoder.clone(),
+                transcoder: self.transcoder.clone().with_lossy(self.lossy),
                 from,
                 targets,
             });

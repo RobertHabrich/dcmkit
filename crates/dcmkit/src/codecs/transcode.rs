@@ -88,7 +88,13 @@ use view::{PixelData, view};
 /// Value (0028,0106).
 ///
 /// # A lossy result
-/// It is another image than the one it was made from, and says so (PS3.3 §C.7.6.1.1.5):
+/// There is one only if you allow it, with [`with_lossy`](Self::with_lossy). Otherwise converting to a
+/// transfer syntax whose encoder is lossy, JPEG Baseline of those the library encodes, is an error
+/// ([`ImageTranscodeError::LossyNotAllowed`]), from a source that is lossy already too. To the transfer
+/// syntax the image has, and to a lossless or an uncompressed one, nothing needs to be allowed.
+/// [`adds_loss`](Self::adds_loss) tells beforehand which it is.
+///
+/// A lossy result is another image than the one it was made from, and says so (PS3.3 §C.7.6.1.1.5):
 /// - Lossy Image Compression (0028,2110) is 01. The ratio and the method of this compression are
 ///   appended to Lossy Image Compression Ratio (0028,2112) and Method (0028,2114), at the same place in
 ///   both;
@@ -182,9 +188,10 @@ use view::{PixelData, view};
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
-/// To JPEG Baseline, with another quality than the encoder of the library has by default:
+/// To JPEG Baseline, which has to be allowed as it loses something, with another quality than the
+/// encoder of the library has by default:
 /// ```
-/// use dcmkit::codecs::{CodecRegistry, JpegBaselineEncoder, Transcoder};
+/// use dcmkit::codecs::{CodecRegistry, ImageTranscodeError, JpegBaselineEncoder, Transcoder};
 /// use dcmkit::dictionary::{tags, uids};
 /// use dcmkit::encoding::TransferSyntax;
 /// use dcmkit::parser::read_file;
@@ -212,6 +219,10 @@ use view::{PixelData, view};
 ///
 /// // `file` is a file read from an uncompressed transfer syntax.
 /// let jpeg = TransferSyntax::Encapsulated { uid: uids::JPEG_BASELINE8_BIT };
+/// let refused = transcoder.transcode(&file, jpeg);
+/// assert!(matches!(refused, Err(ImageTranscodeError::LossyNotAllowed { .. })));
+///
+/// let transcoder = transcoder.with_lossy(true);
 /// let result = transcoder.transcode(&file, jpeg)?;
 /// let compressed = read_file(&result.bytes)?.dataset;
 /// let text = |tag| compressed.get(tag).unwrap().strings();
@@ -232,6 +243,8 @@ pub struct Transcoder {
     write_options: WriteOptions,
     decode_limits: DecodeLimits,
     max_pixel_data_len: u64,
+    /// Whether a conversion may add a loss.
+    lossy: bool,
     lossy_uid: LossyUid,
 }
 
@@ -318,7 +331,8 @@ impl Transcoder {
     /// [`with_max_pixel_data_len`](Self::with_max_pixel_data_len) says otherwise: 2 GiB.
     pub const DEFAULT_MAX_PIXEL_DATA_LEN: u64 = 2 * 1024 * 1024 * 1024;
 
-    /// Converts with `codecs`, and writes with the defaults ([`WriteOptions::new`]).
+    /// Converts with `codecs`, without compressing with a loss, and writes with the defaults
+    /// ([`WriteOptions::new`]).
     #[must_use]
     pub const fn new(codecs: CodecRegistry) -> Self {
         Self {
@@ -326,6 +340,7 @@ impl Transcoder {
             write_options: WriteOptions::new(),
             decode_limits: DecodeLimits::new(),
             max_pixel_data_len: Self::DEFAULT_MAX_PIXEL_DATA_LEN,
+            lossy: false,
             lossy_uid: LossyUid::New,
         }
     }
@@ -355,6 +370,21 @@ impl Transcoder {
         self
     }
 
+    /// This transcoder compressing with a loss too if `lossy`, where the encoder of the target does. The
+    /// result is then another image, with a SOP Instance UID of its own unless
+    /// [`with_lossy_uid`](Self::with_lossy_uid) says otherwise ([`Transcoder`](Self#a-lossy-result)).
+    ///
+    /// Not allowed by default: each conversion for which [`adds_loss`](Self::adds_loss) is `Some(true)`
+    /// is then refused with [`ImageTranscodeError::LossyNotAllowed`], and no other is. That is checked
+    /// first, by the two transfer syntaxes alone, before anything is read from a source, decoded or
+    /// encoded. So it is the error also where the data set has no Pixel Data, is damaged, or could not be
+    /// held by the target.
+    #[must_use]
+    pub const fn with_lossy(mut self, lossy: bool) -> Self {
+        self.lossy = lossy;
+        self
+    }
+
     /// This transcoder giving a lossy result the SOP Instance UID that `uid` says.
     #[must_use]
     pub const fn with_lossy_uid(mut self, uid: LossyUid) -> Self {
@@ -363,11 +393,14 @@ impl Transcoder {
     }
 
     /// Whether converting from `from` to `to` compresses the image with a loss, and so makes another
-    /// one of it (PS3.3 §C.7.6.1.1.5): for asking a user's consent before anything is converted.
+    /// one of it (PS3.3 §C.7.6.1.1.5): for asking a user's consent before anything is converted, which
+    /// [`with_lossy`](Self::with_lossy) then passes on. The answer is the same whether that allows a loss
+    /// or not.
     ///
     /// - `Some(true)` where `to` is compressed, is not `from`, and its encoder is lossy
     ///   ([`Encoder::is_lossy`](crate::codecs::Encoder::is_lossy)). That `from` is lossy already
-    ///   changes nothing: it is a further loss.
+    ///   changes nothing: it is a further loss. Such a conversion is refused unless it is allowed
+    ///   ([`ImageTranscodeError::LossyNotAllowed`]).
     /// - `Some(false)` for an uncompressed `to`, for one whose encoder is lossless, and for the
     ///   transfer syntax the image is in, whose frames stay as they are.
     /// - `None` where `to` is compressed, is not `from`, and has no encoder: there is no conversion to
@@ -406,6 +439,19 @@ impl Transcoder {
             return Some(false);
         }
         self.codecs.is_lossy(to.uid())
+    }
+
+    /// Checks that converting from `from` to `to` adds no loss, or that it may: before anything else, as
+    /// [`with_lossy`](Self::with_lossy) says.
+    fn check_loss(
+        &self,
+        from: Option<TransferSyntax>,
+        to: TransferSyntax,
+    ) -> Result<(), ImageTranscodeError> {
+        if !self.lossy && self.adds_loss(from, to) == Some(true) {
+            return Err(ImageTranscodeError::LossyNotAllowed { uid: to.uid() });
+        }
+        Ok(())
     }
 
     /// Converts `file`, read from the transfer syntax its File Meta Information names, to `to`, as a
@@ -503,6 +549,7 @@ impl Transcoder {
         to: TransferSyntax,
     ) -> Result<Transcoded, ImageTranscodeError> {
         let syntaxes = Syntaxes { from, to };
+        self.check_loss(Some(from), to)?;
         check_source(dataset, from)?;
         if !syntaxes.keep_pixels() {
             check_loaded(dataset)?;
@@ -545,10 +592,9 @@ impl Transcoder {
         to: TransferSyntax,
         mut source: Option<&mut S>,
     ) -> Result<Transcoded, ImageTranscodeError> {
-        let from = file
-            .meta
-            .transfer_syntax()
-            .ok_or(TranscodeError::NoSourceTransferSyntax)?;
+        let from = file.meta.transfer_syntax();
+        self.check_loss(from, to)?;
+        let from = from.ok_or(TranscodeError::NoSourceTransferSyntax)?;
         let syntaxes = Syntaxes { from, to };
         let options = self.write_options;
         check_source(&file.dataset, from)?;
@@ -696,6 +742,7 @@ impl Transcoder {
         source: &mut S,
     ) -> Result<Transcoded, ImageTranscodeError> {
         let syntaxes = Syntaxes { from, to };
+        self.check_loss(Some(from), to)?;
         check_source(dataset, from)?;
         let pixel_data = if syntaxes.keep_pixels() {
             PixelData::Read
@@ -781,4 +828,52 @@ fn check_target(
         return Err(ImageTranscodeError::NoEncoder { uid: to.uid() });
     }
     Ok(())
+}
+
+#[cfg(all(test, feature = "tokio"))]
+mod tests {
+    use super::*;
+    use crate::dictionary::uids;
+
+    /// A source that must not be touched.
+    struct Closed;
+
+    impl Read for Closed {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            panic!("the source is read")
+        }
+    }
+
+    impl Seek for Closed {
+        fn seek(&mut self, _: io::SeekFrom) -> io::Result<u64> {
+            panic!("the source is sought")
+        }
+    }
+
+    // Covers: REQ-CODEC-0011
+    #[test]
+    fn an_instance_to_send_is_refused_a_loss_that_is_not_allowed_too() {
+        let baseline = TransferSyntax::Encapsulated {
+            uid: uids::JPEG_BASELINE8_BIT,
+        };
+        let empty = Dataset::new();
+        let convert = |transcoder: Transcoder, from| {
+            transcoder.transcode_instance(&empty, &empty, (from, baseline), &mut Closed)
+        };
+        let explicit = TransferSyntax::ExplicitVrLittleEndian;
+        let refused = convert(Transcoder::default(), explicit);
+        assert!(
+            matches!(
+                refused,
+                Err(ImageTranscodeError::LossyNotAllowed { uid }) if uid == baseline.uid()
+            ),
+            "{refused:?}"
+        );
+        let allowed = convert(Transcoder::default().with_lossy(true), explicit);
+        assert!(
+            matches!(allowed, Err(ImageTranscodeError::NoPixelData)),
+            "{allowed:?}"
+        );
+        assert!(convert(Transcoder::default(), baseline).is_ok());
+    }
 }

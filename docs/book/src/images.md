@@ -179,13 +179,14 @@ frame in YCbCr to RGB, and the renderer below does it for you.
 
 `Transcoder` converts a file to a transfer syntax that has an encoder (table above), and writes the
 attributes that describe the Pixel Data to match. Lossless targets give every sample back; a lossy one
-makes a new image, with a new SOP Instance UID (PS3.3 §C.7.6.1.1.5), and the command line asks for it
-with `--allow-lossy`. The pixels of the examples here are made as in
+makes a new image, with a new SOP Instance UID (PS3.3 §C.7.6.1.1.5), and is refused unless you allow
+it: with `Transcoder::with_lossy(true)`, on the command line with `--allow-lossy`. The pixels of the
+examples here are made as in
 [Writing and transcoding](writing.md#compressing-and-decompressing-the-images-of-a-file), which
 has the rest: the lossy attributes, the UID of the result, and `dcmkit conv`.
 
 ```rust
-use dcmkit::codecs::{CodecRegistry, ImageFrames, Transcoder};
+use dcmkit::codecs::{CodecRegistry, ImageFrames, ImageTranscodeError, Transcoder};
 use dcmkit::core::Vr;
 use dcmkit::dictionary::{tags, uids};
 use dcmkit::encoding::TransferSyntax;
@@ -225,9 +226,16 @@ assert_eq!(syntax, uids::RLE_LOSSLESS);
 let frames = ImageFrames::of(&compressed.dataset, syntax, &CodecRegistry::new())?;
 assert_eq!(frames.get(0)?.data(), gradient);
 
-// A lossy target, for which a cheap check says so before anything is encoded.
+// A lossy target, which `adds_loss` tells beforehand, is refused before anything is encoded...
 let baseline = TransferSyntax::Encapsulated { uid: uids::JPEG_BASELINE8_BIT };
-assert_eq!(Transcoder::default().adds_loss(native, baseline), Some(true));
+let transcoder = Transcoder::default();
+assert_eq!(transcoder.adds_loss(native, baseline), Some(true));
+let refused = transcoder.transcode(&file, baseline);
+assert!(matches!(refused, Err(ImageTranscodeError::LossyNotAllowed { .. })));
+
+// ...unless you allow it. The result is another image.
+let lossy = transcoder.with_lossy(true).transcode(&file, baseline)?;
+assert!(lossy.sop_instance_uid.is_some());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 

@@ -246,7 +246,8 @@ let back = transcoder.transcode(&read_file(&compressed.bytes)?, TransferSyntax::
 let restored = read_file(&back.bytes)?;
 assert_eq!(restored.dataset.get(tags::PIXEL_DATA), file.dataset.get(tags::PIXEL_DATA));
 
-// With loss: another image, with a UID of its own.
+// With loss, which has to be allowed: another image, with a UID of its own.
+let transcoder = transcoder.with_lossy(true);
 let baseline = TransferSyntax::Encapsulated { uid: uids::JPEG_BASELINE8_BIT };
 let lossy = transcoder.transcode(&file, baseline)?;
 let derived = read_file(&lossy.bytes)?;
@@ -254,6 +255,10 @@ let uid = lossy.sop_instance_uid.ok_or("a new one")?;
 assert_eq!(derived.dataset.get(tags::SOP_INSTANCE_UID).ok_or("missing")?.strings()?, [uid.as_str()]);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+A target that compresses with a loss, JPEG Baseline, is refused unless `with_lossy(true)` allows it, with
+`ImageTranscodeError::LossyNotAllowed` and before anything is decoded. To the transfer syntax the image
+has already, nothing is compressed, so nothing needs to be allowed.
 
 The result of a lossy encoder is a new instance (PS3.3 §C.7.6.1.1.2, §C.7.6.1.1.5): Lossy Image
 Compression is 01, with this method and ratio after those of earlier ones, Image Type says `DERIVED`,
@@ -269,7 +274,8 @@ as it is, and needs no codec. A compressed icon in an item is made native.
 `transcode_from` takes a source for the values left unread, and `transcode_dataset` a data set without a
 file around it.
 
-To know before anything is encoded whether a conversion loses something, ask the transcoder. It says
+To know beforehand whether a conversion loses something, such as to ask a user whether it may, ask the
+transcoder; the answer does not depend on `with_lossy`. It says
 no for the transfer syntax the image is in and for an uncompressed target, and `None` for a compressed
 one without an encoder:
 

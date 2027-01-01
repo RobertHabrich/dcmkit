@@ -314,7 +314,8 @@ pub enum Outcome {
 /// convert, the bytes stayed; that otherwise every frame decodes, to the samples it had if the target
 /// is lossless, and the attributes say what the frames are; and that a loss is stated.
 ///
-/// The SOP Instance UID of a lossy result is kept, as a new one is random.
+/// A loss is allowed, so that lossy targets are converted to as well, and no image is refused for it. The
+/// SOP Instance UID of a lossy result is kept, as a new one is random.
 ///
 /// # Panics
 /// When a promise is broken: that is the finding.
@@ -328,6 +329,8 @@ pub fn check(input: &[u8]) -> Outcome {
             return Outcome::Refused;
         }
         Err(Refusal::Converted(error)) => {
+            let allowed = !matches!(error, ImageTranscodeError::LossyNotAllowed { .. });
+            assert!(allowed, "a loss is allowed: {error}");
             show(&error);
             return Outcome::Refused;
         }
@@ -406,6 +409,7 @@ fn convert<'i>(
     let transcoder = Transcoder::new(registry().clone())
         .with_decode_limits(decode_limits(input))
         .with_max_pixel_data_len(u64::try_from(max_pixel_data_len).expect("64 bits"))
+        .with_lossy(true)
         .with_lossy_uid(LossyUid::Keep);
     let file = input.file();
     if !input.has(UNREAD) {
