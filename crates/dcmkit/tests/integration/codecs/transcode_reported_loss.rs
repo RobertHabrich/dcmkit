@@ -151,6 +151,7 @@ fn a_frame_that_is_not_decoded_is_not_looked_at() {
 #[test]
 fn a_loss_reported_counts_as_one_before_a_lossy_target() {
     let result = Transcoder::default()
+        .with_lossy(true)
         .transcode(&file(NEAR_LOSSLESS, jpeg_ls(&[2])), BASELINE)
         .unwrap();
     assert_eq!(result.issues, [TranscodeIssue::LossNotStated]);

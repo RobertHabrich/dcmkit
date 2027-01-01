@@ -27,7 +27,8 @@
 //! one in YCbCr or with a palette, in RGB.
 //!
 //! [`Transcoder`] converts a whole file, or a bare data set, to another transfer syntax, compressed or
-//! not, and rewrites the attributes that say how its pixel data is encoded.
+//! not, and rewrites the attributes that say how its pixel data is encoded. It compresses with a loss
+//! only if you allow it ([`Transcoder::with_lossy`]).
 //!
 //! [`JpegEncapsulator`] makes a DICOM file from a JPEG file, whose codestream stays as it is.
 //!

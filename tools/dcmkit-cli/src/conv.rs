@@ -591,6 +591,7 @@ fn convert_dicom<R: Read + Seek>(args: &Args, source: &mut R) -> Result<Vec<u8>,
     let codecs = codecs_for(args.jpeg_quality).map_err(|error| usage_error(&error))?;
     let engine = Transcoder::new(codecs)
         .with_write_options(options)
+        .with_lossy(args.allow_lossy)
         .with_lossy_uid(args.lossy_uid);
     check_target(args, &engine, from, to)?;
     if args.jpeg_quality.is_some() && from == Some(to) && to.uid() == uids::JPEG_BASELINE8_BIT {

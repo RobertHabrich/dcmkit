@@ -32,6 +32,17 @@ pub enum ImageTranscodeError {
         uid: &'static str,
     },
 
+    /// The conversion would compress the image with a loss
+    /// ([`Transcoder::adds_loss`](crate::codecs::Transcoder::adds_loss)), and
+    /// [`Transcoder::with_lossy`](crate::codecs::Transcoder::with_lossy) does not allow that. It comes
+    /// before every other error, whatever else is wrong, as it is told by the two transfer syntaxes
+    /// alone: nothing was read from a source, decoded or encoded.
+    #[error("the transfer syntax {uid} compresses with a loss, which is not allowed")]
+    LossyNotAllowed {
+        /// The UID of the target.
+        uid: &'static str,
+    },
+
     /// The source is a compressed transfer syntax, and the Pixel Data (7FE0,0010) of the data set is
     /// one run of bytes instead of fragments. A data set in such a transfer syntax holds its Pixel
     /// Data in fragments (PS3.5 Annex A.4), so there is no telling what the bytes are.

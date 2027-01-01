@@ -101,10 +101,11 @@ pub trait Encoder: Debug + Send + Sync {
     /// It lets a caller ask before encoding anything whether a transfer syntax is a lossy target
     /// ([`CodecRegistry::is_lossy`](crate::codecs::CodecRegistry::is_lossy),
     /// [`Transcoder::adds_loss`](crate::codecs::Transcoder::adds_loss)), for instance to ask a user's
-    /// consent. What an encoder returns with a frame ([`Encoded`]'s compression) stays what
-    /// [`Transcoder`](crate::codecs::Transcoder) goes by to mark a result as lossy. An encoder that
-    /// says `false` here and returns a lossy frame all the same is at fault, and the frame is refused
-    /// ([`CodecError::UndeclaredLoss`]). One that says `true` may return a lossless frame.
+    /// consent. [`Transcoder`](crate::codecs::Transcoder) refuses such a target by it unless the caller
+    /// allows a loss ([`with_lossy`](crate::codecs::Transcoder::with_lossy)). What an encoder returns
+    /// with a frame ([`Encoded`]'s compression) stays what it goes by to mark a result as lossy. An
+    /// encoder that says `false` here and returns a lossy frame all the same is at fault, and the frame
+    /// is refused ([`CodecError::UndeclaredLoss`]). One that says `true` may return a lossless frame.
     fn is_lossy(&self) -> bool;
 }
 

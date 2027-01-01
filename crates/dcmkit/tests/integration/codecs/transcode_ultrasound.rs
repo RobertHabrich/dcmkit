@@ -52,6 +52,7 @@ fn convert(file: &DicomFile<'_>, to: TransferSyntax) -> DicomFile<'static> {
     let options = WriteOptions::pass_through();
     let result = Transcoder::default()
         .with_write_options(options)
+        .with_lossy(true)
         .transcode(file, to)
         .unwrap();
     read_file(&result.bytes).unwrap().into_owned()

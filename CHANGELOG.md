@@ -42,6 +42,17 @@ Each release names the edition of the DICOM standard its tables are generated fr
   |--------|-----|
   | `element.as_u16s()?`, and a cast `as i16` | `element.as_i16s()?`; `as_u16s` is a `ValueError::VrMismatch` |
   | the number of entries of a LUT descriptor, `as_u16s()?[0]` | `as_i16s()?[0] as u16`: its first and third values are unsigned whatever the VR |
+- **codecs:** `Transcoder` refuses a conversion that would compress with a loss, such as to JPEG
+  Baseline, with the new `ImageTranscodeError::LossyNotAllowed`, before anything is read or decoded.
+  Call `with_lossy(true)` on it to allow that. Without a call, nothing changes for a lossless or an
+  uncompressed target and for the transfer syntax the image is in; `Transcoder::adds_loss` tells which
+  conversions it is about. `dcmkit conv` and `dcmkit store` go on asking for `--allow-lossy`, and the
+  Storage SCU goes by `Transcoding::with_lossy`, whatever the `Transcoder` it is given allows. This
+  concerns code built on `main` only, as 0.5.1 had no `Transcoder` (#960).
+
+  | Before | Now |
+  |--------|-----|
+  | `Transcoder::default().transcode(&file, jpeg_baseline)` | `Transcoder::default().with_lossy(true).transcode(&file, jpeg_baseline)` |
 
 ### Added
 - **docs:** `dcmkit` with the feature `jpeg-xl`, every codec, builds for `wasm32-unknown-unknown`;
@@ -289,7 +300,8 @@ Each release names the edition of the DICOM standard its tables are generated fr
   JPEG Baseline, or that of your own `Encoder`. The attributes that describe the pixel data are written to match, and
   every other element stays. A lossless result keeps the SOP Instance UID. A lossy one is a new instance: it has a new
   UID, unless `LossyUid` says otherwise, `DERIVED` in Image Type, Lossy Image Compression 01 with the
-  method and ratio appended, a Derivation Description, and the original in Source Image Sequence. To
+  method and ratio appended, a Derivation Description, and the original in Source Image Sequence; it is
+  made only after `with_lossy(true)` (#960). To
   the transfer syntax it has, an image goes as it is. Compressed images in items are made native. An
   image the target cannot hold is a typed `ImageTranscodeError`, and `Transcoded::issues` tells what
   was changed on the way. The Pixel Data made for one result is limited, to 2 GiB by default

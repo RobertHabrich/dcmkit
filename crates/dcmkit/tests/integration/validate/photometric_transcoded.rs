@@ -106,6 +106,7 @@ fn transcoding_makes_no_photometric_interpretation_the_target_does_not_allow() {
     ] {
         assert!(is_target(uid), "{uid} has an encoder");
     }
+    let transcoder = Transcoder::default().with_lossy(true);
     let mut breaches = Vec::new();
     // By source value, SOP Class and target: what was written, to see that color was.
     let mut color_to_baseline = 0;
@@ -127,7 +128,7 @@ fn transcoding_makes_no_photometric_interpretation_the_target_does_not_allow() {
             for &first in &targets {
                 let source = read_file(&native).unwrap();
                 let case = format!("{sop_class} {photometric} to {first:?}");
-                let once = Transcoder::default()
+                let once = transcoder
                     .transcode(&source, first)
                     .unwrap_or_else(|error| panic!("{case}: {error}"));
                 // A source that breaches a rule is no fault of the transcoder's where it keeps the
@@ -147,7 +148,7 @@ fn transcoding_makes_no_photometric_interpretation_the_target_does_not_allow() {
                 // And from there to every other.
                 let source = read_file(&once.bytes).unwrap();
                 for &second in &targets {
-                    if let Ok(twice) = Transcoder::default().transcode(&source, second) {
+                    if let Ok(twice) = transcoder.transcode(&source, second) {
                         for finding in findings(&twice.bytes) {
                             breaches.push(format!("{case} to {second:?}: {finding}"));
                         }
@@ -174,7 +175,8 @@ fn an_encapsulated_jpeg_has_a_photometric_interpretation_its_transfer_syntax_all
         let native = written(set, TransferSyntax::ExplicitVrLittleEndian);
         let source = read_file(&native).unwrap();
         let target = TransferSyntax::from_uid(uid).unwrap();
-        let compressed = Transcoder::default().transcode(&source, target).unwrap();
+        let transcoder = Transcoder::default().with_lossy(true);
+        let compressed = transcoder.transcode(&source, target).unwrap();
         let file = read_file(&compressed.bytes).unwrap();
         let pixels = file.dataset.get(tags::PIXEL_DATA).unwrap();
         let mut jpeg = pixels.encapsulated().unwrap().fragments.concat();

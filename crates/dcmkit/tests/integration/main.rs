@@ -45,6 +45,7 @@ mod codecs {
     mod render_color;
     mod rle;
     mod transcode;
+    mod transcode_loss_allowed;
     mod transcode_lossless;
     mod transcode_lossy;
     mod transcode_reported_loss;

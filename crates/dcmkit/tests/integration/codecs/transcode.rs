@@ -28,7 +28,8 @@ fn converted(
     from: TransferSyntax,
     to: TransferSyntax,
 ) -> (DicomFile<'static>, Vec<TranscodeIssue>) {
-    let result = Transcoder::default().transcode(&file(from, dataset), to);
+    let transcoder = Transcoder::default().with_lossy(true);
+    let result = transcoder.transcode(&file(from, dataset), to);
     let result = result.unwrap();
     (
         read_file(&result.bytes).unwrap().into_owned(),
@@ -37,7 +38,8 @@ fn converted(
 }
 
 fn refused(dataset: Dataset<'_>, from: TransferSyntax, to: TransferSyntax) -> ImageTranscodeError {
-    let result = Transcoder::default().transcode(&file(from, dataset), to);
+    let transcoder = Transcoder::default().with_lossy(true);
+    let result = transcoder.transcode(&file(from, dataset), to);
     result.expect_err("it is refused")
 }
 
@@ -113,7 +115,8 @@ fn a_group_length_that_is_there_is_recomputed() {
         let length = DataElement::bytes(Tag::new(group, 0), Vr::Ul, vec![9, 9, 9, 9]);
         set.insert(length);
     }
-    let encoded = Transcoder::default().transcode_dataset(&set, EXPLICIT, BASELINE);
+    let transcoder = Transcoder::default().with_lossy(true);
+    let encoded = transcoder.transcode_dataset(&set, EXPLICIT, BASELINE);
     let encoded = encoded.unwrap().bytes;
     let start = encoded.windows(4).position(|tag| tag == [0x28, 0, 0, 0]);
     let start = start.unwrap();
