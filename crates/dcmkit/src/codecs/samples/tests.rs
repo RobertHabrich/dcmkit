@@ -668,6 +668,37 @@ fn more_samples_than_an_allocation_can_have_are_an_error() {
     assert_eq!(samples.to_vec::<f64>(ColorByPixel), Err(error));
 }
 
+/// On a 64-bit target it would allocate them: 2 GiB of samples, of a frame of 256 MiB.
+#[test]
+#[cfg(target_pointer_width = "32")]
+fn more_samples_than_a_frame_can_have_are_an_error() {
+    // Covers: REQ-CODEC-0003
+    // Cells of 1 bit, whose samples take one byte each. The pixels are more than `isize::MAX`
+    // of them, or, with 3 samples each, only the samples are.
+    let cell = Cell::low(1, 1, false);
+    for (rows, columns, per_pixel, term, pixels) in [
+        (
+            65_535_u16,
+            32_769_u16,
+            1_u16,
+            Monochrome2,
+            65_535 * 32_769_u64,
+        ),
+        (26_880, 26_880, 3, Rgb, 26_880 * 26_880),
+    ] {
+        let description = describe((rows, columns), per_pixel, term, ColorByPixel, cell);
+        let samples = pixels * u64::from(per_pixel);
+        let bytes = vec![0; usize::try_from(samples.div_ceil(8)).unwrap()];
+        // The number that does not fit is that of the pixels if they do not, else of the samples.
+        let too_many = if per_pixel == 1 { pixels } else { samples };
+        let error = SampleError::TooLarge {
+            samples: too_many,
+            sample_size: 1,
+        };
+        assert_eq!(FrameSamples::of(&bytes, &description).err(), Some(error));
+    }
+}
+
 #[test]
 fn a_frame_of_an_image_has_samples() {
     // Covers: REQ-CODEC-0003
