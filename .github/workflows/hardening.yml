@@ -29,9 +29,9 @@
 #
 # The fuzz job runs each cargo-fuzz target (fuzz/README.md) in parallel, `read_file` seeded with
 # the committed seeds and the conformance corpus, `net` (#562) and the targets of the codecs,
-# `codec`, `transcode` and `encapsulate` (#707), with their own committed seeds: nightly and on
-# demand for 5 minutes each, and as a 60-second smoke run on a PR that changes the targets or this
-# workflow (#214). libFuzzer builds with AddressSanitizer by default, which also covers the C++ of
+# `codec`, `jpeg_xl` (#698), `transcode` and `encapsulate` (#707), with their own committed seeds:
+# nightly and on demand for 5 minutes each, and as a 60-second smoke run on a PR that changes the
+# targets or this workflow (#214). libFuzzer builds with AddressSanitizer by default, which also covers the C++ of
 # libFuzzer itself.
 #
 # Each schedule below starts one of the jobs, whose `if` names its cron line: change them together.
@@ -141,8 +141,9 @@ jobs:
     env:
       PARTITIONS: 16
       # With tokio, which the associations and the services need. The tests of JPEG 2000 decode small
-      # images there and do not run `openjp2`, which encodes others.
-      MIRI_PACKAGES: -p dcmkit --features tokio
+      # images there and do not run `openjp2`, which encodes others. With jpeg-xl, as the crate `jxl`
+      # has `unsafe` code: of its tests, those of a few small images decode there.
+      MIRI_PACKAGES: -p dcmkit --features jpeg-xl,tokio
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned nightly + Miri
@@ -182,7 +183,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [read_file, structured, net, codec, transcode, encapsulate]
+        target: [read_file, structured, net, codec, jpeg_xl, transcode, encapsulate]
     env:
       CORPUS_DIR: ${{ github.workspace }}/../corpus-cache
       # Seconds per target: a smoke run on a PR, a longer search otherwise.
@@ -229,7 +230,7 @@ jobs:
             seeds=(seeds regressions "$CORPUS_DIR")
           elif [ "${{ matrix.target }}" = net ]; then
             seeds=(seeds-net regressions)
-          elif [ "${{ matrix.target }}" = codec ]; then
+          elif [ "${{ matrix.target }}" = codec ] || [ "${{ matrix.target }}" = jpeg_xl ]; then
             seeds=(seeds-codec regressions)
           elif [ "${{ matrix.target }}" = transcode ]; then
             seeds=(seeds-transcode regressions)
@@ -242,24 +243,27 @@ jobs:
           # `net` also fails on any one allocation over 64 MiB: what a peer claims must never
           # make the library allocate much. Its documented worst case, a PDU full of the
           # shortest items, is about 24 times the input of at most 64 KiB (`-max_len`).
-          extra=()
+          extra=(-timeout=10 -rss_limit_mb=2048)
           if [ "${{ matrix.target }}" = net ]; then
-            extra=(-malloc_limit_mb=64)
+            extra+=(-malloc_limit_mb=64)
           # The targets of the codecs set limits themselves, so any allocation far over these is a
           # finding (fuzz/README.md, "In CI", has the numbers): `codec` a frame of up to 4 MiB,
           # beside which JPEG 2000 takes up to 8 times that and 1 MiB; `transcode` 4 MiB of Pixel Data and frames
           # of 1 MiB, of which an encoder takes up to 10 MiB; `encapsulate` frames of 1 MiB, beside
           # up to 3 MiB for some lines.
           elif [ "${{ matrix.target }}" = codec ]; then
-            extra=(-malloc_limit_mb=34)
+            extra+=(-malloc_limit_mb=34)
+          # No limit that is set bounds what the crate `jxl` takes (#990).
+          elif [ "${{ matrix.target }}" = jpeg_xl ]; then
+            extra=(-timeout=60 -rss_limit_mb=4096 -malloc_limit_mb=1024)
           elif [ "${{ matrix.target }}" = transcode ]; then
-            extra=(-malloc_limit_mb=12)
+            extra+=(-malloc_limit_mb=12)
           elif [ "${{ matrix.target }}" = encapsulate ]; then
-            extra=(-malloc_limit_mb=4)
+            extra+=(-malloc_limit_mb=4)
           fi
           cargo "+$NIGHTLY_TOOLCHAIN" fuzz run --target "$host" "${{ matrix.target }}" \
             "corpus/${{ matrix.target }}" "${seeds[@]}" \
-            -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048 \
+            -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 \
             "${extra[@]}"
       - name: Keep the finding
         if: failure()
