@@ -74,7 +74,7 @@ jobs:
       - name: Install pinned toolchain + components
         run: rustup show && rustup component add rustfmt clippy && rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           # mdbook (MPL-2.0) is a build tool, not a dependency: cargo-deny does not see it.
           tool: cargo-deny,mdbook@0.5.4
@@ -280,7 +280,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: with-coverage
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-llvm-cov,cargo-nextest
       # nextest's default targets are those of `--all-targets` here but for the benchmarks
