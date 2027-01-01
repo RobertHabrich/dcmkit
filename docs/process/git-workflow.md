@@ -94,6 +94,8 @@ crate/area, e.g. `feat(parser): decode explicit-VR little-endian`.
   a Rust file holding `unsafe` code or the pinned nightly (`.github/workflows/hardening.yml`). For a
   PR that changes the Miri jobs otherwise, Claude runs them on the branch (`gh workflow run
   hardening.yml --ref <branch>`). For all these PRs, merge also waits for Miri.
+  The unit tests on a 32-bit target (#896, the `i686` job of the same workflow) start with the
+  Miri jobs, but not after a push to `main`.
 - A **new edition of the standard** is looked for monthly and on demand
   (`.github/workflows/edition.yml`), which opens the issue "Bump the standard to <edition>"
   ([ADR 0004](../decisions/0004-standard-editions.md)).
