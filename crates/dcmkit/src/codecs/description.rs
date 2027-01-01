@@ -6,7 +6,8 @@ use crate::codecs::photometric::without_padding;
 use crate::codecs::{AttributeError, PhotometricInterpretation, PixelDescriptionError};
 use crate::core::{Tag, Vr};
 use crate::dictionary::tags;
-use crate::object::{DataElement, Dataset, ValueError, parse_integer_string, trim_padding};
+use crate::object::{DataElement, Dataset, ValueError};
+use crate::object::{NumberOfFramesError, number_of_frames as read_number_of_frames};
 
 /// The elements that hold pixel data. A top level data set may hold one of them (PS3.5 §8.2), and
 /// so, by this library's choice, may an item. The Pixel Data Provider URL (0028,7FE0), which that
@@ -637,12 +638,9 @@ fn attribute<'d, 'a>(
 }
 
 /// Whether `element` has no value: its value field is empty, or, of a character string, only
-/// padding, NULs included ([`without_padding`]).
+/// padding, NULs included ([`DataElement::has_no_value`]).
 pub(super) fn is_empty(element: &DataElement<'_>) -> bool {
-    element.value_bytes().is_some_and(|bytes| {
-        trim_padding(element.vr, bytes).unwrap_or(bytes).is_empty()
-            || (element.vr.padding() == Some(b' ') && bytes.iter().all(|b| matches!(b, b' ' | 0)))
-    })
+    element.has_no_value()
 }
 
 /// [`attribute`], one that must be there.
@@ -703,18 +701,22 @@ fn photometric_interpretation(
     Ok(PhotometricInterpretation::from_code(&code))
 }
 
-/// Number of Frames (0028,0008), 1 without one.
+/// Number of Frames (0028,0008), 1 without one: read by the reader that `FrameLayout` of the
+/// module `object` uses as well, with the errors of this module.
 fn number_of_frames(dataset: &Dataset<'_>) -> Result<u32, PixelDescriptionError> {
     let tag = tags::NUMBER_OF_FRAMES;
-    let Some(element) = attribute(dataset, tag)? else {
-        return Ok(1);
-    };
-    let value =
-        single_is(element).map_err(|source| PixelDescriptionError::Value { tag, source })?;
-    u32::try_from(value)
-        .ok()
-        .filter(|frames| *frames > 0)
-        .ok_or_else(|| not_allowed(tag, value))
+    let value = |source| PixelDescriptionError::Value { tag, source };
+    match read_number_of_frames(dataset) {
+        Ok(frames) => Ok(frames.unwrap_or(1)),
+        Err(NumberOfFramesError::Deferred | NumberOfFramesError::NotReached) => {
+            Err(PixelDescriptionError::Unread { tag })
+        }
+        Err(NumberOfFramesError::Value(source)) => Err(value(AttributeError::Unreadable(source))),
+        Err(NumberOfFramesError::Several { count }) => {
+            Err(value(AttributeError::SeveralValues { count }))
+        }
+        Err(NumberOfFramesError::NotPositive { value }) => Err(not_allowed(tag, value)),
+    }
 }
 
 /// The one value of `element`, which is not empty, as a US.
@@ -727,18 +729,6 @@ fn single_us(element: &DataElement<'_>) -> Result<u16, AttributeError> {
             count: several.len(),
         }),
     }
-}
-
-/// The one value of `element`, which is not empty, as an IS.
-fn single_is(element: &DataElement<'_>) -> Result<i32, AttributeError> {
-    let text = single_text(element, &[Vr::Is])?;
-    parse_integer_string(&text).map_err(|source| {
-        AttributeError::Unreadable(ValueError::Parse {
-            index: 0,
-            vr: Vr::Is,
-            source,
-        })
-    })
 }
 
 /// The text of `element`, of one of the VRs `vrs`, which can have several values, if it is one,

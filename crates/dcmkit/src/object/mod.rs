@@ -88,7 +88,9 @@ mod frames;
 mod generated;
 pub mod json;
 pub mod listing;
+mod named;
 mod number;
+mod number_of_frames;
 mod numeric;
 mod person_name;
 mod private_definitions;
@@ -110,7 +112,9 @@ pub use encode::{NumericValue, SetError};
 pub use file::{DicomFile, Origin};
 pub use file_meta::FileMeta;
 pub use frames::{FrameError, FrameLayout, Frames, OffsetTable};
+pub(crate) use named::Named;
 pub use number::{format_decimal_string, parse_decimal_string, parse_integer_string};
+pub(crate) use number_of_frames::{NumberOfFramesError, number_of_frames};
 pub use person_name::{NameComponents, PersonName};
 pub use private_definitions::{
     InBandPrivateDictionary, ItemCount, PrivateDefinitionError, PrivateDefinitionProblem,

@@ -6,8 +6,9 @@ mod layout;
 use std::fmt;
 
 use crate::core::Tag;
-use crate::dictionary::{self, tags};
+use crate::dictionary::tags;
 use crate::object::element::ValueError;
+use crate::object::named::Named;
 
 pub use layout::FrameLayout;
 
@@ -518,18 +519,6 @@ pub enum FrameError {
 /// Where a frame is by an entry of a table that may have none for it.
 fn at_or_nowhere(entry: Option<u32>) -> String {
     entry.map_or_else(|| "nowhere".to_owned(), |entry| format!("at {entry}"))
-}
-
-/// An attribute as messages name it: `Number of Frames (0028,0008)`.
-struct Named(Tag);
-
-impl fmt::Display for Named {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(entry) = dictionary::get(self.0) {
-            write!(f, "{} ", entry.name)?;
-        }
-        write!(f, "{}", self.0)
-    }
 }
 
 #[cfg(test)]

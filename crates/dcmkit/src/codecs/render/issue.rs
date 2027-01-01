@@ -2,10 +2,11 @@
 
 use std::fmt;
 
-use crate::codecs::error::{Named, sample_kind};
+use crate::codecs::error::sample_kind;
 use crate::codecs::{PhotometricInterpretation, SampleError, SampleType};
 use crate::core::Tag;
 use crate::dictionary::tags;
+use crate::object::Named;
 
 /// Something in the data set that contradicts the standard or another attribute, or cannot be used,
 /// and that bears on how a frame is rendered. The frame is rendered all the same, in the way each

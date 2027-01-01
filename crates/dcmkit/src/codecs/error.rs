@@ -2,12 +2,12 @@
 //! what is wrong with a compressed one.
 
 use std::error::Error;
-use std::{fmt, io};
+use std::io;
 
 use crate::codecs::{PhotometricInterpretation, SampleType};
 use crate::core::Tag;
-use crate::dictionary::{self, tags};
-use crate::object::{FrameError, OffsetTable, ValueError};
+use crate::dictionary::tags;
+use crate::object::{FrameError, Named, OffsetTable, ValueError};
 
 /// Why a data set has no [`PixelDescription`](crate::codecs::PixelDescription), or a frame of one
 /// no native size: an attribute that is missing, unread or not valid, or attributes that contradict
@@ -683,17 +683,5 @@ fn allowed_bits(pixel_data: Tag) -> &'static str {
         tags::FLOAT_PIXEL_DATA => "32",
         tags::DOUBLE_FLOAT_PIXEL_DATA => "64",
         _ => "1 or a multiple of 8",
-    }
-}
-
-/// An attribute as messages name it: `Bits Stored (0028,0101)`.
-pub(super) struct Named(pub(super) Tag);
-
-impl fmt::Display for Named {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(entry) = dictionary::get(self.0) {
-            write!(f, "{} ", entry.name)?;
-        }
-        write!(f, "{}", self.0)
     }
 }

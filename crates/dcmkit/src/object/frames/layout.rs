@@ -1,11 +1,11 @@
 //! What a data set says of where the frames of its encapsulated Pixel Data are.
 
-use crate::core::{Tag, Vr};
+use crate::core::Tag;
 use crate::dictionary::tags;
 use crate::object::dataset::Dataset;
-use crate::object::element::{DataElement, ValueError};
+use crate::object::element::DataElement;
 use crate::object::frames::FrameError;
-use crate::object::number::parse_integer_string;
+use crate::object::number_of_frames::{self as shared, NumberOfFramesError};
 
 /// What a data set says, beside its encapsulated Pixel Data (7FE0,0010), of where the frames in
 /// there are: the Number of Frames (0028,0008), and the Extended Offset Table (7FE0,0001) with its
@@ -76,9 +76,10 @@ impl FrameLayout {
     /// Data. Nothing is taken from the data set around an item, whose attributes are about another
     /// image.
     ///
-    /// An empty Number of Frames, or one of padding only, is an absent one: none is given. NULs
-    /// that end its value are dropped as padding, with the spaces among them: a lenient reading, as
-    /// some writers pad with NUL what PS3.5 §6.2 pads with a space.
+    /// An empty Number of Frames, of any VR, or one of padding only (spaces and NULs, for a UI as
+    /// well), is an absent one: none is given. NULs that end its value are dropped as padding, with
+    /// the spaces among them: a lenient reading, as some writers pad with NUL what PS3.5 §6.2 pads
+    /// with a space.
     ///
     /// The Pixel Data itself is not looked at, so whether the tables fit it is for the `frames`
     /// functions to tell.
@@ -134,44 +135,22 @@ fn attribute<'d, 'a>(
     }
 }
 
-/// Number of Frames (0028,0008), read as `PixelDescription` of the module `codecs` does.
+/// Number of Frames (0028,0008), read by the reader that `PixelDescription` of the module `codecs`
+/// uses as well, with the errors of this module.
 fn number_of_frames(dataset: &Dataset<'_>) -> Result<Option<usize>, FrameError> {
     let tag = tags::NUMBER_OF_FRAMES;
-    let unreadable = |source| FrameError::Value { tag, source };
-    let Some(element) = attribute(dataset, tag)? else {
-        return Ok(None);
-    };
-    let padded_with_spaces = element.vr.padding() == Some(b' ');
-    let is_padding = |byte: &u8| padded_with_spaces && matches!(byte, b' ' | 0);
-    if element
-        .value_bytes()
-        .is_some_and(|bytes| bytes.iter().all(is_padding))
-    {
-        return Ok(None);
-    }
-    if element.vr != Vr::Is {
-        return Err(unreadable(ValueError::VrMismatch {
-            expected: &[Vr::Is],
-            actual: element.vr,
-        }));
-    }
-    // The field as a whole, not a list of its values, which could take many times its size.
-    let text = element.text().map_err(unreadable)?;
-    let text = text.trim_end_matches([' ', '\0']);
-    let count = text.split('\\').count();
-    if count > 1 {
-        return Err(FrameError::SeveralNumbersOfFrames { count });
-    }
-    let value = parse_integer_string(text).map_err(|source| {
-        unreadable(ValueError::Parse {
-            index: 0,
-            vr: Vr::Is,
-            source,
-        })
-    })?;
-    match usize::try_from(value) {
-        Ok(frames) if frames > 0 => Ok(Some(frames)),
-        _ => Err(FrameError::NumberOfFrames { value }),
+    match shared::number_of_frames(dataset) {
+        // A `usize` holds any count on the platforms of 32 bits and more.
+        Ok(frames) => Ok(frames.map(|frames| usize::try_from(frames).unwrap_or(usize::MAX))),
+        Err(NumberOfFramesError::Deferred) => Err(FrameError::Deferred { tag }),
+        Err(NumberOfFramesError::NotReached) => Err(FrameError::NotReached { tag }),
+        Err(NumberOfFramesError::Value(source)) => Err(FrameError::Value { tag, source }),
+        Err(NumberOfFramesError::Several { count }) => {
+            Err(FrameError::SeveralNumbersOfFrames { count })
+        }
+        Err(NumberOfFramesError::NotPositive { value }) => {
+            Err(FrameError::NumberOfFrames { value })
+        }
     }
 }
 
