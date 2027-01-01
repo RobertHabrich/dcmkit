@@ -4622,11 +4622,11 @@ gdcm = { outcome = "differs", nature = "samples", max_abs = 8192, why = "The cod
 gdcm = { outcome = "differs", nature = "layout", why = "The codestream has a precision of 8 and Bits Allocated (0028,0100) is 16: GDCM 3.2.6 returns cells of 8 bits, the library those of the data set, which the samples fit; the values are the same" }
 
 [decoded."pydicom-data/liver_j2k.dcm"]
-gdcm = { outcome = "refuses", why = "GDCM 3.2.6 crashes on it, without a message; its codestream has a precision of 1, and Bits Allocated is 1" }
+gdcm = { outcome = "refuses", why = "GDCM 3.2.6 aborts on it (SIGABRT) with nothing on stderr (observed in CI run 53188419066); its codestream has a precision of 1, and Bits Allocated is 1" }
 original = "pydicom-data/liver.dcm"
 
 [decoded."pydicom-data/liver_nonbyte_aligned_j2k.dcm"]
-gdcm = { outcome = "refuses", why = "GDCM 3.2.6 crashes on it, without a message; its codestream has a precision of 1, and Bits Allocated is 1" }
+gdcm = { outcome = "refuses", why = "GDCM 3.2.6 aborts on it (SIGABRT) with nothing on stderr (observed in CI run 53188419066); its codestream has a precision of 1, and Bits Allocated is 1" }
 original = "pydicom-data/liver_nonbyte_aligned.dcm"
 
 [decoded."pydicom-data/liver_deflate.dcm"]
