@@ -692,6 +692,74 @@ them:
 High-Throughput JPEG 2000 and subsampled components are not decoded. Frames are encoded in JPEG 2000
 [without a loss](writing.md#compressing-a-frame-as-jpeg-2000) only.
 
+### Images in JPEG XL
+
+JPEG XL is decoded with the feature `jpeg-xl`:
+
+```sh
+cargo add dcmkit --features jpeg-xl
+```
+
+Every `CodecRegistry` then has the decoder for its three transfer syntaxes, and nothing else changes. Without
+the feature, a frame in one of them is an error that names it:
+
+```rust
+# use dcmkit::dictionary::{tags, uids};
+# use dcmkit::object::{DataElement, Dataset, EncapsulatedPixelData};
+# let mut dataset = Dataset::new();
+# for (tag, value) in [
+#     (tags::SAMPLES_PER_PIXEL, 1),
+#     (tags::ROWS, 1),
+#     (tags::COLUMNS, 2),
+#     (tags::BITS_ALLOCATED, 8),
+#     (tags::BITS_STORED, 8),
+#     (tags::HIGH_BIT, 7),
+#     (tags::PIXEL_REPRESENTATION, 0),
+# ] {
+#     dataset.set_u16s(tag, &[value])?;
+# }
+# dataset.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+# let pixels = EncapsulatedPixelData::new(vec![], [vec![0xFF, 0x0A]]);
+# dataset.insert(DataElement::encapsulated_pixel_data(pixels));
+use dcmkit::codecs::{CodecError, CodecRegistry, ImageFrameError, ImageFrames};
+
+let codecs = CodecRegistry::new();
+let frames = ImageFrames::of(&dataset, uids::JPEGXL, &codecs)?;
+if let Err(ImageFrameError::Codec { source, .. }) = frames.get(0) {
+    match source {
+        CodecError::NoDecoder { feature, .. } => assert_eq!(feature, Some("jpeg-xl")),
+        damaged => println!("{damaged}"),
+    }
+}
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+- **Memory is not within your limits.** The crate that decodes, `jxl`, does not bound its memory by a limit
+  it is given, and can take far more than your limits. Until it does
+  ([#990](https://github.com/RobertHabrich/dcmkit/issues/990)), a frame of more than 29 million pixels is
+  refused with `JpegXlError::TooManyPixels`, whatever `DecodeLimits` says. The frame you get is within
+  `DecodeLimits::with_max_frame_len` as for every codec. A service that takes files from strangers should
+  decode in a process whose memory the operating system limits, or leave the feature off.
+- **Color always comes as `RGB`,** whatever Photometric Interpretation says, and the description of the
+  frame says so.
+- **Samples have up to 16 bits.** More, floating-point samples, alpha channels and animations are errors.
+- **An image is returned upright** where the codestream says that it is turned or mirrored, so Rows and
+  Columns can be swapped. `frame.contradictions()` tells.
+- **Signed samples** are told by the samples themselves, as the codestream does not say that they are
+  signed. `frame.contradictions()` tells where that is not what Pixel Representation says, and where
+  signed samples of a lossy image were far above the range and were cut to it, which a strong loss can cause
+  too. In a lossy image that is declared unsigned, samples below 0 are set to 0 without a report, as loss
+  alone causes them: if the declaration is wrong, the negative samples are lost. The documentation of
+  `JpegXlDecoder` has the rules.
+- **A loss is reported where it is certain** (`ImageFrame::loss`): for an image made from a JPEG file, and for
+  one in the color space XYB, as encoders usually write lossy images. Another loss is not reported: no
+  loss reported is no proof that there was none.
+- **A cut or damaged codestream is an error.** No part of an image is made up.
+- **A panic in `jxl`** is caught and is `JpegXlError::Panicked`. That does not work where a panic ends the
+  process (`panic = "abort"`), nor in WebAssembly.
+
+JPEG XL is not encoded.
+
 ## Showing an image
 
 `Renderer` turns a frame into the 8-bit picture a screen shows. Make one per image and keep it. It

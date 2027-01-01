@@ -141,10 +141,12 @@ the image in an item as it is. `CodecRegistry::new()` has these:
 | JPEG-LS Near-Lossless | yes | no |
 | JPEG 2000 Lossless Only | yes | yes |
 | JPEG 2000 | yes | no |
+| JPEG XL Lossless, JPEG XL JPEG Recompression, JPEG XL | see [Features](#features-and-the-tolerance-of-the-decoders) | no |
 | HTJ2K | no | no |
 
 A transfer syntax without a codec is an
-error naming it (`CodecError::NoDecoder` on decoding, `NoEncoder` on encoding). `CodecRegistry::is_lossy` is
+error naming it (`CodecError::NoDecoder` on decoding, `NoEncoder` on encoding), and for one whose
+decoder is behind a feature that is off, the error names the feature. `CodecRegistry::is_lossy` is
 `Some` for the transfer syntaxes that have an encoder, and tells whether it loses information:
 
 ```rust
@@ -457,8 +459,10 @@ code: check what the codestream claims against the bytes there are before you al
 
 ## Features and the tolerance of the decoders
 
-The codecs are in `dcmkit` itself, and every build has all of them: none needs a Cargo feature.
+The codecs are in `dcmkit` itself and need no Cargo feature, but for JPEG XL: its decoder is behind the
+feature `jpeg-xl`, off by default, and without it a JPEG XL image is an error that names the feature. Its
+memory [is not within your limits](reading.md#images-in-jpeg-xl).
 
 Lossless decoders give the one right answer, bit for bit. For the lossy ones (such as JPEG Baseline and
-Extended, JPEG-LS Near-Lossless and lossy JPEG 2000) the standard fixes the accuracy of the decoding but not its last
+Extended, JPEG-LS Near-Lossless, lossy JPEG 2000 and lossy JPEG XL) the standard fixes the accuracy of the decoding but not its last
 bit, so ADR 0008 tests them against tolerances and does not promise the same bytes as another decoder.
