@@ -52,7 +52,7 @@
 - status: draft
 - milestone: 0.6
 - reference: PS3.5 §8.2.15, §10.19, Annex A.4.12
-- statement: The library shall decode JPEG XL Lossless, JPEG XL JPEG Recompression, and JPEG XL (1.2.840.10008.1.2.4.110, .111 and .112), signed and unsigned samples of up to 16 bits, returning color images as RGB.
+- statement: The library shall decode JPEG XL Lossless, JPEG XL JPEG Recompression, and JPEG XL (1.2.840.10008.1.2.4.110, .111 and .112), signed and unsigned samples of up to 16 bits, returning color images as RGB. Until the decoder library it uses limits its own memory, decoding JPEG XL is exempt from the allocation limit of REQ-CODEC-0004, and a frame of more than 29 million pixels shall be refused with a typed error.
 
 ## REQ-CODEC-0010 — Deflated Image Frame and Encapsulated Uncompressed
 - status: implemented
