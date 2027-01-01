@@ -151,6 +151,7 @@ mod validate {
     mod type_overrides;
     mod unread_mark;
     mod values;
+    mod voi_lut_descriptor;
     mod vr_selected;
     mod vr_vm;
 }

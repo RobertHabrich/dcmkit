@@ -54,15 +54,36 @@
 //!   selection: Pixel Data (7FE0,0010) by its encapsulation (at the top level, by the transfer
 //!   syntax, where it is known) and Bits Allocated (0028,0100) (PS3.5 §A.2, §A.4), Waveform Data
 //!   (5400,1010) by Waveform Bits Allocated (5400,1004) and its channel limits and padding by the
-//!   Waveform Data (PS3.5 §8.3), and the "US or SS" entries PS3.3 makes follow Pixel Representation
-//!   (0028,0103), or for the LUT Descriptor (0028,3002) of a Presentation LUT, always US. Each
-//!   attribute that selects is taken from the nearest data set or item that holds it, from the
-//!   element's own outwards; where it has no valid value, nothing is selected. Checked only where
-//!   the transfer syntax is known to be explicit VR, and not in the items of a sequence encoded as
-//!   UN, as for the private UN above. Not for any element inside a private sequence, at any depth
-//!   (standard sequences nested in its items included): there the semantics and the definition of
-//!   their attribute values are implementation dependent (PS3.5 §7.8.2), so nothing selects a
-//!   VR; [`Rule::VrMismatch`] still applies, the VRs being those PS3.6 defines;
+//!   Waveform Data (PS3.5 §8.3), and the "US or SS" entries PS3.3 states a rule for, by Pixel
+//!   Representation (0028,0103) or as the next paragraph says. Each attribute that selects is taken
+//!   from the nearest data set or item that holds it, from the element's own outwards; where it has
+//!   no valid value, or may be unread, nothing is selected. Checked only where the transfer syntax
+//!   is known to be explicit VR, and not in the items of a sequence encoded as UN, as for the
+//!   private UN above. Not for any element inside a private sequence, at any depth (standard
+//!   sequences nested in its items included): there the semantics and the definition of their
+//!   attribute values are implementation dependent (PS3.5 §7.8.2), so nothing selects a VR;
+//!   [`Rule::VrMismatch`] still applies, the VRs being those PS3.6 defines.
+//!
+//!   US or SS is selected by the rule the reader applies to Implicit VR (REQ-PARSE-0019), here only
+//!   where what it goes by is certain. The LUT Descriptor (0028,3002) of a Presentation LUT is always
+//!   US. That of a VOI LUT goes by the input of the VOI LUT (PS3.3 §C.11.2.1.1): the stored values,
+//!   so by Pixel Representation, where nothing precedes it; US after a Modality LUT; after a
+//!   rescaling, SS where it is to Hounsfield Units or its output can be negative for the stored
+//!   values there can be, else US. In functional groups it goes by the Pixel Value Transformation of
+//!   the frame, or of all frames where they share the VOI LUT (§C.7.6.16.2.9). Not reported:
+//!   - for a CT Image (§C.8.2.1) with a rescaling that is never negative and no Rescale Type
+//!     (0028,1054), which is required there only if it is not Hounsfield Units;
+//!   - after a Variable Modality LUT Sequence (0028,3001) (§C.11.35), unless an item of it has an
+//!     output that can be negative and the item of the Softcopy VOI LUT Sequence (0028,3110) is for
+//!     all images, as it has no Referenced Image Sequence (0008,1140): which images the others are
+//!     for is not matched;
+//!   - for a VOI LUT outside functional groups that have a Pixel Value Transformation, and where two
+//!     transformations that exclude each other are there and give different VRs;
+//!   - as SS where US would be selected, if there is a Mask Subtraction Sequence (0028,6100), in an
+//!     image or a presentation state: its result, the input of the VOI LUT, is signed (PS3.4
+//!     §N.2.1.2);
+//!   - for a VOI LUT in a Modified Attributes Sequence (0400,0550), which does not tell what preceded
+//!     it then (§C.12.1.1.9);
 //! - [`Rule::PixelDataNotEncapsulated`]: at the top level of a data set known to be in an
 //!   encapsulated transfer syntax, Pixel Data (7FE0,0010) that is not in Encapsulated Format (PS3.5
 //!   §A.4), or Float or Double Float Pixel Data. Of the form, not of the VR: it is reported beside a
@@ -113,11 +134,11 @@
 
 use crate::core::{Tag, Vr};
 use crate::dictionary::{Entry, PrivateDictionary, Vm, tags};
+use crate::object::us_or_ss;
 use crate::object::{
     DataElement, Dataset, InBandPrivateDictionary, ItemCount, PrivateDefinitionError,
     SpecificCharacterSet, Value, split_values, trim_padding,
 };
-
 use crate::object::{PathStep, TagPath};
 use crate::validate::collect::Collector;
 use crate::validate::finding::{Finding, Part, Rule};
@@ -380,59 +401,35 @@ enum Selector<T = u16> {
 
 /// What a data set or item holds of the attributes that select one VR of a multi-VR entry
 /// ([`Rule::VrNotSelected`]).
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 struct Selectors {
-    /// Pixel Representation (0028,0103).
-    pixel_representation: Selector,
+    /// What selects US or SS in it, what the data sets around it hold included.
+    us_or_ss: us_or_ss::Selectors,
     /// Bits Allocated (0028,0100).
     bits_allocated: Selector,
     /// Waveform Bits Allocated (5400,1004).
     waveform_bits_allocated: Selector,
     /// The VR Waveform Data (5400,1010) is encoded with.
     waveform_data: Selector<Vr>,
-    /// Float Pixel Data (7FE0,0008) or Double Float Pixel Data (7FE0,0009), whichever is
-    /// present.
-    float_pixel_data: Selector<Tag>,
-    /// A Modality LUT Sequence (0028,3000), Rescale Slope (0028,1053), Rescale Intercept
-    /// (0028,1052), or functional groups, which may hold either, whichever is present first.
-    modality_transform: Selector<Tag>,
 }
 
 impl Selectors {
     /// What `dataset` itself holds, where an attribute it does not hold at or after
     /// `unread_from`, the tag from which on it may be unread, if any, is not known to be absent.
-    fn of(dataset: &Dataset<'_>, unread_from: Option<Tag>) -> Self {
+    /// `around` is what selects US or SS outside it.
+    fn of(dataset: &Dataset<'_>, unread_from: Option<Tag>, around: us_or_ss::Selectors) -> Self {
         // An attribute `dataset` does not hold: absent, or not known to be where it may be unread.
         let missing = |tag: Tag| unread::reaches(unread_from, tag);
-        // The first of `candidates` present, else not known where one may be unread.
-        let any_of = |candidates: &[Tag]| {
-            candidates
-                .iter()
-                .copied()
-                .find(|&tag| dataset.get(tag).is_some())
-                .map_or_else(
-                    || missing_selector(candidates.iter().any(|&tag| missing(tag))),
-                    Selector::Value,
-                )
-        };
         let us =
             |tag: Tag| us_value(dataset, tag).unwrap_or_else(|| missing_selector(missing(tag)));
         Self {
-            pixel_representation: us(tags::PIXEL_REPRESENTATION),
+            us_or_ss: around.entering_unread_from(dataset, unread_from),
             bits_allocated: us(tags::BITS_ALLOCATED),
             waveform_bits_allocated: us(tags::WAVEFORM_BITS_ALLOCATED),
             waveform_data: dataset.get(tags::WAVEFORM_DATA).map_or_else(
                 || missing_selector(missing(tags::WAVEFORM_DATA)),
                 |element| Selector::Value(element.vr),
             ),
-            float_pixel_data: any_of(&[tags::FLOAT_PIXEL_DATA, tags::DOUBLE_FLOAT_PIXEL_DATA]),
-            modality_transform: any_of(&[
-                tags::MODALITY_LUT_SEQUENCE,
-                tags::RESCALE_SLOPE,
-                tags::RESCALE_INTERCEPT,
-                tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE,
-                tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE,
-            ]),
         }
     }
 }
@@ -569,7 +566,12 @@ impl Walk<'_, '_, '_> {
         } else {
             dataset.unread_from()
         };
-        self.levels.push(Selectors::of(dataset, unread_from));
+        let around = match (self.levels.last(), self.path.last()) {
+            (Some(level), Some(step)) => level.us_or_ss.within(step.tag),
+            _ => us_or_ss::Selectors::default(),
+        };
+        self.levels
+            .push(Selectors::of(dataset, unread_from, around));
         self.elements(dataset);
         self.levels.pop();
     }
@@ -998,97 +1000,14 @@ impl Walk<'_, '_, '_> {
         })
     }
 
-    /// The VR, US or SS, the standard selects for the element `tag`, of the item the walk is in.
+    /// The VR, US or SS, the standard selects for the element `tag`, of the item the walk is in,
+    /// where that is certain ([`us_or_ss::Selectors::certain`]).
     fn selected_us_or_ss(&self, tag: Tag) -> Option<Selected> {
-        if tag == tags::PIXEL_PADDING_VALUE {
-            return self.by_pixel_representation("PS3.3 §C.7.5.1");
-        }
-        if tag == tags::PIXEL_PADDING_RANGE_LIMIT {
-            return self.by_pixel_representation("PS3.3 §C.7.6.3");
-        }
-        if tag == tags::HISTOGRAM_FIRST_BIN_VALUE || tag == tags::HISTOGRAM_LAST_BIN_VALUE {
-            return self.by_pixel_representation("PS3.3 §C.11.5");
-        }
-        if tag == tags::ZERO_VELOCITY_PIXEL_VALUE {
-            return self.by_pixel_representation("PS3.3 §C.7.6.16.2.24.3");
-        }
-        if tag == tags::REAL_WORLD_VALUE_FIRST_VALUE_MAPPED
-            || tag == tags::REAL_WORLD_VALUE_LAST_VALUE_MAPPED
-        {
-            // PS3.3 §C.7.6.16.2.11.1.2: by Pixel Representation for integer pixel data, SS for
-            // floating point pixel data.
-            const CLAUSE: &str = "PS3.3 §C.7.6.16.2.11.1.2";
-            let float = self
-                .levels
-                .iter()
-                .find_map(|level| match level.float_pixel_data {
-                    Selector::Value(tag) => Some(tag),
-                    Selector::Absent | Selector::Invalid => None,
-                });
-            if let Some(float) = float {
-                let name = if float == tags::FLOAT_PIXEL_DATA {
-                    "Float Pixel Data"
-                } else {
-                    "Double Float Pixel Data"
-                };
-                return Some(Selected {
-                    vr: Vr::Ss,
-                    why: format!("{name} {float} selects SS"),
-                    clause: CLAUSE,
-                });
-            }
-            // Floating point pixel data that may be unread: not known to be integer.
-            if self
-                .levels
-                .iter()
-                .any(|level| level.float_pixel_data == Selector::Invalid)
-            {
-                return None;
-            }
-            return self.by_pixel_representation(CLAUSE);
-        }
-        if tag != tags::LUT_DESCRIPTOR {
-            return None;
-        }
-        let sequence = self.path.last()?.tag;
-        if sequence == tags::MODALITY_LUT_SEQUENCE {
-            return self.by_pixel_representation("PS3.3 §C.11.1.1.1");
-        }
-        if sequence == tags::PRESENTATION_LUT_SEQUENCE {
-            return Some(Selected {
-                vr: Vr::Us,
-                why: "in the Presentation LUT Sequence (2050,0010) it is always US".to_owned(),
-                clause: "PS3.3 §C.11.4.1, §C.11.6.1.1",
-            });
-        }
-        // PS3.3 §C.11.2.1.1: as Pixel Representation selects where no Modality LUT or Rescale
-        // Slope and Intercept is specified; otherwise by whether their output may be signed,
-        // which is not checked. Only for the VOI LUT Sequence of the data set, which has
-        // neither, nor functional groups that could hold them.
-        if sequence == tags::VOILUT_SEQUENCE
-            && self.path.len() == 1
-            && self
-                .levels
-                .first()
-                .is_some_and(|top| top.modality_transform == Selector::Absent)
-        {
-            return self.by_pixel_representation("PS3.3 §C.11.2.1.1");
-        }
-        None
-    }
-
-    /// The VR Pixel Representation (0028,0103) selects, US for 0 and SS for 1, as `clause` says.
-    fn by_pixel_representation(&self, clause: &'static str) -> Option<Selected> {
-        let representation = self.nearest(|level| level.pixel_representation)?;
-        let vr = match representation {
-            0 => Vr::Us,
-            1 => Vr::Ss,
-            _ => return None,
-        };
+        let selected = self.levels.last()?.us_or_ss.certain(tag)?;
         Some(Selected {
-            vr,
-            why: format!("Pixel Representation (0028,0103) of {representation} selects {vr}"),
-            clause,
+            vr: selected.vr(),
+            why: selected.why.to_string(),
+            clause: selected.clause,
         })
     }
 

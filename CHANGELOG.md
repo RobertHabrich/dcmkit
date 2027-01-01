@@ -338,6 +338,17 @@ Each release names the edition of the DICOM standard its tables are generated fr
   SC Multi-frame Image Module no longer has that clause (#384).
 
 ### Changed
+- **validate:** `V0208` (`Rule::VrNotSelected`) also reports the LUT Descriptor (0028,3002) of a VOI
+  LUT after a Modality LUT, a rescaling, or the Pixel Value Transformation of functional groups, and
+  in sequence items such as a presentation state's; until now it was checked only in a data set with
+  none of these. A CT image of unsigned pixels with a Rescale Intercept of -1024 and the descriptor
+  encoded as US now has an error, as its rescaled values can be negative (PS3.3 §C.11.2.1.1). The rule
+  is the one the reader applies to Implicit VR, but only a VR that is certain is reported. Nothing is
+  for a CT image without a Rescale Type whose values are never negative, as it may be in Hounsfield
+  Units (§C.8.2.1), and after a Variable Modality LUT Sequence only SS is, for a VOI LUT that is for
+  all images (§C.11.35). An SS descriptor is no longer reported in an image or presentation state with
+  a Mask Subtraction Sequence (0028,6100), such as an XA or XRF image of Pixel Representation 0: the
+  subtraction comes before the VOI LUT, and its result is signed (PS3.4 §N.2.1.2) (#501).
 - **codecs:** `ImageFrames::of` and `open` refuse Pixel Data (7FE0,0010) at the top level that was
   read as one run of bytes, loaded or left unread, under a transfer syntax the library knows to be
   encapsulated (Encapsulated Uncompressed among them; Deflated Explicit VR Little Endian is not
