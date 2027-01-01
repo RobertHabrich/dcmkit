@@ -922,3 +922,83 @@ fn bytes_under_an_encapsulated_transfer_syntax_are_refused() {
     );
     assert!(!out.exists(), "nothing written");
 }
+
+#[test]
+fn a_source_without_a_decoder_is_status_1_and_no_file() {
+    // Covers: REQ-TOOL-0003
+    // HTJ2K (PS3.5 Annex A.4.4) and MPEG-2 video (PS3.5 Annex A.4.5) have no decoder, and
+    // the target, native Pixel Data, needs one.
+    for (name, uid) in [("htj2k", uids::HTJ2K_LOSSLESS), ("mpeg2", uids::MPEG2MPML)] {
+        let mut set = image(8, 1);
+        set.insert(DataElement::encapsulated_pixel_data(
+            EncapsulatedPixelData::new(Vec::new(), [vec![0xFF, 0x4F, 0xFF, 0x51]]),
+        ));
+        let input = fixture(&format!("no-decoder-{name}-in"), set, syntax(uid));
+        let out = scratch(&format!("no-decoder-{name}-out"));
+        let output = conv(&["--ts", "ExplicitVRLittleEndian"], &input, &out);
+        assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
+        let message = stderr(&output);
+        assert!(
+            message.starts_with("dcmkit conv: cannot convert"),
+            "{name}: {message}"
+        );
+        assert!(
+            message.contains("no decoder for the transfer syntax"),
+            "{name}: {message}"
+        );
+        assert!(!out.exists(), "{name}: nothing written");
+    }
+}
+
+#[test]
+fn the_same_transfer_syntax_as_source_and_target_keeps_the_frames() {
+    // Covers: REQ-TOOL-0003, REQ-CODEC-0010
+    // Encapsulated Uncompressed (PS3.5 Annex A.4.11) has an encoder and a decoder; Deflated Image
+    // Frame Compression (PS3.5 Annex A.4.13) has a decoder only.
+    let mut native_set = image(16, 1);
+    let native_bytes =
+        std::fs::read(fixture("same-ts-native", native_set.clone(), explicit())).unwrap();
+    let original = native(&read_back(&native_bytes));
+
+    let mut deflated = deflate(&original);
+    if !deflated.len().is_multiple_of(2) {
+        deflated.push(0);
+    }
+    for (name, uid, frame) in [
+        (
+            "EncapsulatedUncompressedExplicitVRLittleEndian",
+            uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
+            original.clone(),
+        ),
+        (
+            "DeflatedImageFrameCompression",
+            uids::DEFLATED_IMAGE_FRAME_COMPRESSION,
+            deflated,
+        ),
+    ] {
+        native_set.insert(DataElement::encapsulated_pixel_data(
+            EncapsulatedPixelData::new(Vec::new(), [frame.clone()]),
+        ));
+        let input = fixture(
+            &format!("same-ts-{name}-in"),
+            native_set.clone(),
+            syntax(uid),
+        );
+        for args in [&[][..], &["--ts", name]] {
+            let out = scratch(&format!("same-ts-{name}-out"));
+            let output = conv(args, &input, &out);
+            assert!(output.status.success(), "{name} {args:?}: {output:?}");
+            let bytes = std::fs::read(&out).unwrap();
+            let file = read_back(&bytes);
+            assert_eq!(file.meta.transfer_syntax(), Some(syntax(uid)));
+            assert_eq!(
+                fragments(&file),
+                std::slice::from_ref(&frame),
+                "{name} {args:?}"
+            );
+            assert_eq!(native(&file), original, "{name} {args:?}");
+            assert_eq!(text(&file.dataset, tags::SOP_INSTANCE_UID), [ORIGINAL_UID]);
+            assert_eq!(file.dataset.get(tags::LOSSY_IMAGE_COMPRESSION), None);
+        }
+    }
+}
