@@ -608,6 +608,9 @@ pub struct State {
     record: bool,
     /// Of the file, where it read.
     transfer_syntax: Option<String>,
+    /// What the stages that start peers made of the next file, if `test` did them ahead
+    /// (`precompute_peer_stages`); `check_entry` takes it, and does the stages itself if it is not there.
+    peer_stages: Option<PeerStages>,
     /// The file's validation findings of severity warning or error, each once, as a local run's
     /// groups list them (`validate::folded`); kept where the trace is.
     findings: BTreeSet<String>,
@@ -649,6 +652,7 @@ impl Default for State {
             trace: Vec::new(),
             record: false,
             transfer_syntax: None,
+            peer_stages: None,
             findings: BTreeSet::new(),
         }
     }
@@ -682,6 +686,109 @@ impl State {
     pub fn into_tally(self) -> Tally {
         self.tally
     }
+}
+
+/// What the checks that start the processes of peers, or spend much time on one image, made of
+/// one file: the comparison of the decoded frames, the encoded frames, and the images transcoded to
+/// the compressed transfer syntaxes. Kept small, the frames they work on are dropped, so that the
+/// findings of all the files can wait for the serial run over them (`precompute_peer_stages`).
+#[derive(Default)]
+struct PeerStages {
+    /// `decoded frames`, for a file that has a comparison.
+    decoded: Option<pixel_parity::Findings>,
+    /// `encoded frames`.
+    encoded: Option<encoded::Findings>,
+    /// `transcoded images`.
+    images: Option<transcode_image::Findings>,
+    /// Why they stopped, if one panicked: that is the file's problem, not the run's.
+    panicked: Option<String>,
+}
+
+/// Does the stages of [`PeerStages`] that `checks` selects on the file of `outcome`, which is at
+/// `path`, and whose entry is `entry`. Each stage is what it was in `check_entry`, with the same
+/// input and peers: the names of the files the peers work on are those of the entry's hash, so that
+/// files that are done at once do not meet.
+fn peer_stages(
+    entry: &Entry,
+    path: &Path,
+    outcome: &Outcome<'_>,
+    options: &TestOptions,
+    checks: &Checks,
+) -> PeerStages {
+    let mut stages = PeerStages::default();
+    let Outcome::Parsed(file) = outcome else {
+        return stages;
+    };
+    if checks.has("decoded")
+        && let Some(Interop {
+            peers: Ok(peers),
+            tolerances,
+            expected,
+            ..
+        }) = &options.interop
+    {
+        stages.decoded = pixel_parity::run(
+            entry,
+            file,
+            path,
+            peers,
+            (tolerances, expected.get(&entry.id)),
+        );
+    }
+    if checks.has("encoded") {
+        let interop = options.interop.as_ref();
+        stages.encoded = Some(encoded::run(
+            entry,
+            file,
+            interop.map(|interop| &interop.encoded_peers),
+        ));
+    }
+    if checks.has("transcode-images") {
+        let peers = options.interop.as_ref().map(|interop| {
+            let stem = &entry.sha256[..entry.sha256.len().min(16)];
+            (&interop.transcode_peers, stem)
+        });
+        stages.images = Some(transcode_image::run(file, peers));
+    }
+    stages
+}
+
+/// The [`PeerStages`] of each of `entries`, in the order of `entries`, with several files at
+/// once (`interop::workers`), which is where a run spends most of its time: the peers are started
+/// and waited for, and the library encodes and transcodes each image, for every file but one after
+/// the other. Each worker reads the file, does the stages, and keeps the findings only, so that no more
+/// than one image per worker is in memory. A file that is not in the cache, or is corrupt, has no
+/// stages here: the run that follows reports it. The processes of the peers at once are bounded
+/// by `interop::peer_process`.
+fn precompute_peer_stages(
+    entries: &[&Entry],
+    dir: &Path,
+    options: &TestOptions,
+    checks: &Checks,
+) -> Vec<Option<PeerStages>> {
+    if !["decoded", "encoded", "transcode-images"]
+        .into_iter()
+        .any(|check| checks.has(check))
+    {
+        return entries.iter().map(|_| None).collect();
+    }
+    interop::parallel_catching(entries, |entry| {
+        let path = fetch::cached(dir, &entry.sha256);
+        let bytes = std::fs::read(&path)
+            .ok()
+            .filter(|bytes| fetch::sha256_hex(bytes) == entry.sha256)?;
+        let outcome = check::read(&bytes, entry.read);
+        Some(peer_stages(entry, &path, &outcome, options, checks))
+    })
+    .into_iter()
+    .map(|result| match result {
+        Ok(stages) => stages,
+        Err(why) => Some(PeerStages {
+            panicked: Some(why),
+            ..PeerStages::default()
+        }),
+    })
+    .collect()
 }
 
 /// Runs the checks `checks` selects on one file, `bytes`, whose entry says what it must do and
@@ -799,22 +906,14 @@ pub fn check_entry(
             Some(findings.describe())
         });
     }
-    if let Outcome::Parsed(file) = &outcome
-        && checks.has("decoded")
-        && let Some(Interop {
-            peers: Ok(peers),
-            tolerances,
-            expected,
-            ..
-        }) = &options.interop
-        && let Some(findings) = pixel_parity::run(
-            entry,
-            file,
-            path,
-            peers,
-            (tolerances, expected.get(&entry.id)),
-        )
-    {
+    let stages = state
+        .peer_stages
+        .take()
+        .unwrap_or_else(|| peer_stages(entry, path, &outcome, options, checks));
+    if let Some(why) = &stages.panicked {
+        problems.push(format!("the comparison with the peers panicked: {why}"));
+    }
+    if let Some(findings) = stages.decoded {
         state.decoded_frames.count(&findings);
         if options.report {
             lines.push(format!("DECODED\t{}\t{}", entry.id, findings.describe()));
@@ -825,11 +924,7 @@ pub fn check_entry(
             Some(findings.describe())
         });
     }
-    if let Outcome::Parsed(file) = &outcome
-        && checks.has("encoded")
-    {
-        let interop = options.interop.as_ref();
-        let findings = encoded::run(entry, file, interop.map(|interop| &interop.encoded_peers));
+    if let Some(findings) = stages.encoded {
         state.encoded.count(&findings);
         if options.report {
             lines.push(format!("ENCODED\t{}\t{}", entry.id, findings.describe()));
@@ -840,14 +935,7 @@ pub fn check_entry(
             Some(findings.describe())
         });
     }
-    if let Outcome::Parsed(file) = &outcome
-        && checks.has("transcode-images")
-    {
-        let peers = options.interop.as_ref().map(|interop| {
-            let stem = &entry.sha256[..entry.sha256.len().min(16)];
-            (&interop.transcode_peers, stem)
-        });
-        let findings = transcode_image::run(file, peers);
+    if let Some(findings) = stages.images {
         state.transcoded_images.count(&findings);
         if options.report {
             lines.push(format!("IMAGES\t{}\t{}", entry.id, findings.describe()));
@@ -1092,7 +1180,9 @@ fn test(
             println!("frames without a table: the peers are skipped, as {missing}");
         }
     }
+    let mut ahead = precompute_peer_stages(&entries, dir, options, checks).into_iter();
     for entry in &entries {
+        state.peer_stages = ahead.next().flatten();
         let path = fetch::cached(dir, &entry.sha256);
         let bytes = match std::fs::read(&path) {
             Ok(bytes) if fetch::sha256_hex(&bytes) == entry.sha256 => bytes,
@@ -1748,6 +1838,20 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    /// The peers' files are named by the first 16 hex digits of the entry's hash, which the files
+    /// that are checked at once (`precompute_peer_stages`) must not share.
+    #[test]
+    fn entries_have_the_names_the_peers_work_under_alone() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../manifest.toml");
+        let manifest = crate::manifest::Manifest::load(&path).expect("the manifest loads");
+        let mut stems = std::collections::BTreeSet::new();
+        for entry in &manifest.files {
+            let stem = &entry.sha256[..entry.sha256.len().min(16)];
+            assert!(stems.insert(stem), "{} shares its name: {stem}", entry.id);
+        }
+        assert!(!stems.is_empty());
     }
 
     #[test]

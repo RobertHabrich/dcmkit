@@ -997,12 +997,12 @@ fn split(names: &[String], parts: usize) -> Vec<Vec<String>> {
 }
 
 /// How many readers run at once.
-fn workers() -> usize {
+pub(crate) fn workers() -> usize {
     std::thread::available_parallelism().map_or(4, usize::from)
 }
 
 /// `f` over `items`, on [`workers`] threads; the results in the order of `items`.
-fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<(usize, R)>> = Mutex::new(Vec::with_capacity(items.len()));
     std::thread::scope(|scope| {
@@ -1027,6 +1027,27 @@ fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R>
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     results.sort_by_key(|(at, _)| *at);
     results.into_iter().map(|(_, result)| result).collect()
+}
+
+/// [`parallel`], where a panic of `f` on an item is that item's result, `Err` with the panic's
+/// message, and not the end of the run: the other items are done as they would be.
+pub(crate) fn parallel_catching<T: Sync, R: Send>(
+    items: &[T],
+    f: impl Fn(&T) -> R + Sync,
+) -> Vec<Result<R, String>> {
+    parallel(items, |item| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(item)))
+            .map_err(|payload| panic_message(payload.as_ref()))
+    })
+}
+
+/// What a panic said, as far as it is text.
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|message| (*message).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "it panicked".to_owned())
 }
 
 /// How many processes of the peers (DCMTK's programs, Python) run at once, whatever the number of
@@ -1118,7 +1139,8 @@ mod tests {
         BIG_ENDIAN_UN, Judged, Kept, Origin, Outputs, PRIVATE_VR_AFTER_IMPLICIT, Sink, Slots,
         Verdict, absolute_program, beside_dcmdump, big_endian_un, chunks, clean_batch,
         dcmdump_verdict, dcmftest_verdicts, exemption, is_list_name, is_output_name, named_tag,
-        normalized, output_name, parallel, pydicom_verdicts, split, stale, transfer_syntax_uid,
+        normalized, output_name, parallel, parallel_catching, pydicom_verdicts, split, stale,
+        transfer_syntax_uid,
     };
     use dcmkit::core::{Tag, Vr};
     use dcmkit::dictionary::tags;
@@ -1342,6 +1364,23 @@ mod tests {
             items.iter().map(|i| i * 2).collect::<Vec<_>>()
         );
         assert!(parallel(&[] as &[usize], |i| *i).is_empty());
+    }
+
+    #[test]
+    fn a_panic_is_the_result_of_its_item_alone() {
+        let items: Vec<usize> = (0..40).collect();
+        let results = parallel_catching(&items, |i| {
+            assert!(i % 7 != 3, "item {i} is bad");
+            i * 2
+        });
+        assert_eq!(results.len(), items.len());
+        for (item, result) in items.iter().zip(&results) {
+            if item % 7 == 3 {
+                assert_eq!(result, &Err(format!("item {item} is bad")));
+            } else {
+                assert_eq!(result, &Ok(item * 2));
+            }
+        }
     }
 
     #[test]
