@@ -47,7 +47,9 @@ top-level Pixel Data that is not encapsulated (`ImageFrameError::NotEncapsulated
 `ImageFrames::of_item` is for the image in an item, such as an icon, which may be native there. It
 gives the frames of the Pixel Data, native or compressed, in one form: `ImageFrame::data` is
 the bytes of the frame as `PixelDescription::frame_len` says, in little-endian order, whatever
-the codestream was. A native frame borrows its bytes from the data set:
+the codestream was. `FileMeta::transfer_syntax()` is `None` for a transfer syntax the library
+does not know, so `transfer_syntax_uid()` is the one to use for a decoder of your own. A native
+frame borrows its bytes from the data set:
 
 ```rust
 use dcmkit::codecs::{CodecRegistry, ImageFrames, PlanarConfiguration};
