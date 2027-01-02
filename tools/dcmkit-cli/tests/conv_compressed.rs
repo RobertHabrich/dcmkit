@@ -314,6 +314,41 @@ fn a_lossy_target_needs_allow_lossy_and_nothing_is_written_without_it() {
 }
 
 #[test]
+fn a_loss_that_is_not_allowed_is_told_before_anything_else_that_is_wrong() {
+    // Covers: REQ-TOOL-0003
+    let mut without = image(8, 1);
+    without.remove(tags::PIXEL_DATA);
+    let mut damaged = image(8, 1);
+    damaged.insert(DataElement::encapsulated_pixel_data(
+        EncapsulatedPixelData::new(Vec::new(), [vec![1, 0, 0, 0]]),
+    ));
+    // Each of these fails with --allow-lossy too, for a reason and with a status of its own.
+    for (name, set, syntax, status) in [
+        ("without", without, explicit(), 2),
+        ("too-wide", image(16, 1), explicit(), 2),
+        ("damaged", damaged, syntax(uids::RLE_LOSSLESS), 1),
+    ] {
+        let input = fixture(&format!("first-{name}"), set, syntax);
+        let out = scratch(&format!("first-out-{name}"));
+        let output = conv(&["--ts", "JPEGBaseline8Bit"], &input, &out);
+        assert_eq!(output.status.code(), Some(2), "{name}: {output:?}");
+        let expected = format!(
+            "dcmkit conv: cannot convert {}: JPEGBaseline8Bit ({}) is a lossy \
+             transfer syntax: the image would not be the same, and would be a new instance (PS3.3 \
+             §C.7.6.1.1.5); --allow-lossy converts to it anyway\n",
+            input.display(),
+            uids::JPEG_BASELINE8_BIT
+        );
+        assert_eq!(stderr(&output), expected, "{name}");
+
+        let output = conv(&["--ts", "JPEGBaseline8Bit", "--allow-lossy"], &input, &out);
+        assert_eq!(output.status.code(), Some(status), "{name}: {output:?}");
+        assert!(!stderr(&output).contains("lossy"), "{name}: {output:?}");
+        assert!(!out.exists(), "{name}: nothing written");
+    }
+}
+
+#[test]
 fn a_lossy_result_is_a_new_instance_that_says_so() {
     // Covers: REQ-TOOL-0003
     let set = image(8, 1);
