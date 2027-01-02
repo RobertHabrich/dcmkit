@@ -285,11 +285,7 @@ impl Instance {
             }
         }
         // Every transfer syntax the library knows has a well-formed UID.
-        let uid = Uid::new(transfer_syntax.uid()).map_err(|source| InstanceError::InvalidUid {
-            tag: tags::TRANSFER_SYNTAX_UID,
-            value: transfer_syntax.uid().to_owned(),
-            source,
-        })?;
+        let uid = Uid::from(transfer_syntax);
         Self::from_encoded(sop_class, sop_instance, uid, encoded)
     }
 

@@ -556,7 +556,7 @@ fn target(
         }
         _ => return None,
     };
-    let transfer_syntax = Uid::new(to.uid()).ok()?;
+    let transfer_syntax = Uid::from(to);
     Some(Target {
         context_id: context_in(transfer_syntax)?,
         transfer_syntax,

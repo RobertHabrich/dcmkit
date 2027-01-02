@@ -781,8 +781,7 @@ mod tests {
     #[test]
     fn a_transfer_syntax_the_library_cannot_read_is_not_served() {
         let private = crate::core::Uid::new("1.2.826.0.1.3680043.9.9999.542.99").expect("a UID");
-        let explicit =
-            crate::core::Uid::new(TransferSyntax::ExplicitVrLittleEndian.uid()).expect("a UID");
+        let explicit = crate::core::Uid::from(TransferSyntax::ExplicitVrLittleEndian);
         let find = Find::new(Records::default()).with_transfer_syntaxes([private, explicit]);
         assert_eq!(find.transfer_syntaxes(), [explicit]);
         for sop_class in find.sop_classes() {
