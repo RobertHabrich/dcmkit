@@ -31,9 +31,9 @@
 //! Near-Lossless, JPEG 2000, JPEG XL and Deflated Image Frame Compression are read besides them. Where input and
 //! target are the same compressed transfer syntax, the frames stay byte for byte, whatever `--jpeg-quality` says (a note on stderr tells so for JPEG Baseline).
 //!
-//! - **A lossy target needs `--allow-lossy`.** The library says before anything is encoded whether
-//!   the conversion adds a loss (`Transcoder::adds_loss`: to JPEG Baseline). Converting to it from
-//!   another transfer syntax then is exit status 2 and writes nothing unless `--allow-lossy` is given, also
+//! - **A lossy target needs `--allow-lossy`**, which is `Transcoder::with_lossy`. Without it the library
+//!   refuses a conversion that adds a loss (`Transcoder::adds_loss`: to JPEG Baseline) before anything
+//!   is decoded. Converting to it from another transfer syntax then is exit status 2 and writes nothing, also
 //!   from a lossy source such as JPEG Extended: that is a second loss. A lossy source converted to
 //!   a lossless target is decoded exactly: no loss is added, the SOP Instance UID stays, and Lossy
 //!   Image Compression stays 01.
@@ -497,10 +497,12 @@ fn convert_dicom_input(args: &Args) -> Result<Vec<u8>, Failure> {
 }
 
 /// The status of a conversion that failed with `error`: 2 where the request cannot be met, since the
-/// target has no encoder or cannot hold the image, 1 for a file or a run that fails.
+/// target has no encoder, cannot hold the image or takes a loss that is not allowed, 1 for a file or a
+/// run that fails.
 const fn status_of(error: &ImageTranscodeError) -> u8 {
     match error {
         ImageTranscodeError::NoEncoder { .. }
+        | ImageTranscodeError::LossyNotAllowed { .. }
         | ImageTranscodeError::NoPixelData
         | ImageTranscodeError::FloatingPoint { .. }
         | ImageTranscodeError::Encode { .. }
@@ -522,34 +524,38 @@ pub(crate) fn codecs_for(quality: Option<u8>) -> Result<CodecRegistry, String> {
     Ok(codecs.with_encoder(uids::JPEG_BASELINE8_BIT, encoder))
 }
 
-/// Refuses a target that converting to cannot be done as asked, before anything is encoded: a
-/// compressed target other than the source's without an encoder, or a lossy one without
-/// `--allow-lossy`. The frames of the source's own transfer syntax stay as they are.
-fn check_target(
+/// Refuses a compressed target other than the source's without an encoder, before anything else of the
+/// conversion is looked at. The frames of the source's own transfer syntax stay as they are.
+fn check_encoder(
     args: &Args,
     engine: &Transcoder,
     from: Option<TransferSyntax>,
     to: TransferSyntax,
 ) -> Result<(), Failure> {
+    if engine.adds_loss(from, to).is_some() {
+        return Ok(());
+    }
     let input = args.input.to_string_lossy();
     let name = syntax_name(to.uid());
-    match engine.adds_loss(from, to) {
-        None => Err((
-            2,
-            format!(
-                "dcmkit conv: cannot convert {input}: cannot write {name}: dcmkit conv has no \
-                 encoder for it"
-            ),
-        )),
-        Some(true) if !args.allow_lossy => Err((
-            2,
-            format!(
-                "dcmkit conv: cannot convert {input}: {name} is a lossy transfer syntax: the \
-                 image would not be the same, and would be a new instance (PS3.3 §C.7.6.1.1.5); \
-                 --allow-lossy converts to it anyway"
-            ),
-        )),
-        Some(_) => Ok(()),
+    Err((
+        2,
+        format!(
+            "dcmkit conv: cannot convert {input}: cannot write {name}: dcmkit conv has no encoder \
+             for it"
+        ),
+    ))
+}
+
+/// Why a conversion failed with `error`, as a message: the library's words, but for a loss that is not
+/// allowed, where it names the option that allows it.
+fn reason(error: &ImageTranscodeError) -> String {
+    match error {
+        ImageTranscodeError::LossyNotAllowed { uid } => format!(
+            "{} is a lossy transfer syntax: the image would not be the same, and would be a new \
+             instance (PS3.3 §C.7.6.1.1.5); --allow-lossy converts to it anyway",
+            syntax_name(uid)
+        ),
+        error => error.to_string(),
     }
 }
 
@@ -593,7 +599,7 @@ fn convert_dicom<R: Read + Seek>(args: &Args, source: &mut R) -> Result<Vec<u8>,
         .with_write_options(options)
         .with_lossy(args.allow_lossy)
         .with_lossy_uid(args.lossy_uid);
-    check_target(args, &engine, from, to)?;
+    check_encoder(args, &engine, from, to)?;
     if args.jpeg_quality.is_some() && from == Some(to) && to.uid() == uids::JPEG_BASELINE8_BIT {
         eprintln!(
             "dcmkit conv: note: --jpeg-quality has no effect: the frames are in {} already and \
@@ -605,7 +611,7 @@ fn convert_dicom<R: Read + Seek>(args: &Args, source: &mut R) -> Result<Vec<u8>,
     let transcoded = engine.transcode_from(&file, to, source).map_err(|err| {
         (
             status_of(&err),
-            format!("dcmkit conv: cannot convert {input}: {err}"),
+            format!("dcmkit conv: cannot convert {input}: {}", reason(&err)),
         )
     })?;
 
