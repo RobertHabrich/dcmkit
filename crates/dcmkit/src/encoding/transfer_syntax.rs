@@ -125,9 +125,216 @@ pub enum TransferSyntax {
     /// the fragments hold, e.g. [`uids::JPEG_BASELINE8_BIT`] or [`uids::RLE_LOSSLESS`].
     Encapsulated {
         /// The transfer syntax UID, one of [`ENCAPSULATED`] (a `'static` value from the
-        /// registry).
+        /// registry); it is always a valid UID (PS3.5 §9.1).
         uid: &'static str,
     },
+}
+
+/// The encapsulated transfer syntaxes (PS3.5 Annex A.4) by their registry keywords, the names of
+/// [`uids`]; each is the value [`TransferSyntax::from_uid`] gives for that UID, and these are the
+/// ones [`ENCAPSULATED`] lists (a test checks it).
+impl TransferSyntax {
+    /// `1.2.840.10008.1.2.4.50` JPEG Baseline (Process 1): Default Transfer Syntax for Lossy JPEG 8 Bit Image Compression (PS3.6 Table A-1).
+    pub const JPEG_BASELINE8_BIT: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG_BASELINE8_BIT,
+    };
+    /// `1.2.840.10008.1.2.4.51` JPEG Extended (Process 2 & 4): Default Transfer Syntax for Lossy JPEG 12 Bit Image Compression (Process 4 only) (PS3.6 Table A-1).
+    pub const JPEG_EXTENDED12_BIT: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG_EXTENDED12_BIT,
+    };
+    /// `1.2.840.10008.1.2.4.52` JPEG Extended (Process 3 & 5) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_EXTENDED35: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG_EXTENDED35,
+    };
+    /// `1.2.840.10008.1.2.4.53` JPEG Spectral Selection, Non-Hierarchical (Process 6 & 8) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_SPECTRAL_SELECTION_NON_HIERARCHICAL68: TransferSyntax =
+        TransferSyntax::Encapsulated {
+            uid: uids::JPEG_SPECTRAL_SELECTION_NON_HIERARCHICAL68,
+        };
+    /// `1.2.840.10008.1.2.4.54` JPEG Spectral Selection, Non-Hierarchical (Process 7 & 9) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_SPECTRAL_SELECTION_NON_HIERARCHICAL79: TransferSyntax =
+        TransferSyntax::Encapsulated {
+            uid: uids::JPEG_SPECTRAL_SELECTION_NON_HIERARCHICAL79,
+        };
+    /// `1.2.840.10008.1.2.4.55` JPEG Full Progression, Non-Hierarchical (Process 10 & 12) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_FULL_PROGRESSION_NON_HIERARCHICAL1012: TransferSyntax =
+        TransferSyntax::Encapsulated {
+            uid: uids::JPEG_FULL_PROGRESSION_NON_HIERARCHICAL1012,
+        };
+    /// `1.2.840.10008.1.2.4.56` JPEG Full Progression, Non-Hierarchical (Process 11 & 13) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_FULL_PROGRESSION_NON_HIERARCHICAL1113: TransferSyntax =
+        TransferSyntax::Encapsulated {
+            uid: uids::JPEG_FULL_PROGRESSION_NON_HIERARCHICAL1113,
+        };
+    /// `1.2.840.10008.1.2.4.57` JPEG Lossless, Non-Hierarchical (Process 14) (PS3.6 Table A-1).
+    pub const JPEG_LOSSLESS: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG_LOSSLESS,
+    };
+    /// `1.2.840.10008.1.2.4.58` JPEG Lossless, Non-Hierarchical (Process 15) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_LOSSLESS_NON_HIERARCHICAL15: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG_LOSSLESS_NON_HIERARCHICAL15,
+    };
+    /// `1.2.840.10008.1.2.4.59` JPEG Extended, Hierarchical (Process 16 & 18) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_EXTENDED_HIERARCHICAL1618: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG_EXTENDED_HIERARCHICAL1618,
+    };
+    /// `1.2.840.10008.1.2.4.60` JPEG Extended, Hierarchical (Process 17 & 19) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_EXTENDED_HIERARCHICAL1719: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG_EXTENDED_HIERARCHICAL1719,
+    };
+    /// `1.2.840.10008.1.2.4.61` JPEG Spectral Selection, Hierarchical (Process 20 & 22) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_SPECTRAL_SELECTION_HIERARCHICAL2022: TransferSyntax =
+        TransferSyntax::Encapsulated {
+            uid: uids::JPEG_SPECTRAL_SELECTION_HIERARCHICAL2022,
+        };
+    /// `1.2.840.10008.1.2.4.62` JPEG Spectral Selection, Hierarchical (Process 21 & 23) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_SPECTRAL_SELECTION_HIERARCHICAL2123: TransferSyntax =
+        TransferSyntax::Encapsulated {
+            uid: uids::JPEG_SPECTRAL_SELECTION_HIERARCHICAL2123,
+        };
+    /// `1.2.840.10008.1.2.4.63` JPEG Full Progression, Hierarchical (Process 24 & 26) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_FULL_PROGRESSION_HIERARCHICAL2426: TransferSyntax =
+        TransferSyntax::Encapsulated {
+            uid: uids::JPEG_FULL_PROGRESSION_HIERARCHICAL2426,
+        };
+    /// `1.2.840.10008.1.2.4.64` JPEG Full Progression, Hierarchical (Process 25 & 27) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_FULL_PROGRESSION_HIERARCHICAL2527: TransferSyntax =
+        TransferSyntax::Encapsulated {
+            uid: uids::JPEG_FULL_PROGRESSION_HIERARCHICAL2527,
+        };
+    /// `1.2.840.10008.1.2.4.65` JPEG Lossless, Hierarchical (Process 28) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_LOSSLESS_HIERARCHICAL28: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG_LOSSLESS_HIERARCHICAL28,
+    };
+    /// `1.2.840.10008.1.2.4.66` JPEG Lossless, Hierarchical (Process 29) (Retired) (PS3.6 Table A-1).
+    pub const JPEG_LOSSLESS_HIERARCHICAL29: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG_LOSSLESS_HIERARCHICAL29,
+    };
+    /// `1.2.840.10008.1.2.4.70` JPEG Lossless, Non-Hierarchical, First-Order Prediction (Process 14 [Selection Value 1]): Default Transfer Syntax for Lossless JPEG Image Compression (PS3.6 Table A-1).
+    pub const JPEG_LOSSLESS_SV1: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG_LOSSLESS_SV1,
+    };
+    /// `1.2.840.10008.1.2.4.80` JPEG-LS Lossless Image Compression (PS3.6 Table A-1).
+    pub const JPEGLS_LOSSLESS: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEGLS_LOSSLESS,
+    };
+    /// `1.2.840.10008.1.2.4.81` JPEG-LS Lossy (Near-Lossless) Image Compression (PS3.6 Table A-1).
+    pub const JPEGLS_NEAR_LOSSLESS: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEGLS_NEAR_LOSSLESS,
+    };
+    /// `1.2.840.10008.1.2.4.90` JPEG 2000 Image Compression (Lossless Only) (PS3.6 Table A-1).
+    pub const JPEG2000_LOSSLESS: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG2000_LOSSLESS,
+    };
+    /// `1.2.840.10008.1.2.4.91` JPEG 2000 Image Compression (PS3.6 Table A-1).
+    pub const JPEG2000: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG2000,
+    };
+    /// `1.2.840.10008.1.2.4.92` JPEG 2000 Part 2 Multi-component Image Compression (Lossless Only) (PS3.6 Table A-1).
+    pub const JPEG2000MC_LOSSLESS: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG2000MC_LOSSLESS,
+    };
+    /// `1.2.840.10008.1.2.4.93` JPEG 2000 Part 2 Multi-component Image Compression (PS3.6 Table A-1).
+    pub const JPEG2000MC: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEG2000MC,
+    };
+    /// `1.2.840.10008.1.2.4.100` MPEG2 Main Profile / Main Level (PS3.6 Table A-1).
+    pub const MPEG2MPML: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG2MPML,
+    };
+    /// `1.2.840.10008.1.2.4.100.1` Fragmentable MPEG2 Main Profile / Main Level (PS3.6 Table A-1).
+    pub const MPEG2MPMLF: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG2MPMLF,
+    };
+    /// `1.2.840.10008.1.2.4.101` MPEG2 Main Profile / High Level (PS3.6 Table A-1).
+    pub const MPEG2MPHL: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG2MPHL,
+    };
+    /// `1.2.840.10008.1.2.4.101.1` Fragmentable MPEG2 Main Profile / High Level (PS3.6 Table A-1).
+    pub const MPEG2MPHLF: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG2MPHLF,
+    };
+    /// `1.2.840.10008.1.2.4.102` MPEG-4 AVC/H.264 High Profile / Level 4.1 (PS3.6 Table A-1).
+    pub const MPEG4HP41: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG4HP41,
+    };
+    /// `1.2.840.10008.1.2.4.102.1` Fragmentable MPEG-4 AVC/H.264 High Profile / Level 4.1 (PS3.6 Table A-1).
+    pub const MPEG4HP41F: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG4HP41F,
+    };
+    /// `1.2.840.10008.1.2.4.103` MPEG-4 AVC/H.264 BD-compatible High Profile / Level 4.1 (PS3.6 Table A-1).
+    pub const MPEG4HP41BD: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG4HP41BD,
+    };
+    /// `1.2.840.10008.1.2.4.103.1` Fragmentable MPEG-4 AVC/H.264 BD-compatible High Profile / Level 4.1 (PS3.6 Table A-1).
+    pub const MPEG4HP41BDF: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG4HP41BDF,
+    };
+    /// `1.2.840.10008.1.2.4.104` MPEG-4 AVC/H.264 High Profile / Level 4.2 For 2D Video (PS3.6 Table A-1).
+    pub const MPEG4HP422D: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG4HP422D,
+    };
+    /// `1.2.840.10008.1.2.4.104.1` Fragmentable MPEG-4 AVC/H.264 High Profile / Level 4.2 For 2D Video (PS3.6 Table A-1).
+    pub const MPEG4HP422DF: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG4HP422DF,
+    };
+    /// `1.2.840.10008.1.2.4.105` MPEG-4 AVC/H.264 High Profile / Level 4.2 For 3D Video (PS3.6 Table A-1).
+    pub const MPEG4HP423D: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG4HP423D,
+    };
+    /// `1.2.840.10008.1.2.4.105.1` Fragmentable MPEG-4 AVC/H.264 High Profile / Level 4.2 For 3D Video (PS3.6 Table A-1).
+    pub const MPEG4HP423DF: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG4HP423DF,
+    };
+    /// `1.2.840.10008.1.2.4.106` MPEG-4 AVC/H.264 Stereo High Profile / Level 4.2 (PS3.6 Table A-1).
+    pub const MPEG4HP42STEREO: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG4HP42STEREO,
+    };
+    /// `1.2.840.10008.1.2.4.106.1` Fragmentable MPEG-4 AVC/H.264 Stereo High Profile / Level 4.2 (PS3.6 Table A-1).
+    pub const MPEG4HP42STEREOF: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::MPEG4HP42STEREOF,
+    };
+    /// `1.2.840.10008.1.2.4.107` HEVC/H.265 Main Profile / Level 5.1 (PS3.6 Table A-1).
+    pub const HEVCMP51: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::HEVCMP51,
+    };
+    /// `1.2.840.10008.1.2.4.108` HEVC/H.265 Main 10 Profile / Level 5.1 (PS3.6 Table A-1).
+    pub const HEVCM10P51: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::HEVCM10P51,
+    };
+    /// `1.2.840.10008.1.2.4.110` JPEG XL Lossless (PS3.6 Table A-1).
+    pub const JPEGXL_LOSSLESS: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEGXL_LOSSLESS,
+    };
+    /// `1.2.840.10008.1.2.4.111` JPEG XL JPEG Recompression (PS3.6 Table A-1).
+    pub const JPEGXLJPEG_RECOMPRESSION: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::JPEGXLJPEG_RECOMPRESSION,
+    };
+    /// `1.2.840.10008.1.2.4.112` JPEG XL (PS3.6 Table A-1).
+    pub const JPEGXL: TransferSyntax = TransferSyntax::Encapsulated { uid: uids::JPEGXL };
+    /// `1.2.840.10008.1.2.4.201` High-Throughput JPEG 2000 Image Compression (Lossless Only) (PS3.6 Table A-1).
+    pub const HTJ2K_LOSSLESS: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::HTJ2K_LOSSLESS,
+    };
+    /// `1.2.840.10008.1.2.4.202` High-Throughput JPEG 2000 with RPCL Options Image Compression (Lossless Only) (PS3.6 Table A-1).
+    pub const HTJ2K_LOSSLESS_RPCL: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::HTJ2K_LOSSLESS_RPCL,
+    };
+    /// `1.2.840.10008.1.2.4.203` High-Throughput JPEG 2000 Image Compression (PS3.6 Table A-1).
+    pub const HTJ2K: TransferSyntax = TransferSyntax::Encapsulated { uid: uids::HTJ2K };
+    /// `1.2.840.10008.1.2.5` RLE Lossless (PS3.6 Table A-1).
+    pub const RLE_LOSSLESS: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::RLE_LOSSLESS,
+    };
+    /// `1.2.840.10008.1.2.1.98` Encapsulated Uncompressed Explicit VR Little Endian (PS3.6 Table A-1).
+    pub const ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN: TransferSyntax =
+        TransferSyntax::Encapsulated {
+            uid: uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
+        };
+    /// `1.2.840.10008.1.2.8.1` Deflated Image Frame Compression (PS3.6 Table A-1).
+    pub const DEFLATED_IMAGE_FRAME_COMPRESSION: TransferSyntax = TransferSyntax::Encapsulated {
+        uid: uids::DEFLATED_IMAGE_FRAME_COMPRESSION,
+    };
 }
 
 impl TransferSyntax {
@@ -406,6 +613,69 @@ mod tests {
             "retired Papyrus 3 private format",
         ),
     ];
+
+    /// Every constant of `TransferSyntax`, for the test below.
+    const CONSTANTS: &[TransferSyntax] = &[
+        TransferSyntax::JPEG_BASELINE8_BIT,
+        TransferSyntax::JPEG_EXTENDED12_BIT,
+        TransferSyntax::JPEG_EXTENDED35,
+        TransferSyntax::JPEG_SPECTRAL_SELECTION_NON_HIERARCHICAL68,
+        TransferSyntax::JPEG_SPECTRAL_SELECTION_NON_HIERARCHICAL79,
+        TransferSyntax::JPEG_FULL_PROGRESSION_NON_HIERARCHICAL1012,
+        TransferSyntax::JPEG_FULL_PROGRESSION_NON_HIERARCHICAL1113,
+        TransferSyntax::JPEG_LOSSLESS,
+        TransferSyntax::JPEG_LOSSLESS_NON_HIERARCHICAL15,
+        TransferSyntax::JPEG_EXTENDED_HIERARCHICAL1618,
+        TransferSyntax::JPEG_EXTENDED_HIERARCHICAL1719,
+        TransferSyntax::JPEG_SPECTRAL_SELECTION_HIERARCHICAL2022,
+        TransferSyntax::JPEG_SPECTRAL_SELECTION_HIERARCHICAL2123,
+        TransferSyntax::JPEG_FULL_PROGRESSION_HIERARCHICAL2426,
+        TransferSyntax::JPEG_FULL_PROGRESSION_HIERARCHICAL2527,
+        TransferSyntax::JPEG_LOSSLESS_HIERARCHICAL28,
+        TransferSyntax::JPEG_LOSSLESS_HIERARCHICAL29,
+        TransferSyntax::JPEG_LOSSLESS_SV1,
+        TransferSyntax::JPEGLS_LOSSLESS,
+        TransferSyntax::JPEGLS_NEAR_LOSSLESS,
+        TransferSyntax::JPEG2000_LOSSLESS,
+        TransferSyntax::JPEG2000,
+        TransferSyntax::JPEG2000MC_LOSSLESS,
+        TransferSyntax::JPEG2000MC,
+        TransferSyntax::MPEG2MPML,
+        TransferSyntax::MPEG2MPMLF,
+        TransferSyntax::MPEG2MPHL,
+        TransferSyntax::MPEG2MPHLF,
+        TransferSyntax::MPEG4HP41,
+        TransferSyntax::MPEG4HP41F,
+        TransferSyntax::MPEG4HP41BD,
+        TransferSyntax::MPEG4HP41BDF,
+        TransferSyntax::MPEG4HP422D,
+        TransferSyntax::MPEG4HP422DF,
+        TransferSyntax::MPEG4HP423D,
+        TransferSyntax::MPEG4HP423DF,
+        TransferSyntax::MPEG4HP42STEREO,
+        TransferSyntax::MPEG4HP42STEREOF,
+        TransferSyntax::HEVCMP51,
+        TransferSyntax::HEVCM10P51,
+        TransferSyntax::JPEGXL_LOSSLESS,
+        TransferSyntax::JPEGXLJPEG_RECOMPRESSION,
+        TransferSyntax::JPEGXL,
+        TransferSyntax::HTJ2K_LOSSLESS,
+        TransferSyntax::HTJ2K_LOSSLESS_RPCL,
+        TransferSyntax::HTJ2K,
+        TransferSyntax::RLE_LOSSLESS,
+        TransferSyntax::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
+        TransferSyntax::DEFLATED_IMAGE_FRAME_COMPRESSION,
+    ];
+
+    #[test]
+    fn the_constants_are_the_encapsulated_transfer_syntaxes() {
+        // Covers: REQ-ENC-0003
+        assert_eq!(CONSTANTS.len(), ENCAPSULATED.len());
+        for (constant, uid) in CONSTANTS.iter().zip(ENCAPSULATED) {
+            assert_eq!(constant.uid(), *uid);
+            assert_eq!(TransferSyntax::from_uid(uid), Some(*constant));
+        }
+    }
 
     #[test]
     fn every_transfer_syntax_is_a_uid() {

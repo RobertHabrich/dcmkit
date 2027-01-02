@@ -55,6 +55,7 @@ Each release names the edition of the DICOM standard its tables are generated fr
   | `Transcoder::default().transcode(&file, jpeg_baseline)` | `Transcoder::default().with_lossy(true).transcode(&file, jpeg_baseline)` |
 
 ### Added
+- **encoding:** `TransferSyntax` has a constant for each encapsulated transfer syntax, named as the registry keyword in `dictionary::uids`: `TransferSyntax::JPEG_BASELINE8_BIT`, `TransferSyntax::RLE_LOSSLESS`, and so on, usable in `const` items (#1007).
 - **encoding:** `impl From<TransferSyntax> for Uid`, so the transfer syntaxes of a service (`with_transfer_syntaxes`) can be given as `TransferSyntax` values (#1007).
 - **codecs:** `ImageFrames::of`, `of_item`, `open` and `open_item`, and `CodecRegistry::with_decoder`, `with_encoder`, `with_codestream_start`, `is_lossy` and `encode`, take the transfer syntax as a UID in text or as a `TransferSyntax`, so `FileMeta::transfer_syntax()` goes in as it is; `TransferSyntax` implements `AsRef<str>` (its UID) (#961).
 - **docs:** `dcmkit` with the feature `jpeg-xl`, every codec, builds for `wasm32-unknown-unknown`;
