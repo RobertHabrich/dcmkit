@@ -784,6 +784,42 @@ async fn a_damaged_or_missing_source_is_not_sent_and_the_run_goes_on() {
     assert_eq!(capture.stored().len(), 1);
 }
 
+/// The option says whether a copy may lose something, not the transcoder it is given.
+// Covers: REQ-SVC-0008
+#[tokio::test]
+async fn what_the_transcoder_allows_does_not_count_as_allowing_loss() {
+    let allowing = Transcoder::default().with_lossy(true);
+    let by_default = Transcoding::new(allowing, [BASELINE, RLE]).unwrap();
+    let taken_back = by_default.clone().with_lossy(true).with_lossy(false);
+    let native = in_memory(&image(1, 8), EXPLICIT);
+    for transcoding in [by_default.clone(), taken_back] {
+        let scu = sending(transcoding);
+        let capture = accepting(&[BASELINE]);
+        let outcomes = sent(&scu, &capture, vec![native.clone()]).await;
+        assert!(
+            matches!(
+                refusal(&outcomes[0]),
+                TranscodeRefusal::LossyNotAllowed { accepted, .. }
+                    if accepted[..] == [syntax(BASELINE)]
+            ),
+            "{outcomes:?}"
+        );
+        assert!(capture.stored().is_empty());
+        // Preferred, and still passed over for the one without loss.
+        let outcomes = sent(&scu, &accepting(&[BASELINE, RLE]), vec![native.clone()]).await;
+        assert!(outcomes[0].is_stored(), "{outcomes:?}");
+        assert_eq!(outcomes[0].transfer_syntax, Some(syntax(RLE)));
+    }
+
+    // And the option allows it for a transcoder that does not.
+    for transcoding in [by_default, transcoding([BASELINE, RLE])] {
+        let scu = sending(transcoding.with_lossy(true));
+        let outcomes = sent(&scu, &accepting(&[BASELINE, RLE]), vec![native.clone()]).await;
+        assert!(outcomes[0].is_stored(), "{outcomes:?}");
+        assert_eq!(outcomes[0].transfer_syntax, Some(syntax(BASELINE)));
+    }
+}
+
 // Covers: REQ-SVC-0008
 #[tokio::test]
 async fn a_run_told_to_stops_at_a_refusal() {
