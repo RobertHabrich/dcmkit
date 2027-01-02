@@ -150,7 +150,7 @@ mod tests {
     ];
 
     fn uid_of(transfer_syntax: TransferSyntax) -> Uid {
-        Uid::new(transfer_syntax.uid()).expect("a UID")
+        Uid::from(transfer_syntax)
     }
 
     /// Text keys of real dictionary tags, each with its VR.

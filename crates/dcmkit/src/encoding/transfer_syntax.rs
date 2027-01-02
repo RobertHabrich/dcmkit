@@ -1,4 +1,4 @@
-use crate::core::{Tag, Vr};
+use crate::core::{Tag, Uid, Vr};
 use crate::dictionary::{tags, uids};
 
 use crate::encoding::byte_order::{ByteOrder, swap_word_size};
@@ -296,12 +296,47 @@ impl AsRef<str> for TransferSyntax {
     }
 }
 
+/// The transfer syntax UID as a [`Uid`], for what takes one, such as
+/// `with_transfer_syntaxes` of a Storage or Query/Retrieve SCP.
+///
+/// It cannot fail: every value is one of the named variants or an
+/// [`Encapsulated`](TransferSyntax::Encapsulated) whose UID [`from_uid`](TransferSyntax::from_uid)
+/// took from [`ENCAPSULATED`], a list of registry UIDs, each a valid UID (PS3.5 §9.1).
+///
+/// ```
+/// use dcmkit::core::Uid;
+/// use dcmkit::encoding::TransferSyntax;
+///
+/// let uid = Uid::from(TransferSyntax::ExplicitVrLittleEndian);
+/// assert_eq!(uid.as_str(), TransferSyntax::ExplicitVrLittleEndian.uid());
+///
+/// // The transfer syntaxes a service is given, as the `Uid`s it takes.
+/// let preferred: Vec<Uid> = [
+///     TransferSyntax::ExplicitVrLittleEndian,
+///     TransferSyntax::ImplicitVrLittleEndian,
+/// ]
+/// .into_iter()
+/// .map(Uid::from)
+/// .collect();
+/// assert_eq!(preferred.len(), 2);
+/// ```
+impl From<TransferSyntax> for Uid {
+    fn from(transfer_syntax: TransferSyntax) -> Self {
+        match Uid::new(transfer_syntax.uid()) {
+            Ok(uid) => uid,
+            // `Encapsulated { uid }` is built from `ENCAPSULATED` only (`from_uid`), and the
+            // test `every_transfer_syntax_is_a_uid` checks each UID of it.
+            Err(_) => unreachable!("a transfer syntax UID of the registry is a valid UID"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         ENCAPSULATED, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA, TransferSyntax,
     };
-    use crate::core::{Tag, Vr};
+    use crate::core::{Tag, Uid, Vr};
     use crate::dictionary::{tags, transfer_syntax, uids};
     use crate::encoding::byte_order::ByteOrder;
 
@@ -371,6 +406,18 @@ mod tests {
             "retired Papyrus 3 private format",
         ),
     ];
+
+    #[test]
+    fn every_transfer_syntax_is_a_uid() {
+        // Covers: REQ-ENC-0003
+        let mut known = all();
+        known.push(GE);
+        for syntax in known {
+            let uid = Uid::from(syntax);
+            assert_eq!(uid.as_str(), syntax.uid(), "{syntax:?}");
+            assert_eq!(TransferSyntax::from_uid(uid.as_str()), Some(syntax));
+        }
+    }
 
     #[test]
     fn explicit_vr_le_uid_round_trip() {

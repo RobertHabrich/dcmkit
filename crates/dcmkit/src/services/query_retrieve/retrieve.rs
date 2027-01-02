@@ -700,7 +700,7 @@ mod tests {
                 .expect("the list");
             assert_eq!(element.vr, vr, "{transfer_syntax:?}");
             let encoded = encode(&identifier, transfer_syntax).expect("encoded");
-            let uid = Uid::new(transfer_syntax.uid()).expect("a UID");
+            let uid = Uid::from(transfer_syntax);
             let decoded = decode(&encoded, uid, 1 << 20).expect("decoded");
             assert_eq!(failed_list(&decoded), expected, "{transfer_syntax:?}");
         }
