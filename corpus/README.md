@@ -762,6 +762,18 @@ that the output is conformant, beyond our own reader agreeing with our writer.
   virtual environment. `cargo xtask check` passes `--interop` when it finds DCMTK's `dcmftest` and
   pydicom; the decoded frames also need DCMTK's decoders beside `dcmdump` and GDCM, and are skipped,
   named, without them.
+- **How the peers run:** the three checks that start a peer for each file, the
+  [decoded frames](#decoded-frames), [what the library encodes](#decoding-what-the-library-encodes)
+  and the [transcoded images](#transcoded-images), are done for several files at once, before the
+  other checks go through the files one after the other: `main.rs` (`precompute_peer_stages`) gives
+  each of as many worker threads as the machine has cores a file at a time, which it reads, decodes,
+  encodes and transcodes, and whose peers it runs, keeping only the findings, so that the images
+  of no more files than workers are in memory. The findings, counts, report lines and failures are
+  the same, and in the order of the manifest, whatever order the workers finish in. The processes
+  of the peers at once are limited to the machine's cores too (`interop::peer_process`), however many
+  files and comparisons are under way. A panic of a check of a file is a problem of that file.
+  The names of the files the peers work on come from the SHA-256 of the entry, so files done at
+  once do not share one.
 - **CI** runs it in every run of the `corpus` job (`.github/workflows/ci.yml`).
 
 ### Decoded frames
