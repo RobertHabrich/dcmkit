@@ -23,8 +23,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
 use std::time::Instant;
 
 use dcmkit::core::Vr;
@@ -1029,6 +1029,64 @@ fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R>
     results.into_iter().map(|(_, result)| result).collect()
 }
 
+/// How many processes of the peers (DCMTK's programs, Python) run at once, whatever the number of
+/// files and comparisons under way: the parallelism of the machine, so that the peers of the files
+/// that are checked at once do not start more processes than it has cores.
+struct Slots {
+    running: Mutex<usize>,
+    freed: Condvar,
+    limit: usize,
+}
+
+impl Slots {
+    fn new(limit: usize) -> Self {
+        Self {
+            running: Mutex::new(0),
+            freed: Condvar::new(),
+            limit: limit.max(1),
+        }
+    }
+
+    /// Runs `start` once fewer than the limit are running; the slot is free again when it returns or
+    /// panics.
+    fn run<T>(&self, start: impl FnOnce() -> T) -> T {
+        struct Release<'a>(&'a Slots);
+        impl Drop for Release<'_> {
+            fn drop(&mut self) {
+                let mut running = self
+                    .0
+                    .running
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                *running -= 1;
+                self.0.freed.notify_one();
+            }
+        }
+        {
+            let mut running = self
+                .running
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            while *running >= self.limit {
+                running = self
+                    .freed
+                    .wait(running)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+            *running += 1;
+        }
+        let _release = Release(self);
+        start()
+    }
+}
+
+/// Runs `start`, which starts and waits for the process of a peer, when fewer than [`workers`]
+/// such processes are running: see [`Slots`].
+pub(crate) fn peer_process<T>(start: impl FnOnce() -> T) -> T {
+    static SLOTS: std::sync::LazyLock<Slots> = std::sync::LazyLock::new(|| Slots::new(workers()));
+    SLOTS.run(start)
+}
+
 fn output_name(hash: &str) -> String {
     format!("{hash}{EXTENSION}")
 }
@@ -1057,10 +1115,10 @@ fn is_list_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        BIG_ENDIAN_UN, Judged, Kept, Origin, Outputs, PRIVATE_VR_AFTER_IMPLICIT, Sink, Verdict,
-        absolute_program, beside_dcmdump, big_endian_un, chunks, clean_batch, dcmdump_verdict,
-        dcmftest_verdicts, exemption, is_list_name, is_output_name, named_tag, normalized,
-        output_name, parallel, pydicom_verdicts, split, stale, transfer_syntax_uid,
+        BIG_ENDIAN_UN, Judged, Kept, Origin, Outputs, PRIVATE_VR_AFTER_IMPLICIT, Sink, Slots,
+        Verdict, absolute_program, beside_dcmdump, big_endian_un, chunks, clean_batch,
+        dcmdump_verdict, dcmftest_verdicts, exemption, is_list_name, is_output_name, named_tag,
+        normalized, output_name, parallel, pydicom_verdicts, split, stale, transfer_syntax_uid,
     };
     use dcmkit::core::{Tag, Vr};
     use dcmkit::dictionary::tags;
@@ -1284,6 +1342,37 @@ mod tests {
             items.iter().map(|i| i * 2).collect::<Vec<_>>()
         );
         assert!(parallel(&[] as &[usize], |i| *i).is_empty());
+    }
+
+    #[test]
+    fn no_more_processes_run_than_the_limit() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let slots = Slots::new(3);
+        let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        std::thread::scope(|scope| {
+            for _ in 0..12 {
+                scope.spawn(|| {
+                    slots.run(|| {
+                        let running = now.fetch_add(1, Ordering::SeqCst) + 1;
+                        most.fetch_max(running, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        now.fetch_sub(1, Ordering::SeqCst);
+                    });
+                });
+            }
+        });
+        let most = most.into_inner();
+        assert!((1..=3).contains(&most), "{most} ran at once");
+    }
+
+    #[test]
+    fn a_process_that_panics_frees_its_slot() {
+        let slots = Slots::new(1);
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            slots.run(|| panic!("the peer panics"));
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(slots.run(|| 7), 7);
     }
 
     fn kept(whats: &[&str], big_endian_un: bool) -> Kept {

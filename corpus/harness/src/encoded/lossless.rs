@@ -599,12 +599,14 @@ fn via_dcmtk(
 ) -> Result<(), Failure> {
     let output = work.join(format!("{stem}-dcmtk.dcm"));
     let program = interop::beside_dcmdump(dcmdump, tool.program);
-    let ran = Command::new(&program)
-        .args(tool.args)
-        .arg(path)
-        .arg(&output)
-        .output()
-        .map_err(|error| format!("cannot run {program}: {error}"))?;
+    let ran = interop::peer_process(|| {
+        Command::new(&program)
+            .args(tool.args)
+            .arg(path)
+            .arg(&output)
+            .output()
+    })
+    .map_err(|error| format!("cannot run {program}: {error}"))?;
     if !ran.status.success() {
         return Err(Failure::Refused(why(&ran.stderr, &ran.status)));
     }
@@ -647,13 +649,15 @@ fn via_gdcm(
 ) -> Result<(), Failure> {
     let python = python.as_deref().ok_or("has no Python")?;
     let output = work.join(format!("{stem}-gdcm.raw"));
-    let ran = Command::new(python)
-        .arg("-I")
-        .arg(script)
-        .arg(path)
-        .arg(&output)
-        .output()
-        .map_err(|error| format!("cannot run {python}: {error}"))?;
+    let ran = interop::peer_process(|| {
+        Command::new(python)
+            .arg("-I")
+            .arg(script)
+            .arg(path)
+            .arg(&output)
+            .output()
+    })
+    .map_err(|error| format!("cannot run {python}: {error}"))?;
     if !ran.status.success() {
         return Err(Failure::Refused(why(&ran.stderr, &ran.status)));
     }

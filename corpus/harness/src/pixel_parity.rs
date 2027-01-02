@@ -918,11 +918,13 @@ pub fn dcmtk_output(
     }
     let output = dcmtk.work.join(format!("{stem}-dcmtk.dcm"));
     let program = interop::beside_dcmdump(&dcmtk.dcmdump, tool.program);
-    let ran = Command::new(&program)
-        .args(tool.args)
-        .arg(path)
-        .arg(&output)
-        .output();
+    let ran = interop::peer_process(|| {
+        Command::new(&program)
+            .args(tool.args)
+            .arg(path)
+            .arg(&output)
+            .output()
+    });
     let found = match ran {
         Err(error) => Err(Found::Layout(format!("cannot run {program}: {error}"))),
         Ok(ran) if !ran.status.success() => Err(Found::Refused(why(&ran.stderr, &ran.status))),
@@ -1001,12 +1003,14 @@ pub fn run_script(
         return Err(Found::Layout(format!("{}: {error}", work.display())));
     }
     let output = work.join(name);
-    let ran = Command::new(python)
-        .arg("-I")
-        .arg(script)
-        .arg(path)
-        .arg(&output)
-        .output();
+    let ran = interop::peer_process(|| {
+        Command::new(python)
+            .arg("-I")
+            .arg(script)
+            .arg(path)
+            .arg(&output)
+            .output()
+    });
     let found = match ran {
         Err(error) => Err(Found::Layout(format!("cannot run {python}: {error}"))),
         Ok(ran) if !ran.status.success() => Err(Found::Refused(why(&ran.stderr, &ran.status))),
