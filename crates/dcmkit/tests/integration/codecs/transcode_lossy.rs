@@ -11,8 +11,8 @@ use dcmkit::object::{DataElement, Dataset};
 use dcmkit::parser::{WriteOptions, read_file, transcode};
 
 use super::transcoded_images::{
-    BASELINE, EXPLICIT, EXTENDED, GRAY, INSTANCE, LOSSLESS_SV1, Layout, RLE, compressed, file,
-    image, samples, text,
+    BASELINE, EXPLICIT, EXTENDED, GRAY, INSTANCE, LOSSLESS_SV1, Layout, RLE, file, image, samples,
+    text,
 };
 
 const LARGER: Layout = Layout {
@@ -347,7 +347,7 @@ impl Encoder for FirstByte {
 // Covers: REQ-CODEC-0011
 #[test]
 fn the_method_of_a_codec_of_your_own_has_to_be_a_code() {
-    let target = compressed(uids::JPEG2000);
+    let target = TransferSyntax::JPEG2000;
     for (method, valid) in [
         ("OWN_1", true),
         ("own", false),
@@ -448,7 +448,7 @@ impl Encoder for Claims {
 // Covers: REQ-CODEC-0004, REQ-CODEC-0011
 #[test]
 fn a_loss_an_encoder_did_not_declare_is_refused() {
-    let target = compressed(uids::JPEG2000);
+    let target = TransferSyntax::JPEG2000;
     let lossy = || Compression::Lossy {
         method: "OWN_1".into(),
     };
@@ -481,9 +481,9 @@ fn a_loss_an_encoder_did_not_declare_is_refused() {
 #[test]
 fn which_conversions_add_a_loss() {
     let transcoder = Transcoder::default();
-    let rle = compressed(uids::RLE_LOSSLESS);
-    let extended = compressed(uids::JPEG_EXTENDED12_BIT);
-    let without = compressed(uids::JPEG2000);
+    let rle = TransferSyntax::RLE_LOSSLESS;
+    let extended = TransferSyntax::JPEG_EXTENDED12_BIT;
+    let without = TransferSyntax::JPEG2000;
     for (from, to, adds) in [
         (EXPLICIT, BASELINE, Some(true)),
         (rle, BASELINE, Some(true)),

@@ -37,17 +37,13 @@ use super::storage::{Capture, Running, TempFile, identity, made_up, run, scu, so
 
 const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
-const RLE: TransferSyntax = compressed(uids::RLE_LOSSLESS);
-const BASELINE: TransferSyntax = compressed(uids::JPEG_BASELINE8_BIT);
-const LOSSLESS: TransferSyntax = compressed(uids::JPEG_LOSSLESS_SV1);
+const RLE: TransferSyntax = TransferSyntax::RLE_LOSSLESS;
+const BASELINE: TransferSyntax = TransferSyntax::JPEG_BASELINE8_BIT;
+const LOSSLESS: TransferSyntax = TransferSyntax::JPEG_LOSSLESS_SV1;
 /// One without a codec.
-const JPEG2000: TransferSyntax = compressed(uids::JPEG2000);
+const JPEG2000: TransferSyntax = TransferSyntax::JPEG2000;
 /// One that no build has a decoder for.
-const NO_DECODER: TransferSyntax = compressed(uids::JPEG2000MC);
-
-const fn compressed(uid: &'static str) -> TransferSyntax {
-    TransferSyntax::Encapsulated { uid }
-}
+const NO_DECODER: TransferSyntax = TransferSyntax::JPEG2000MC;
 
 fn syntax(syntax: TransferSyntax) -> Uid {
     uid(syntax.uid())
@@ -855,10 +851,6 @@ fn what_no_transcoding_can_be_made_of_is_refused() {
     let keeps = Transcoder::default().with_lossy_uid(LossyUid::Keep);
     // Whatever the target, and whether loss is allowed or not.
     assert_eq!(made(keeps, &[RLE]), TranscodingError::KeepsLossyUid);
-    assert!(matches!(
-        made(Transcoder::default(), &[compressed("1..2")]),
-        TranscodingError::InvalidUid { uid: "1..2", .. }
-    ));
 }
 
 // --- An association that ends while an instance is transcoded ---

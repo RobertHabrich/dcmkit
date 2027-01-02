@@ -289,7 +289,6 @@ still goes unchanged. The file is never changed:
 
 ```rust
 use dcmkit::codecs::Transcoder;
-use dcmkit::dictionary::uids;
 use dcmkit::encoding::TransferSyntax;
 use dcmkit::parser::Implementation;
 use dcmkit::services::storage::{NotSent, Outcome, StoreScu, TranscodeRefusal, Transcoding};
@@ -298,7 +297,7 @@ use dcmkit::services::storage::{NotSent, Outcome, StoreScu, TranscodeRefusal, Tr
 let transcoding = Transcoding::new(
     Transcoder::default(),
     [
-        TransferSyntax::Encapsulated { uid: uids::JPEG_LOSSLESS_SV1 },
+        TransferSyntax::JPEG_LOSSLESS_SV1,
         // Takes nearly everything, structured reports too.
         TransferSyntax::ExplicitVrLittleEndian,
     ],

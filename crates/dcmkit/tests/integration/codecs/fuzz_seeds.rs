@@ -35,20 +35,21 @@ use checks::{Image, MAX_LIMIT, codec};
 pub(crate) type Seed = (String, Vec<u8>);
 
 const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
-const RLE: TransferSyntax = compressed(uids::RLE_LOSSLESS);
-const BASELINE: TransferSyntax = compressed(uids::JPEG_BASELINE8_BIT);
-const EXTENDED: TransferSyntax = compressed(uids::JPEG_EXTENDED12_BIT);
-const LOSSLESS: TransferSyntax = compressed(uids::JPEG_LOSSLESS);
-const LOSSLESS_SV1: TransferSyntax = compressed(uids::JPEG_LOSSLESS_SV1);
-const LS_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_LOSSLESS);
-const J2K_LOSSLESS: TransferSyntax = compressed(uids::JPEG2000_LOSSLESS);
-const LS_NEAR_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_NEAR_LOSSLESS);
-const DEFLATED_FRAMES: TransferSyntax = compressed(uids::DEFLATED_IMAGE_FRAME_COMPRESSION);
+const RLE: TransferSyntax = TransferSyntax::RLE_LOSSLESS;
+const BASELINE: TransferSyntax = TransferSyntax::JPEG_BASELINE8_BIT;
+const EXTENDED: TransferSyntax = TransferSyntax::JPEG_EXTENDED12_BIT;
+const LOSSLESS: TransferSyntax = TransferSyntax::JPEG_LOSSLESS;
+const LOSSLESS_SV1: TransferSyntax = TransferSyntax::JPEG_LOSSLESS_SV1;
+const LS_LOSSLESS: TransferSyntax = TransferSyntax::JPEGLS_LOSSLESS;
+const J2K_LOSSLESS: TransferSyntax = TransferSyntax::JPEG2000_LOSSLESS;
+const LS_NEAR_LOSSLESS: TransferSyntax = TransferSyntax::JPEGLS_NEAR_LOSSLESS;
+const DEFLATED_FRAMES: TransferSyntax = TransferSyntax::DEFLATED_IMAGE_FRAME_COMPRESSION;
 const UNCOMPRESSED: TransferSyntax =
-    compressed(uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN);
+    TransferSyntax::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN;
 
-const fn compressed(uid: &'static str) -> TransferSyntax {
-    TransferSyntax::Encapsulated { uid }
+/// The transfer syntax with the UID `uid`, one of the registry's.
+fn compressed(uid: &str) -> TransferSyntax {
+    TransferSyntax::from_uid(uid).expect("a transfer syntax the library knows")
 }
 
 /// Images of 6 by 4 pixels.

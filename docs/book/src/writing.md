@@ -238,7 +238,7 @@ let file = read_file(&bytes)?;
 let transcoder = Transcoder::default();
 
 // Without loss: the same image, with the UID it had.
-let lossless = TransferSyntax::Encapsulated { uid: uids::JPEG_LOSSLESS_SV1 };
+let lossless = TransferSyntax::JPEG_LOSSLESS_SV1;
 let compressed = transcoder.transcode(&file, lossless)?;
 assert!(compressed.sop_instance_uid.is_none());
 
@@ -248,7 +248,7 @@ assert_eq!(restored.dataset.get(tags::PIXEL_DATA), file.dataset.get(tags::PIXEL_
 
 // With loss, which has to be allowed: another image, with a UID of its own.
 let transcoder = transcoder.with_lossy(true);
-let baseline = TransferSyntax::Encapsulated { uid: uids::JPEG_BASELINE8_BIT };
+let baseline = TransferSyntax::JPEG_BASELINE8_BIT;
 let lossy = transcoder.transcode(&file, baseline)?;
 let derived = read_file(&lossy.bytes)?;
 let uid = lossy.sop_instance_uid.ok_or("a new one")?;
@@ -281,17 +281,15 @@ one without an encoder:
 
 ```rust
 use dcmkit::codecs::Transcoder;
-use dcmkit::dictionary::uids;
 use dcmkit::encoding::TransferSyntax;
 
 let transcoder = Transcoder::default();
 let native = TransferSyntax::ExplicitVrLittleEndian;
-let compressed = |uid| TransferSyntax::Encapsulated { uid };
-let baseline = compressed(uids::JPEG_BASELINE8_BIT);
+let baseline = TransferSyntax::JPEG_BASELINE8_BIT;
 assert_eq!(transcoder.adds_loss(native, baseline), Some(true));
 assert_eq!(transcoder.adds_loss(baseline, baseline), Some(false));
-assert_eq!(transcoder.adds_loss(native, compressed(uids::RLE_LOSSLESS)), Some(false));
-assert_eq!(transcoder.adds_loss(native, compressed(uids::JPEG2000)), None);
+assert_eq!(transcoder.adds_loss(native, TransferSyntax::RLE_LOSSLESS), Some(false));
+assert_eq!(transcoder.adds_loss(native, TransferSyntax::JPEG2000), None);
 ```
 
 It goes by `Encoder::is_lossy`, which every encoder has to answer, one of your own too;

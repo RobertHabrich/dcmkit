@@ -316,8 +316,9 @@ pub fn run(file: &DicomFile<'_>, peers: Option<(&Peers, &str)>) -> Findings {
     findings
 }
 
-const fn compressed(uid: &'static str) -> TransferSyntax {
-    TransferSyntax::Encapsulated { uid }
+/// The transfer syntax with the UID `uid`, one of [`TARGETS`].
+fn compressed(uid: &str) -> TransferSyntax {
+    TransferSyntax::from_uid(uid).expect("a target is a transfer syntax the library knows")
 }
 
 /// `file` with a SOP Class and Instance UID in the File Meta Information.

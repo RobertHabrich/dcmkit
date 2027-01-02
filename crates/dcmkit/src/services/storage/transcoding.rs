@@ -27,13 +27,12 @@ pub(super) use plan::plan;
 ///
 /// ```no_run
 /// use dcmkit::codecs::Transcoder;
-/// use dcmkit::dictionary::uids;
 /// use dcmkit::encoding::TransferSyntax;
 /// use dcmkit::parser::Implementation;
 /// use dcmkit::services::storage::{Instance, StoreScu, Transcoding};
 ///
 /// # async fn send() -> Result<(), Box<dyn std::error::Error>> {
-/// let lossless = TransferSyntax::Encapsulated { uid: uids::JPEG_LOSSLESS_SV1 };
+/// let lossless = TransferSyntax::JPEG_LOSSLESS_SV1;
 /// let explicit = TransferSyntax::ExplicitVrLittleEndian;
 /// let transcoding = Transcoding::new(Transcoder::default(), [lossless, explicit])?;
 ///
@@ -141,8 +140,9 @@ pub enum TranscodingError {
         uid: Uid,
     },
 
-    /// The UID of an [`Encapsulated`](TransferSyntax::Encapsulated) transfer syntax that was made by
-    /// hand is malformed, and cannot be proposed.
+    /// The UID of an [`Encapsulated`](TransferSyntax::Encapsulated) transfer syntax is malformed,
+    /// and cannot be proposed. A value of [`EncapsulatedSyntax`](crate::encoding::EncapsulatedSyntax)
+    /// always holds a valid UID, so this never happens; the check stays as a guard.
     #[error("the transfer syntax UID {uid:?} is malformed: {source}")]
     InvalidUid {
         /// The UID as given.
@@ -181,7 +181,7 @@ impl Transcoding {
     /// use dcmkit::encoding::TransferSyntax;
     /// use dcmkit::services::storage::{Transcoding, TranscodingError};
     ///
-    /// let jpeg2000 = TransferSyntax::Encapsulated { uid: uids::JPEG2000 };
+    /// let jpeg2000 = TransferSyntax::JPEG2000;
     /// let refused = Transcoding::new(Transcoder::default(), [jpeg2000]).unwrap_err();
     /// assert_eq!(refused, TranscodingError::NoEncoder { uid: Uid::new(uids::JPEG2000)? });
     /// # Ok::<(), dcmkit::core::UidError>(())

@@ -127,7 +127,8 @@ mod tests {
         CodecError, CodecRegistry, Encoded, Encoder, PixelDescription, Transcoder,
     };
     use crate::dictionary::uids;
-    use crate::encoding::TransferSyntax;
+    use crate::encoding::{EncapsulatedSyntax, TransferSyntax};
+    use crate::services::storage::TranscodingError;
 
     /// A made-up UID, numbered `n`.
     fn made_up(n: usize) -> Uid {
@@ -138,16 +139,24 @@ mod tests {
         Instance::from_encoded(sop_class, made_up(0), transfer_syntax, vec![0; 2]).expect("even")
     }
 
+    // Covers: REQ-SVC-0008
+    #[test]
+    fn a_malformed_uid_is_refused() {
+        // Only this crate can make one, and only with the constructor meant for tests.
+        let malformed = TransferSyntax::Encapsulated(EncapsulatedSyntax::new("1..2"));
+        let error = Transcoding::new(Transcoder::default(), [malformed]).unwrap_err();
+        assert!(matches!(
+            error,
+            TranscodingError::InvalidUid { uid: "1..2", .. }
+        ));
+    }
+
     fn transcoding() -> Transcoding {
         let targets = [
-            TransferSyntax::Encapsulated {
-                uid: uids::RLE_LOSSLESS,
-            },
+            TransferSyntax::RLE_LOSSLESS,
             TransferSyntax::ExplicitVrLittleEndian,
             // Counts once.
-            TransferSyntax::Encapsulated {
-                uid: uids::RLE_LOSSLESS,
-            },
+            TransferSyntax::RLE_LOSSLESS,
         ];
         Transcoding::new(Transcoder::default(), targets).expect("encoders")
     }
@@ -223,7 +232,7 @@ mod tests {
     // Covers: REQ-SVC-0008
     #[test]
     fn of_more_than_127_transfer_syntaxes_the_first_127_are_proposed() {
-        // `TransferSyntax::Encapsulated` has a `&'static str`; what a static holds is no leak for Miri.
+        // `EncapsulatedSyntax` has a `&'static str`; what a static holds is no leak for Miri.
         static TARGETS: LazyLock<Vec<Uid>> =
             LazyLock::new(|| (0..130).map(|n| made_up(5000 + n)).collect());
         let targets: Vec<&'static str> = TARGETS.iter().map(Uid::as_str).collect();
@@ -232,7 +241,7 @@ mod tests {
         });
         let syntaxes = targets
             .iter()
-            .map(|&uid| TransferSyntax::Encapsulated { uid });
+            .map(|&uid| TransferSyntax::Encapsulated(EncapsulatedSyntax::new(uid)));
         let transcoding = Transcoding::new(Transcoder::new(codecs), syntaxes).expect("encoders");
         // Two own transfer syntaxes of a SOP Class, one of them the last of the option, which counts as
         // no other does then; and another SOP Class.

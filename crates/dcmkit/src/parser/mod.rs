@@ -1979,7 +1979,11 @@ mod tests {
             ),
         ];
         for uid in ENCAPSULATED {
-            cases.push((uid, encapsulated(), TransferSyntax::Encapsulated { uid }));
+            cases.push((
+                uid,
+                encapsulated(),
+                TransferSyntax::from_uid(uid).expect("listed"),
+            ));
         }
         assert_eq!(cases.len(), 4 + ENCAPSULATED.len());
 

@@ -14,19 +14,15 @@ pub(super) const INSTANCE: &str = "1.2.826.0.1.3680043.9.9999.699";
 
 pub(super) const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
 pub(super) const IMPLICIT: TransferSyntax = TransferSyntax::ImplicitVrLittleEndian;
-pub(super) const RLE: TransferSyntax = compressed(uids::RLE_LOSSLESS);
-pub(super) const BASELINE: TransferSyntax = compressed(uids::JPEG_BASELINE8_BIT);
-pub(super) const EXTENDED: TransferSyntax = compressed(uids::JPEG_EXTENDED12_BIT);
-pub(super) const LOSSLESS: TransferSyntax = compressed(uids::JPEG_LOSSLESS);
-pub(super) const LOSSLESS_SV1: TransferSyntax = compressed(uids::JPEG_LOSSLESS_SV1);
-pub(super) const LS_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_LOSSLESS);
-pub(super) const J2K_LOSSLESS: TransferSyntax = compressed(uids::JPEG2000_LOSSLESS);
+pub(super) const RLE: TransferSyntax = TransferSyntax::RLE_LOSSLESS;
+pub(super) const BASELINE: TransferSyntax = TransferSyntax::JPEG_BASELINE8_BIT;
+pub(super) const EXTENDED: TransferSyntax = TransferSyntax::JPEG_EXTENDED12_BIT;
+pub(super) const LOSSLESS: TransferSyntax = TransferSyntax::JPEG_LOSSLESS;
+pub(super) const LOSSLESS_SV1: TransferSyntax = TransferSyntax::JPEG_LOSSLESS_SV1;
+pub(super) const LS_LOSSLESS: TransferSyntax = TransferSyntax::JPEGLS_LOSSLESS;
+pub(super) const J2K_LOSSLESS: TransferSyntax = TransferSyntax::JPEG2000_LOSSLESS;
 pub(super) const UNCOMPRESSED: TransferSyntax =
-    compressed(uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN);
-
-pub(super) const fn compressed(uid: &'static str) -> TransferSyntax {
-    TransferSyntax::Encapsulated { uid }
-}
+    TransferSyntax::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN;
 
 /// How the samples of an image are stored.
 #[derive(Debug, Clone, Copy)]
