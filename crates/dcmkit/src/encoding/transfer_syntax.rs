@@ -288,6 +288,14 @@ const fn is_pixel_data(tag: Tag) -> bool {
     tag.group == tags::PIXEL_DATA.group && tag.element == tags::PIXEL_DATA.element
 }
 
+/// The transfer syntax UID, as [`uid`](TransferSyntax::uid) gives it: a function that takes a
+/// transfer syntax as `impl AsRef<str>` accepts the enum as well as the UID in text.
+impl AsRef<str> for TransferSyntax {
+    fn as_ref(&self) -> &str {
+        self.uid()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
