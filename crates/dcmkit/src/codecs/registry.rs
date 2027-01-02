@@ -166,21 +166,33 @@ impl CodecRegistry {
         codecs
     }
 
-    /// These codecs with `decoder` for the transfer syntax `uid`, in place of the one there is.
+    /// These codecs with `decoder` for the transfer syntax `uid`, in place of the one there is. `uid` is a UID as text or a
+    /// [`TransferSyntax`](crate::encoding::TransferSyntax), as [`ImageFrames::of`](crate::codecs::ImageFrames::of)
+    /// takes it.
     #[must_use]
-    pub fn with_decoder(mut self, uid: &str, decoder: impl Decoder + 'static) -> Self {
+    pub fn with_decoder(self, uid: impl AsRef<str>, decoder: impl Decoder + 'static) -> Self {
+        self.decoder_for(uid.as_ref(), Arc::new(decoder))
+    }
+
+    fn decoder_for(mut self, uid: &str, decoder: Arc<dyn Decoder>) -> Self {
         Arc::make_mut(&mut self.codecs)
             .decoders
-            .insert(unpadded(uid).to_owned(), Arc::new(decoder));
+            .insert(unpadded(uid).to_owned(), decoder);
         self
     }
 
-    /// These codecs with `encoder` for the transfer syntax `uid`, in place of the one there is.
+    /// These codecs with `encoder` for the transfer syntax `uid`, in place of the one there is. `uid` is a UID as text or a
+    /// [`TransferSyntax`](crate::encoding::TransferSyntax), as [`ImageFrames::of`](crate::codecs::ImageFrames::of)
+    /// takes it.
     #[must_use]
-    pub fn with_encoder(mut self, uid: &str, encoder: impl Encoder + 'static) -> Self {
+    pub fn with_encoder(self, uid: impl AsRef<str>, encoder: impl Encoder + 'static) -> Self {
+        self.encoder_for(uid.as_ref(), Arc::new(encoder))
+    }
+
+    fn encoder_for(mut self, uid: &str, encoder: Arc<dyn Encoder>) -> Self {
         Arc::make_mut(&mut self.codecs)
             .encoders
-            .insert(unpadded(uid).to_owned(), Arc::new(encoder));
+            .insert(unpadded(uid).to_owned(), encoder);
         self
     }
 
@@ -229,14 +241,17 @@ impl CodecRegistry {
     /// ```
     #[must_use]
     pub fn with_codestream_start(
-        mut self,
-        uid: &str,
+        self,
+        uid: impl AsRef<str>,
         is_start: impl Fn(&[u8]) -> bool + Send + Sync + 'static,
     ) -> Self {
-        Arc::make_mut(&mut self.codecs).starts.insert(
-            unpadded(uid).to_owned(),
-            CodestreamStart(Arc::new(is_start)),
-        );
+        self.start_for(uid.as_ref(), CodestreamStart(Arc::new(is_start)))
+    }
+
+    fn start_for(mut self, uid: &str, start: CodestreamStart) -> Self {
+        Arc::make_mut(&mut self.codecs)
+            .starts
+            .insert(unpadded(uid).to_owned(), start);
         self
     }
 
@@ -281,7 +296,11 @@ impl CodecRegistry {
     /// assert_eq!(codecs.is_lossy(uids::JPEG2000), None, "no encoder");
     /// ```
     #[must_use]
-    pub fn is_lossy(&self, uid: &str) -> Option<bool> {
+    pub fn is_lossy(&self, uid: impl AsRef<str>) -> Option<bool> {
+        self.is_lossy_uid(uid.as_ref())
+    }
+
+    fn is_lossy_uid(&self, uid: &str) -> Option<bool> {
         self.codecs
             .encoders
             .get(unpadded(uid))
@@ -303,6 +322,15 @@ impl CodecRegistry {
     ///   says that it is lossless ([`Encoder::is_lossy`]);
     /// - [`CodecError::FragmentLength`] if what the encoder returned does not fit a fragment.
     pub fn encode(
+        &self,
+        uid: impl AsRef<str>,
+        frame: &[u8],
+        description: &PixelDescription,
+    ) -> Result<EncodedFrame, CodecError> {
+        self.encode_for(uid.as_ref(), frame, description)
+    }
+
+    fn encode_for(
         &self,
         uid: &str,
         frame: &[u8],

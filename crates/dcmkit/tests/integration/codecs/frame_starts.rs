@@ -332,7 +332,7 @@ fn starts_left_unread_ask_for_open() {
 // Covers: REQ-CODEC-0004
 #[test]
 fn an_application_adds_the_starts_of_its_own_syntax() {
-    let codecs = CodecRegistry::new().with_codestream_start(&format!("{PRIVATE} "), |start| {
+    let codecs = CodecRegistry::new().with_codestream_start(format!("{PRIVATE} "), |start| {
         assert!(start.len() <= CodecRegistry::CODESTREAM_START_LEN);
         assert!(
             start.len() == 32 || start.len() < 5,
