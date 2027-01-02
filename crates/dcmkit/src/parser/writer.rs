@@ -2916,9 +2916,7 @@ mod tests {
         let mut compressed = dataset.clone();
         compressed.insert(DataElement::encapsulated_pixel_data(pixels));
 
-        let rle = TransferSyntax::Encapsulated {
-            uid: uids::RLE_LOSSLESS,
-        };
+        let rle = TransferSyntax::RLE_LOSSLESS;
         for length in [SequenceLength::Defined, SequenceLength::Undefined] {
             let options = EncodeOptions::new().with_sequence_length(length);
             for (dataset, syntax) in [

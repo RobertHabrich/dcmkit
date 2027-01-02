@@ -177,7 +177,7 @@ use view::{PixelData, view};
 /// // `bytes` is a file in Explicit VR Little Endian.
 /// let file = read_file(&bytes)?;
 /// let transcoder = Transcoder::default();
-/// let rle = TransferSyntax::Encapsulated { uid: uids::RLE_LOSSLESS };
+/// let rle = TransferSyntax::RLE_LOSSLESS;
 /// let compressed = transcoder.transcode(&file, rle)?;
 /// assert!(compressed.bytes.len() < bytes.len());
 /// assert_eq!(compressed.sop_instance_uid, None, "it is the same image");
@@ -218,7 +218,7 @@ use view::{PixelData, view};
 /// let transcoder = Transcoder::new(codecs);
 ///
 /// // `file` is a file read from an uncompressed transfer syntax.
-/// let jpeg = TransferSyntax::Encapsulated { uid: uids::JPEG_BASELINE8_BIT };
+/// let jpeg = TransferSyntax::JPEG_BASELINE8_BIT;
 /// let refused = transcoder.transcode(&file, jpeg);
 /// assert!(matches!(refused, Err(ImageTranscodeError::LossyNotAllowed { .. })));
 ///
@@ -412,22 +412,20 @@ impl Transcoder {
     /// # Examples
     /// ```
     /// use dcmkit::codecs::Transcoder;
-    /// use dcmkit::dictionary::uids;
     /// use dcmkit::encoding::TransferSyntax;
     ///
     /// let transcoder = Transcoder::default();
     /// let explicit = TransferSyntax::ExplicitVrLittleEndian;
-    /// let compressed = |uid| TransferSyntax::Encapsulated { uid };
-    /// let baseline = compressed(uids::JPEG_BASELINE8_BIT);
+    /// let baseline = TransferSyntax::JPEG_BASELINE8_BIT;
     ///
     /// assert_eq!(transcoder.adds_loss(explicit, baseline), Some(true));
-    /// assert_eq!(transcoder.adds_loss(explicit, compressed(uids::RLE_LOSSLESS)), Some(false));
+    /// assert_eq!(transcoder.adds_loss(explicit, TransferSyntax::RLE_LOSSLESS), Some(false));
     /// // The image is lossy already: decoding it loses nothing more, compressing it anew does.
     /// assert_eq!(transcoder.adds_loss(baseline, explicit), Some(false));
     /// assert_eq!(transcoder.adds_loss(baseline, baseline), Some(false), "the frames stay");
-    /// let extended = compressed(uids::JPEG_EXTENDED12_BIT);
+    /// let extended = TransferSyntax::JPEG_EXTENDED12_BIT;
     /// assert_eq!(transcoder.adds_loss(extended, baseline), Some(true));
-    /// assert_eq!(transcoder.adds_loss(explicit, compressed(uids::JPEG2000)), None, "no encoder");
+    /// assert_eq!(transcoder.adds_loss(explicit, TransferSyntax::JPEG2000), None, "no encoder");
     /// ```
     #[must_use]
     pub fn adds_loss(
@@ -479,7 +477,6 @@ impl Transcoder {
     /// # Examples
     /// ```no_run
     /// use dcmkit::codecs::Transcoder;
-    /// use dcmkit::dictionary::uids;
     /// use dcmkit::encoding::TransferSyntax;
     /// use dcmkit::parser::{ReadOptions, read_file_from};
     /// use std::fs::{self, File};
@@ -489,7 +486,7 @@ impl Transcoder {
     /// let options = ReadOptions::new().with_defer_values_above(1024);
     /// let file = read_file_from(&mut source, options)?;
     ///
-    /// let to = TransferSyntax::Encapsulated { uid: uids::JPEG_LOSSLESS_SV1 };
+    /// let to = TransferSyntax::JPEG_LOSSLESS_SV1;
     /// let result = Transcoder::default().transcode_from(&file, to, &mut source)?;
     /// for issue in &result.issues {
     ///     eprintln!("large.dcm: {issue}");
@@ -535,8 +532,7 @@ impl Transcoder {
     /// let pixels = EncapsulatedPixelData::new(vec![0], [&[1, 2, 3, 4][..]]);
     /// image.insert(DataElement::encapsulated_pixel_data(pixels));
     ///
-    /// let uid = uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN;
-    /// let from = TransferSyntax::Encapsulated { uid };
+    /// let from = TransferSyntax::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN;
     /// let to = TransferSyntax::ExplicitVrLittleEndian;
     /// let native = Transcoder::default().transcode_dataset(&image, from, to)?;
     /// assert!(native.bytes.ends_with(&[b'O', b'B', 0, 0, 4, 0, 0, 0, 1, 2, 3, 4]));
@@ -844,7 +840,6 @@ fn check_target(
 #[cfg(all(test, feature = "tokio"))]
 mod tests {
     use super::*;
-    use crate::dictionary::uids;
 
     /// A source that must not be touched.
     struct Closed;
@@ -864,9 +859,7 @@ mod tests {
     // Covers: REQ-CODEC-0011
     #[test]
     fn an_instance_to_send_is_refused_a_loss_that_is_not_allowed_too() {
-        let baseline = TransferSyntax::Encapsulated {
-            uid: uids::JPEG_BASELINE8_BIT,
-        };
+        let baseline = TransferSyntax::JPEG_BASELINE8_BIT;
         let empty = Dataset::new();
         let convert = |transcoder: Transcoder, from| {
             transcoder.transcode_instance(&empty, &empty, (from, baseline), &mut Closed)

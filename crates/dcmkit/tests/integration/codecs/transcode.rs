@@ -19,7 +19,7 @@ use dcmkit::parser::{
 
 use super::transcoded_images::{
     BASELINE, EXPLICIT, GRAY, GRAY12, IMPLICIT, LOSSLESS, LOSSLESS_SV1, LS_LOSSLESS, Layout, RLE,
-    UNCOMPRESSED, compressed, describe, file, image, number, samples, text, with_fragments,
+    UNCOMPRESSED, describe, file, image, number, samples, text, with_fragments,
 };
 
 /// `dataset`, read from `from`, converted and read again, with what was reported.
@@ -57,7 +57,7 @@ fn us(tag: Tag, value: u16) -> DataElement<'static> {
 // Covers: REQ-CODEC-0011
 #[test]
 fn the_same_transfer_syntax_needs_no_codec_and_changes_nothing() {
-    let jpeg2000 = compressed(uids::JPEG2000);
+    let jpeg2000 = TransferSyntax::JPEG2000;
     let mut set = with_fragments(
         image(GRAY, 2, vec![]),
         vec![vec![1; 6], vec![2, 2], vec![3; 4]],
@@ -551,7 +551,7 @@ fn an_overlay_is_not_kept_if_the_samples_move() {
     let mut set = image(GRAY12, 1, vec![0; 16]);
     set.insert(us(tags::OVERLAY_BIT_POSITION, 12));
     let native = file(EXPLICIT, set);
-    let target = compressed(uids::JPEG2000);
+    let target = TransferSyntax::JPEG2000;
     let transcode = |high| {
         let codecs = CodecRegistry::new().with_encoder(target.uid(), codec(high));
         Transcoder::new(codecs).transcode(&native, target)
@@ -567,7 +567,7 @@ fn an_overlay_is_not_kept_if_the_samples_move() {
 // Covers: REQ-CODEC-0011
 #[test]
 fn another_sign_is_refused_where_an_attribute_depends_on_it() {
-    let source = compressed(uids::JPEG2000);
+    let source = TransferSyntax::JPEG2000;
     let codec = Relabels {
         high: 11,
         sample_type: SampleType::Signed,
@@ -627,7 +627,7 @@ fn an_image_the_target_cannot_hold_is_refused() {
 #[test]
 fn a_compressed_target_needs_pixel_data_and_an_encoder() {
     let native = image(GRAY, 1, vec![0; 8]);
-    let jpeg2000 = compressed(uids::JPEG2000);
+    let jpeg2000 = TransferSyntax::JPEG2000;
     let error = refused(native.clone(), EXPLICIT, jpeg2000);
     assert!(matches!(
         error,
@@ -654,7 +654,7 @@ fn a_compressed_target_needs_pixel_data_and_an_encoder() {
 // Covers: REQ-CODEC-0011
 #[test]
 fn a_source_without_a_decoder_is_refused() {
-    let other = compressed(uids::JPEG2000MC);
+    let other = TransferSyntax::JPEG2000MC;
     let set = with_fragments(image(GRAY, 1, vec![]), vec![vec![1; 8]]);
     let error = refused(set, other, EXPLICIT);
     let ImageTranscodeError::Image { source, .. } = error else {

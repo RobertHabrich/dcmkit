@@ -393,12 +393,9 @@ fn building_and_decoding_json_interpret_a_long_character_set_once_not_per_sequen
 }
 
 const EXPLICIT: TransferSyntax = TransferSyntax::ExplicitVrLittleEndian;
-const RLE: TransferSyntax = TransferSyntax::Encapsulated {
-    uid: uids::RLE_LOSSLESS,
-};
-const UNCOMPRESSED: TransferSyntax = TransferSyntax::Encapsulated {
-    uid: uids::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN,
-};
+const RLE: TransferSyntax = TransferSyntax::RLE_LOSSLESS;
+const UNCOMPRESSED: TransferSyntax =
+    TransferSyntax::ENCAPSULATED_UNCOMPRESSED_EXPLICIT_VR_LITTLE_ENDIAN;
 
 /// What takes a little memory for a data set whatever its size.
 const LITTLE: usize = 32 * 1024;

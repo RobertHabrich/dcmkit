@@ -419,9 +419,7 @@ fn bytes_under_an_encapsulated_transfer_syntax_are_refused_whole_or_left_unread(
     // Covers: REQ-TOOL-0003
     // Pixel Data of 1.5 MiB as one run of bytes under RLE Lossless, which PS3.5 Annex A.4 does not
     // allow: it may be compressed, so it is not converted as native samples, and nothing is written.
-    let bytes = large_file(TransferSyntax::Encapsulated {
-        uid: uids::RLE_LOSSLESS,
-    });
+    let bytes = large_file(TransferSyntax::RLE_LOSSLESS);
     let path = scratch("not-encapsulated.dcm");
     std::fs::write(&path, &bytes).expect("writes the fixture");
     let out = scratch("not-encapsulated-out.dcm");

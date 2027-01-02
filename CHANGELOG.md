@@ -12,6 +12,13 @@ Each release names the edition of the DICOM standard its tables are generated fr
 ## [Unreleased]
 
 ### Breaking
+- **encoding:** `TransferSyntax::Encapsulated` holds an `EncapsulatedSyntax`, a type with a private UID, in place of the public field `uid`, so no value of it holds a UID that is not an encapsulated transfer syntax. It is built only by `TransferSyntax::from_uid` and the constants such as `TransferSyntax::JPEG_BASELINE8_BIT`; read its UID with `TransferSyntax::uid()` (#1007).
+
+  | Before | Now |
+  |--------|-----|
+  | `TransferSyntax::Encapsulated { uid: uids::RLE_LOSSLESS }` | `TransferSyntax::RLE_LOSSLESS` |
+  | `TransferSyntax::Encapsulated { uid }` (a UID in a variable) | `TransferSyntax::from_uid(uid)`, an `Option` |
+  | `TransferSyntax::Encapsulated { uid, .. }` as a pattern | `TransferSyntax::Encapsulated(syntax)`, and `syntax.uid()`, or `ts.uid()` on the whole |
 - **object:** `EncapsulatedPixelData::frame_count` and `frame_fragments` take a `&FrameLayout`, what
   the data set says of where the frames are, instead of the Number of Frames (#683):
 

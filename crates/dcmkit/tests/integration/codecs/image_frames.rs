@@ -365,7 +365,7 @@ fn the_padding_of_a_uid_does_not_count() {
 // Covers: REQ-CODEC-0004
 #[test]
 fn a_transfer_syntax_is_taken_as_an_enum_or_as_a_uid() {
-    let syntax = TransferSyntax::Encapsulated { uid: UNCOMPRESSED };
+    let syntax = TransferSyntax::from_uid(UNCOMPRESSED).expect("known");
     assert_eq!(syntax.as_ref(), syntax.uid());
     assert_eq!(syntax.as_ref(), UNCOMPRESSED);
 
@@ -391,9 +391,7 @@ fn a_transfer_syntax_is_taken_as_an_enum_or_as_a_uid() {
     assert!(ImageFrames::open_item(&set, syntax, &codecs, source).is_ok());
 
     assert_eq!(codecs.is_lossy(syntax), codecs.is_lossy(UNCOMPRESSED));
-    let jpeg = TransferSyntax::Encapsulated {
-        uid: uids::JPEG_BASELINE8_BIT,
-    };
+    let jpeg = TransferSyntax::JPEG_BASELINE8_BIT;
     assert_eq!(codecs.is_lossy(jpeg), Some(true));
     let encoded = codecs.encode(syntax, &[1, 2], &description).unwrap();
     assert_eq!(

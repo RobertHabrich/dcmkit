@@ -17,7 +17,7 @@ use proptest::sample::select;
 
 use super::image_frames::{GRAY, Untouched, deferred, image, with_fragments};
 use super::transcoded_images::{
-    self, EXPLICIT, GRAY12, LOSSLESS_SV1, RLE, UNCOMPRESSED, compressed, file, samples,
+    self, EXPLICIT, GRAY12, LOSSLESS_SV1, RLE, UNCOMPRESSED, file, samples,
 };
 
 const DEFLATED: &str = uids::DEFLATED_IMAGE_FRAME_COMPRESSION;
@@ -319,7 +319,7 @@ fn a_cut_stream_gives_all_there_is_and_the_rest_is_filled() {
     }
 }
 
-/// The same with what an encoder writes, stored and compressed, and with a run that is much longer
+/// The same with what an encoder writes, stored and and with a run that is much longer
 /// than the window of the decoder (RFC 1951 §2), of which it holds a part back.
 // Covers: REQ-CODEC-0010
 #[test]
@@ -587,7 +587,7 @@ fn an_image_is_transcoded_from_it_and_not_to_it() {
     let original = samples(&file(EXPLICIT, set.clone()));
     let fragments = native.chunks(16).map(|frame| padded(deflate(frame)));
     let source = transcoded_images::with_fragments(set.clone(), fragments.collect());
-    let from = compressed(DEFLATED);
+    let from = dcmkit::encoding::TransferSyntax::DEFLATED_IMAGE_FRAME_COMPRESSION;
     let transcoder = Transcoder::default();
     for to in [EXPLICIT, RLE, LOSSLESS_SV1, UNCOMPRESSED] {
         let result = transcoder

@@ -32,5 +32,6 @@ pub use options::{EncodeOptions, ReadLengths, SequenceLength};
 pub(crate) use padding::padding_for;
 pub(crate) use reader::ByteReader;
 pub use transfer_syntax::{
-    ENCAPSULATED, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA, TransferSyntax,
+    ENCAPSULATED, EncapsulatedSyntax, PRIVATE_GE_IMPLICIT_VR_LITTLE_ENDIAN_BIG_ENDIAN_PIXEL_DATA,
+    TransferSyntax,
 };

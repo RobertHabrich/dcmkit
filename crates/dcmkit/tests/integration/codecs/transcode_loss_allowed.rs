@@ -15,10 +15,10 @@ use dcmkit::parser::{ReadOptions, TranscodeError, WriteOptions, read_file, read_
 
 use super::transcoded_images::{
     BASELINE, EXPLICIT, EXTENDED, GRAY, GRAY12, IMPLICIT, J2K_LOSSLESS, LOSSLESS, LOSSLESS_SV1,
-    LS_LOSSLESS, RLE, UNCOMPRESSED, compressed, file, image, samples, with_fragments,
+    LS_LOSSLESS, RLE, UNCOMPRESSED, file, image, samples, with_fragments,
 };
 
-const JPEG2000: TransferSyntax = compressed(uids::JPEG2000);
+const JPEG2000: TransferSyntax = TransferSyntax::JPEG2000;
 
 /// Whether an error is the one expected.
 type Other = fn(&ImageTranscodeError) -> bool;

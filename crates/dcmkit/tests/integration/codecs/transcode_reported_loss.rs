@@ -13,8 +13,7 @@ use dcmkit::parser::read_file;
 use super::jpeg_ls_encoder::{Encoder, Scan};
 use super::jpeg2000_encoder::{Encoder as Jpeg2000Encoder, planes};
 use super::transcoded_images::{
-    BASELINE, EXPLICIT, GRAY, LOSSLESS_SV1, Layout, RLE, compressed, file, image, text,
-    with_fragments,
+    BASELINE, EXPLICIT, GRAY, LOSSLESS_SV1, Layout, RLE, file, image, text, with_fragments,
 };
 
 const LARGER: Layout = Layout {
@@ -23,8 +22,8 @@ const LARGER: Layout = Layout {
     ..GRAY
 };
 
-const NEAR_LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_NEAR_LOSSLESS);
-const LOSSLESS: TransferSyntax = compressed(uids::JPEGLS_LOSSLESS);
+const NEAR_LOSSLESS: TransferSyntax = TransferSyntax::JPEGLS_NEAR_LOSSLESS;
+const LOSSLESS: TransferSyntax = TransferSyntax::JPEGLS_LOSSLESS;
 
 /// A codestream of 16 by 16 samples whose scan has this NEAR.
 fn codestream(near: i32) -> Vec<u8> {
@@ -214,7 +213,7 @@ fn own(method: &'static str, firsts: &[u8]) -> (Transcoder, Dataset<'static>) {
 // Covers: REQ-CODEC-0011
 #[test]
 fn a_decoder_of_your_own_can_report_a_loss() {
-    let from = compressed(uids::JPEG2000);
+    let from = TransferSyntax::JPEG2000;
     for firsts in [&[1_u8][..], &[0, 1], &[1, 1]] {
         for to in TARGETS {
             let (transcoder, set) = own("OWN_1", firsts);
@@ -235,7 +234,7 @@ fn a_decoder_of_your_own_can_report_a_loss() {
 // Covers: REQ-CODEC-0011
 #[test]
 fn a_method_that_cannot_be_written_is_an_error() {
-    let from = compressed(uids::JPEG2000);
+    let from = TransferSyntax::JPEG2000;
     for method in ["own", "", "LONGER_THAN_16_CH"] {
         let (transcoder, set) = own(method, &[1]);
         let result = transcoder.transcode(&file(from, set), EXPLICIT);
@@ -250,8 +249,8 @@ fn a_method_that_cannot_be_written_is_an_error() {
     assert!(transcoder.transcode(&file(from, set), EXPLICIT).is_ok());
 }
 
-const JPEG2000: TransferSyntax = compressed(uids::JPEG2000);
-const JPEG2000_LOSSLESS: TransferSyntax = compressed(uids::JPEG2000_LOSSLESS);
+const JPEG2000: TransferSyntax = TransferSyntax::JPEG2000;
+const JPEG2000_LOSSLESS: TransferSyntax = TransferSyntax::JPEG2000_LOSSLESS;
 
 /// An image of one frame of 16 by 16 samples in JPEG 2000, as the attributes of the data set have it: they
 /// do not say that it was compressed with a loss.

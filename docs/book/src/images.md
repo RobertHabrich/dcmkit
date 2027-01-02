@@ -219,7 +219,7 @@ let file = DicomFile::new(FileMeta::default(), dataset);
 let written = write_file(&file, native, WriteOptions::new())?;
 let file = read_file(&written.bytes)?;
 
-let rle = TransferSyntax::Encapsulated { uid: uids::RLE_LOSSLESS };
+let rle = TransferSyntax::RLE_LOSSLESS;
 let compressed = Transcoder::default().transcode(&file, rle)?;
 let compressed = read_file(&compressed.bytes)?;
 let syntax = compressed.meta.transfer_syntax_uid().ok_or("a file has one")?;
@@ -230,7 +230,7 @@ let frames = ImageFrames::of(&compressed.dataset, syntax, &CodecRegistry::new())
 assert_eq!(frames.get(0)?.data(), gradient);
 
 // A lossy target, which `adds_loss` tells beforehand, is refused before anything is encoded...
-let baseline = TransferSyntax::Encapsulated { uid: uids::JPEG_BASELINE8_BIT };
+let baseline = TransferSyntax::JPEG_BASELINE8_BIT;
 let transcoder = Transcoder::default();
 assert_eq!(transcoder.adds_loss(native, baseline), Some(true));
 let refused = transcoder.transcode(&file, baseline);
