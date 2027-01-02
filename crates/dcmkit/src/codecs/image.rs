@@ -275,8 +275,12 @@ impl<'d> ImageFrames<'d> {
     /// the data set of a file or a message, not an item of it: for the image in an item, such as an
     /// icon, use [`of_item`](Self::of_item).
     ///
-    /// `transfer_syntax_uid` is that of the file or the message the data set is from. NULs and
-    /// spaces that pad it are ignored. It selects the decoder in `codecs`.
+    /// `transfer_syntax_uid` is that of the file or the message the data set is from, as a UID in
+    /// text ([`FileMeta::transfer_syntax_uid`](crate::object::FileMeta::transfer_syntax_uid)) or as a
+    /// [`TransferSyntax`] ([`FileMeta::transfer_syntax`](crate::object::FileMeta::transfer_syntax)); both select the same decoder in
+    /// `codecs`. NULs and spaces that pad a UID are ignored. A transfer syntax that the library does
+    /// not know is a UID in text only, which is how a decoder of your own gets its frames
+    /// ([`CodecRegistry::with_decoder`]).
     ///
     /// Nothing is read or decoded. Of compressed pixel data left unread, the frames can be told
     /// apart only if its Basic Offset Table is empty, an Extended Offset Table (7FE0,0001), if
@@ -286,6 +290,48 @@ impl<'d> ImageFrames<'d> {
     ///
     /// That there is no decoder for the transfer syntax is an error of each compressed frame, not
     /// of this.
+    ///
+    /// # Examples
+    /// The two forms of the transfer syntax of a file, and what each gives for one that the library
+    /// does not know:
+    /// ```
+    /// use dcmkit::codecs::{CodecRegistry, ImageFrames};
+    /// use dcmkit::core::Vr;
+    /// use dcmkit::dictionary::{tags, uids};
+    /// use dcmkit::encoding::TransferSyntax;
+    /// use dcmkit::object::{DataElement, Dataset, FileMeta};
+    /// # let mut image = Dataset::new();
+    /// # image.set_u16s(tags::SAMPLES_PER_PIXEL, &[1])?;
+    /// # image.set_str(tags::PHOTOMETRIC_INTERPRETATION, "MONOCHROME2")?;
+    /// # image.set_u16s(tags::ROWS, &[1])?;
+    /// # image.set_u16s(tags::COLUMNS, &[2])?;
+    /// # image.set_u16s(tags::BITS_ALLOCATED, &[8])?;
+    /// # image.set_u16s(tags::BITS_STORED, &[8])?;
+    /// # image.set_u16s(tags::HIGH_BIT, &[7])?;
+    /// # image.set_u16s(tags::PIXEL_REPRESENTATION, &[0])?;
+    /// image.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, vec![1, 2]));
+    ///
+    /// let file_meta = |uid: &str| -> Result<FileMeta<'static>, Box<dyn std::error::Error>> {
+    ///     let mut elements = Dataset::new();
+    ///     elements.set_str(tags::TRANSFER_SYNTAX_UID, uid)?;
+    ///     Ok(FileMeta::new(elements))
+    /// };
+    /// let codecs = CodecRegistry::new();
+    ///
+    /// // A known transfer syntax is both: the enum, and its UID.
+    /// let meta = file_meta(uids::EXPLICIT_VR_LITTLE_ENDIAN)?;
+    /// assert_eq!(meta.transfer_syntax(), Some(TransferSyntax::ExplicitVrLittleEndian));
+    /// assert_eq!(meta.transfer_syntax_uid(), Some(uids::EXPLICIT_VR_LITTLE_ENDIAN));
+    /// let by_enum = ImageFrames::of(&image, TransferSyntax::ExplicitVrLittleEndian, &codecs)?;
+    /// let by_uid = ImageFrames::of(&image, uids::EXPLICIT_VR_LITTLE_ENDIAN, &codecs)?;
+    /// assert_eq!(by_enum.get(0)?.data(), by_uid.get(0)?.data());
+    ///
+    /// // An unknown one, a UID of your own: no enum, only the text.
+    /// let meta = file_meta("1.2.826.0.1.3680043.9.9999.7")?;
+    /// assert_eq!(meta.transfer_syntax(), None);
+    /// assert_eq!(meta.transfer_syntax_uid(), Some("1.2.826.0.1.3680043.9.9999.7"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// - [`ImageFrameError::NotEncapsulated`] if the transfer syntax is a known encapsulated one and
@@ -300,12 +346,12 @@ impl<'d> ImageFrames<'d> {
     /// - [`ImageFrameError::Frames`] if the fragments do not tell the frames apart.
     pub fn of(
         dataset: &'d Dataset<'_>,
-        transfer_syntax_uid: &str,
+        transfer_syntax_uid: impl AsRef<str>,
         codecs: &CodecRegistry,
     ) -> Result<Self, ImageFrameError> {
         Self::find(
             dataset,
-            transfer_syntax_uid,
+            transfer_syntax_uid.as_ref(),
             codecs,
             None::<&mut io::Empty>,
             Level::DataSet,
@@ -348,12 +394,12 @@ impl<'d> ImageFrames<'d> {
     /// ```
     pub fn of_item(
         item: &'d Dataset<'_>,
-        transfer_syntax_uid: &str,
+        transfer_syntax_uid: impl AsRef<str>,
         codecs: &CodecRegistry,
     ) -> Result<Self, ImageFrameError> {
         Self::find(
             item,
-            transfer_syntax_uid,
+            transfer_syntax_uid.as_ref(),
             codecs,
             None::<&mut io::Empty>,
             Level::Item,
@@ -391,13 +437,13 @@ impl<'d> ImageFrames<'d> {
     /// ```
     pub fn open(
         dataset: &'d Dataset<'_>,
-        transfer_syntax_uid: &str,
+        transfer_syntax_uid: impl AsRef<str>,
         codecs: &CodecRegistry,
         source: &mut (impl Read + Seek),
     ) -> Result<Self, ImageFrameError> {
         Self::find(
             dataset,
-            transfer_syntax_uid,
+            transfer_syntax_uid.as_ref(),
             codecs,
             Some(source),
             Level::DataSet,
@@ -411,11 +457,17 @@ impl<'d> ImageFrames<'d> {
     /// Those of [`open`](Self::open), but [`ImageFrameError::NotEncapsulated`].
     pub fn open_item(
         item: &'d Dataset<'_>,
-        transfer_syntax_uid: &str,
+        transfer_syntax_uid: impl AsRef<str>,
         codecs: &CodecRegistry,
         source: &mut (impl Read + Seek),
     ) -> Result<Self, ImageFrameError> {
-        Self::find(item, transfer_syntax_uid, codecs, Some(source), Level::Item)
+        Self::find(
+            item,
+            transfer_syntax_uid.as_ref(),
+            codecs,
+            Some(source),
+            Level::Item,
+        )
     }
 
     fn find<S: Read + Seek>(

@@ -78,6 +78,7 @@ image.insert(DataElement::bytes(tags::PIXEL_DATA, Vr::Ow, pixels));
 let file = DicomFile::new(FileMeta::default(), image);
 let bytes = write_file(&file, TransferSyntax::ExplicitVrLittleEndian, WriteOptions::new())?.bytes;
 let file = read_file(&bytes)?;
+// The UID in text; `file.meta.transfer_syntax()`, the `TransferSyntax`, is taken as well.
 let syntax = file.meta.transfer_syntax_uid().ok_or("a file has one")?;
 
 let frames = ImageFrames::of(&file.dataset, syntax, &CodecRegistry::new())?;

@@ -415,7 +415,7 @@ fn the_registry_says_before_encoding_whether_a_target_is_lossy() {
     assert_eq!(codecs.is_lossy(uids::JPEGLS_NEAR_LOSSLESS), None);
     assert_eq!(codecs.is_lossy(uids::JPEG2000), None);
     assert_eq!(
-        codecs.is_lossy(&format!("{}\0", uids::RLE_LOSSLESS)),
+        codecs.is_lossy(format!("{}\0", uids::RLE_LOSSLESS)),
         Some(false)
     );
 
@@ -424,7 +424,7 @@ fn the_registry_says_before_encoding_whether_a_target_is_lossy() {
     assert_eq!(codecs.is_lossy(own), Some(true));
     let codecs = codecs.with_encoder(own, Declares(false));
     assert_eq!(codecs.is_lossy(own), Some(false));
-    assert_eq!(codecs.is_lossy(&format!("{own}\0")), Some(false));
+    assert_eq!(codecs.is_lossy(format!("{own}\0")), Some(false));
 }
 
 /// It returns the frame as it is, called what `returns` says, after it said `says` of itself.

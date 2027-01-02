@@ -360,6 +360,83 @@ fn the_padding_of_a_uid_does_not_count() {
     }
 }
 
+/// The transfer syntax as the enum or as its UID in text selects the same codec, everywhere the
+/// registry and `ImageFrames` take one.
+// Covers: REQ-CODEC-0004
+#[test]
+fn a_transfer_syntax_is_taken_as_an_enum_or_as_a_uid() {
+    let syntax = TransferSyntax::Encapsulated { uid: UNCOMPRESSED };
+    assert_eq!(syntax.as_ref(), syntax.uid());
+    assert_eq!(syntax.as_ref(), UNCOMPRESSED);
+
+    let set = with_fragments(image(GRAY, (1, 2), 8, 1), vec![], vec![vec![1, 2]]);
+    let description = PixelDescription::of(&set).unwrap();
+    let codecs = CodecRegistry::new();
+    let source = &mut Cursor::new(Vec::new());
+    let by_enum = ImageFrames::of(&set, syntax, &codecs).unwrap();
+    let by_uid = ImageFrames::of(&set, UNCOMPRESSED, &codecs).unwrap();
+    let owned = UNCOMPRESSED.to_owned();
+    let by_string = ImageFrames::of(&set, &owned, &codecs).unwrap();
+    let opened = ImageFrames::open(&set, syntax, &codecs, source).unwrap();
+    for frames in [&by_enum, &by_uid, &by_string, &opened] {
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames.get(0).unwrap().data(), [1, 2]);
+    }
+    assert_eq!(
+        ImageFrames::of_item(&set, syntax, &codecs).unwrap().len(),
+        ImageFrames::of_item(&set, UNCOMPRESSED, &codecs)
+            .unwrap()
+            .len(),
+    );
+    assert!(ImageFrames::open_item(&set, syntax, &codecs, source).is_ok());
+
+    assert_eq!(codecs.is_lossy(syntax), codecs.is_lossy(UNCOMPRESSED));
+    let jpeg = TransferSyntax::Encapsulated {
+        uid: uids::JPEG_BASELINE8_BIT,
+    };
+    assert_eq!(codecs.is_lossy(jpeg), Some(true));
+    let encoded = codecs.encode(syntax, &[1, 2], &description).unwrap();
+    assert_eq!(
+        encoded,
+        codecs.encode(UNCOMPRESSED, &[1, 2], &description).unwrap()
+    );
+
+    // Registering by the enum replaces what the UID does, and the other way round.
+    let own = Stub::with_frame(vec![7, 7], description.clone());
+    let replaced = codecs.clone().with_decoder(syntax, own.clone());
+    assert_eq!(
+        ImageFrames::of(&set, UNCOMPRESSED, &replaced)
+            .unwrap()
+            .get(0)
+            .unwrap()
+            .data(),
+        [7, 7]
+    );
+    let replaced = codecs.with_decoder(UNCOMPRESSED, own);
+    assert_eq!(
+        ImageFrames::of(&set, syntax, &replaced)
+            .unwrap()
+            .get(0)
+            .unwrap()
+            .data(),
+        [7, 7]
+    );
+}
+
+/// A transfer syntax no enum names is a UID in text, and keeps working for a decoder of one's own.
+// Covers: REQ-CODEC-0004
+#[test]
+fn an_unknown_uid_in_text_still_has_a_decoder_of_its_own() {
+    assert_eq!(TransferSyntax::from_uid(PRIVATE), None);
+    let set = with_fragments(image(GRAY, (1, 2), 8, 1), vec![], vec![vec![1, 2]]);
+    let description = PixelDescription::of(&set).unwrap();
+    let codecs = CodecRegistry::new()
+        .with_decoder(PRIVATE, Stub::with_frame(vec![9, 9], description))
+        .with_codestream_start(PRIVATE, |start: &[u8]| start.starts_with(b"X"));
+    let frames = ImageFrames::of(&set, PRIVATE, &codecs).unwrap();
+    assert_eq!(frames.get(0).unwrap().data(), [9, 9]);
+}
+
 // Covers: REQ-CODEC-0004
 #[test]
 fn a_transfer_syntax_without_a_codec_is_an_error_of_the_frame() {
