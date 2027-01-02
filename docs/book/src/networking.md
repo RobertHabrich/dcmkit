@@ -327,7 +327,8 @@ fn report(outcome: &Outcome) {
 - **Which one is taken.** The first the peer accepted for the SOP Class that can hold the image. JPEG
   Baseline cannot hold 16 bits, and no compressed one a structured report, so those give way to the
   next. A damaged image ends it at once, and so does one over the limit of the `Transcoder`.
-- **Loss** is not allowed unless `with_lossy(true)` says so. A lossy copy is another instance: it is
+- **Loss** is not allowed unless `Transcoding::with_lossy(true)` says so, whatever the `Transcoder`
+  you give it allows. A lossy copy is another instance: it is
   sent with a new SOP Instance UID, which `TranscodedCopy::sop_instance` tells, and names the original
   as its source (PS3.3 §C.7.6.1.1.5). A structured report, a presentation state or a key object
   selection that refers to the original still names the original, which that peer then does not have.

@@ -119,12 +119,16 @@ fn transcode(
 /// like frames differently gives the same error. Nor is a limit of the caller
 /// ([`TooLarge`](ImageTranscodeError::TooLarge)) or a lack of memory: a smaller result might pass, but
 /// the caller's limit is not a property of the target.
+///
+/// A loss that is not allowed ([`LossyNotAllowed`](ImageTranscodeError::LossyNotAllowed)) depends on the
+/// target, but is not met here: a [`Job`] has no target that adds one then.
 const fn gives_way(error: &ImageTranscodeError) -> bool {
     match error {
         ImageTranscodeError::NoPixelData
         | ImageTranscodeError::FloatingPoint { .. }
         | ImageTranscodeError::Encode { .. }
         | ImageTranscodeError::Overlay { .. }
+        | ImageTranscodeError::LossyNotAllowed { .. }
         // What an encoder made of the image.
         | ImageTranscodeError::SampleSign { .. }
         | ImageTranscodeError::LossyMethod { .. } => true,

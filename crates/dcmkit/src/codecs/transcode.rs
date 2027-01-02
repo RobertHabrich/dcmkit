@@ -761,6 +761,17 @@ impl Transcoder {
         !from.is_encapsulated() || self.codecs.decoder(from.uid()).is_some()
     }
 
+    /// Whether a conversion may add a loss ([`with_lossy`](Self::with_lossy)).
+    pub(crate) const fn allows_loss(&self) -> bool {
+        self.lossy
+    }
+
+    /// [`with_lossy`](Self::with_lossy) in place: a `const fn` of the option cannot move the transcoder
+    /// out of its field and back.
+    pub(crate) const fn set_lossy(&mut self, lossy: bool) {
+        self.lossy = lossy;
+    }
+
     /// Whether a lossy result keeps the SOP Instance UID it had ([`LossyUid::Keep`]).
     pub(crate) const fn keeps_lossy_uid(&self) -> bool {
         matches!(self.lossy_uid, LossyUid::Keep)

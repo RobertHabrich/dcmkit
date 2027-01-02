@@ -111,10 +111,10 @@ pub(super) use plan::plan;
 /// within the default [`Limits`](crate::parser::Limits).
 #[derive(Debug, Clone)]
 pub struct Transcoding {
+    /// Its switch says whether a copy may be compressed with a loss ([`Transcoding::with_lossy`]).
     transcoder: Transcoder,
     /// In order of preference, each once.
     targets: Vec<Target>,
-    lossy: bool,
 }
 
 /// A transfer syntax to transcode into, with its UID.
@@ -161,8 +161,11 @@ pub enum TranscodingError {
 }
 
 impl Transcoding {
-    /// Transcoding with `transcoder` into one of `transfer_syntaxes`, the preferred one first, without
-    /// allowing loss. One that is given twice counts where it is first.
+    /// Transcoding with `transcoder` into one of `transfer_syntaxes`, the preferred one first. One that
+    /// is given twice counts where it is first.
+    ///
+    /// Loss is not allowed, even if `transcoder` allows it ([`Transcoder::with_lossy`]): what is sent to
+    /// a peer is for [`with_lossy`](Self::with_lossy) of this option to say.
     ///
     /// # Errors
     /// - [`TranscodingError::NoTransferSyntax`] for none;
@@ -206,18 +209,18 @@ impl Transcoding {
             return Err(TranscodingError::NoTransferSyntax);
         }
         Ok(Self {
-            transcoder,
+            transcoder: transcoder.with_lossy(false),
             targets,
-            lossy: false,
         })
     }
 
     /// This transcoding, compressing with a loss too if `lossy`, where that is what the first transfer
     /// syntax accepted takes. The copy is then another instance, with a UID of its own. Not allowed by
-    /// default.
+    /// default, whatever the [`Transcoder`] given to [`new`](Self::new) allows: this sets its
+    /// [`with_lossy`](Transcoder::with_lossy).
     #[must_use]
     pub const fn with_lossy(mut self, lossy: bool) -> Self {
-        self.lossy = lossy;
+        self.transcoder.set_lossy(lossy);
         self
     }
 
@@ -244,12 +247,13 @@ impl Transcoding {
             .iter()
             .filter(|target| context_in(association, sop_class, target.uid).is_some())
             .partition(|target| {
-                !self.lossy && self.transcoder.adds_loss(from, target.syntax) != Some(false)
+                !self.transcoder.allows_loss()
+                    && self.transcoder.adds_loss(from, target.syntax) != Some(false)
             });
         if !targets.is_empty() {
             return Ok(Job {
                 instance: instance.clone(),
-                transcoder: self.transcoder.clone().with_lossy(self.lossy),
+                transcoder: self.transcoder.clone(),
                 from,
                 targets,
             });
